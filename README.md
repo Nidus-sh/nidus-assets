@@ -32,8 +32,10 @@ packages/shared     Shared domain logic, roles, permissions, and validation
 
 ## License
 
-Nidus is licensed under the **Business Source License 1.1 (`BUSL-1.1`)** — see [LICENSE](LICENSE) for full terms.
+Nidus is open source software licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0-or-later`)** — see [LICENSE](LICENSE) for full terms.
 
-- You may copy, modify, create derivative works, redistribute, and make **non-production** use of the code.
-- Any **production or commercial use** requires a separate commercial license (contact `hello@nidus.sh`).
-- Each version converts to the **Apache License, Version 2.0** four years after its release date (see the Change Date in [LICENSE](LICENSE)).
+- You may use, self-host, modify, and redistribute Nidus freely under the terms of the AGPLv3.
+- If you run a modified version of Nidus as a network service (including hosted SaaS or MSP offerings), the AGPLv3 requires you to make the complete corresponding source code available under the same license.
+- **Commercial licensing:** If you want to use, modify, or white-label Nidus without AGPLv3 obligations, commercial licenses are available — contact [hello@nidus.sh](mailto:hello@nidus.sh).
+- **Trademarks:** The Nidus name, logos, and app identifiers are protected separately — see [TRADEMARK.md](TRADEMARK.md).
+- **Contributing:** External contributors agree to the Contributor License Agreement in [CLA.md](CLA.md).

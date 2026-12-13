@@ -1,6 +1,7 @@
 {
   "name": "itam",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "packageManager": "pnpm@10.33.4",
   "engines": {
     "node": ">=22"

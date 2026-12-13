@@ -101,7 +101,7 @@ function DownloadPage() {
         </div>
         <div className="mt-10 border-t pt-6">
           <p className="text-xs text-muted-foreground">
-            Nidus is source-available.{" "}
+            Nidus is open source (AGPLv3).{" "}
             <a
               href={`https://github.com/${GITHUB_DESKTOP_REPO}`}
               target="_blank"

@@ -4,7 +4,7 @@
   "version": "2.0.3",
   "description": "Nidus for Mac, Windows and Linux: the Nidus web app in its own window.",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-or-later",
   "author": "Nidus <support@nidus.sh>",
   "homepage": "https://nidus.sh",
   "main": "src/main.js",

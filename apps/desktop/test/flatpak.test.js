@@ -39,7 +39,7 @@ test("AppStream metainfo XML has complete metadata for GNOME Software", () => {
   assert.match(xml, new RegExp(`<name>${pkg.build.productName}</name>`));
   assert.match(xml, /<summary>[^<]+<\/summary>/);
   assert.match(xml, /<metadata_license>CC0-1\.0<\/metadata_license>/);
-  assert.match(xml, /<project_license>BUSL-1\.1<\/project_license>/);
+  assert.match(xml, /<project_license>AGPL-3\.0-or-later<\/project_license>/);
   assert.match(xml, /<developer id="sh\.nidus">/);
   assert.match(xml, new RegExp(`<launchable type="desktop-id">${appId.replace(/\./g, "\\.")}\\.desktop</launchable>`));
   for (const name of ["dashboard.png", "assets.png", "inventory.png"]) {
