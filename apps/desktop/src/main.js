@@ -16,7 +16,7 @@ const PRODUCT = "Nidus for IT";
 
 // Development runs (`npm start`, unpackaged) keep their own profile, so a dev
 // sign-in never mixes with the installed app's, and can use dev Convex through
-// Developer → Server: the hosted preview (https://preview-nidus-web…, dev
+// Developer → Server: the hosted preview (https://preview-nidus-assets…, dev
 // Convex) or this checkout's web app (`pnpm --filter web dev`, dev Convex).
 // `NIDUS_URL` overrides the choice. Packaged builds always use nidus.sh.
 if (!app.isPackaged) {
@@ -30,12 +30,12 @@ if (!app.isPackaged && process.env.NIDUS_DEBUG_PORT) {
 /** @type {Record<string, { label: string, url: string | undefined, files?: string }>} */
 const SERVERS = {
   production: { label: "Production (nidus.sh)", url: undefined },
-  preview: { label: "Development: hosted preview (dev Convex)", url: "https://preview-nidus-web.dev-4ba.workers.dev" },
+  preview: { label: "Development: hosted preview (dev Convex)", url: "https://preview-nidus-assets.dev-4ba.workers.dev" },
   local: {
     label: "Development: this checkout on 127.0.0.1:43123 (dev Convex)",
     url: "http://127.0.0.1:43123",
     // Dev Convex signs file links for the preview Worker's host.
-    files: "https://preview-nidus-web.dev-4ba.workers.dev",
+    files: "https://preview-nidus-assets.dev-4ba.workers.dev",
   },
 };
 /** The bundle id the Swift Mac app had, so its updater installs this app over it. */

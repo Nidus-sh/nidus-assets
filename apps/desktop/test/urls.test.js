@@ -62,7 +62,7 @@ test("a dev server on an IP or workers.dev is a single host", () => {
   const local = "http://127.0.0.1:43123";
   assert.ok(urls.isAppUrl("http://127.0.0.1:43123/assets", local));
   assert.ok(!urls.isAppUrl("http://10.0.0.1:43123/assets", local));
-  const preview = "https://preview-nidus-web.dev-4ba.workers.dev";
+  const preview = "https://preview-nidus-assets.dev-4ba.workers.dev";
   assert.ok(urls.isAppUrl(`${preview}/files/x`, preview));
   assert.ok(!urls.isAppUrl("https://evil.workers.dev/", preview));
 });

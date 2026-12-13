@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "nidus-web",
+  "name": "nidus-assets",
   "compatibility_date": "2026-10-23",
   "compatibility_flags": ["nodejs_compat"],
   "main": "@tanstack/react-start/server-entry",
@@ -16,7 +16,7 @@
   // Apex custom domain plus one-label company and alias hosts.
   // The nidus.sh zone must be on this Cloudflare account. Add a proxied
   // wildcard DNS record (*.nidus.sh) yourself; the wildcard route does not create it.
-  // Do not deploy until that record exists. Worker name is nidus-web.
+  // Do not deploy until that record exists. Worker name is nidus-assets.
   "routes": [
     {
       "pattern": "nidus.sh",

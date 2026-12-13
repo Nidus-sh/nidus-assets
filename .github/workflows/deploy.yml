@@ -1,5 +1,5 @@
 # Deploy Nidus prod on push to main: Convex (vars.PROD_CONVEX_DEPLOYMENT) then
-# Cloudflare Worker nidus-web. Never targets the cloud-dev deployment.
+# Cloudflare Worker nidus-assets. Never targets the cloud-dev deployment.
 #
 # Required secrets, set on the `production` environment (Settings →
 # Environments → production), not as repo secrets, with "Deployment branches"
@@ -7,7 +7,7 @@
 # still cannot read them. The preview workflow uses separate secrets.
 #   CONVEX_DEPLOY_KEY       Production deploy key for vars.PROD_CONVEX_DEPLOYMENT
 #   CLOUDFLARE_API_TOKEN    Token with Workers Edit (and account read) on this CF account
-#   CLOUDFLARE_ACCOUNT_ID   Cloudflare account id that owns nidus-web / nidus.sh
+#   CLOUDFLARE_ACCOUNT_ID   Cloudflare account id that owns nidus-assets / nidus.sh
 # Required variables (production environment or repo variables):
 #   PROD_CONVEX_DEPLOYMENT  Prod Convex deployment slug (e.g. my-prod-123)
 # Optional repo variable:
@@ -195,7 +195,7 @@ jobs:
           fi
           pnpm run build
 
-      - name: Deploy Worker nidus-web
+      - name: Deploy Worker nidus-assets
         working-directory: apps/web
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

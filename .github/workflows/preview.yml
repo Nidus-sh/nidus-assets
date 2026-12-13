@@ -1,6 +1,6 @@
 # PR preview: Convex DEV (vars.DEV_CONVEX_DEPLOYMENT) + a preview-only version of the
-# prod Worker nidus-web, served at the stable alias
-# https://preview-nidus-web.<account>.workers.dev. The upload is
+# prod Worker nidus-assets, served at the stable alias
+# https://preview-nidus-assets.<account>.workers.dev. The upload is
 # `wrangler versions upload --preview-alias preview`, which never takes
 # traffic: nidus.sh and *.nidus.sh keep serving the active deployment, and the
 # job checks that the active deployment is unchanged afterwards. It never runs
@@ -15,17 +15,17 @@
 # rate-limit namespace, VITE_SITE_URL, and ITAM_FILES_SET=dev. Worker secrets
 # are shared by every version (and a secret uploaded with one version can be
 # inherited by the next prod deploy), so this job never uploads secrets. The
-# dev file secrets live on nidus-web as DEV_ITAM_FILES_SECRET and
+# dev file secrets live on nidus-assets as DEV_ITAM_FILES_SECRET and
 # DEV_ITAM_FILES_ENCRYPTION_KEY (set once with `wrangler secret put`), and
 # ITAM_FILES_SET=dev makes the preview read those (apps/web/src/lib/file-secrets.ts).
 #
 # Secrets (on the `preview` environment): CONVEX_DEV_DEPLOY_KEY
 # (dev:<DEV_CONVEX_DEPLOYMENT>|…), CLOUDFLARE_PREVIEW_API_TOKEN (Workers Scripts
-# edit on the account that owns nidus-web), CLOUDFLARE_PREVIEW_ACCOUNT_ID.
+# edit on the account that owns nidus-assets), CLOUDFLARE_PREVIEW_ACCOUNT_ID.
 # Variables (preview environment or repo): DEV_CONVEX_DEPLOYMENT.
 #
 # Trade-off: this job runs code from the PR branch, and its Cloudflare token
-# can edit nidus-web, so anyone who can push a same-repo branch could deploy
+# can edit nidus-assets, so anyone who can push a same-repo branch could deploy
 # prod with it. Fork PRs get no secrets and are skipped. The prod
 # CONVEX_DEPLOY_KEY is never referenced.
 name: Preview (dev)
@@ -54,7 +54,7 @@ permissions:
 
 env:
   NODE_VERSION: "22"
-  WORKER: nidus-web
+  WORKER: nidus-assets
   PREVIEW_ALIAS: preview
 
 jobs:
@@ -159,7 +159,7 @@ jobs:
           VITE_POSTHOG_KEY: ""   # keep preview traffic out of prod analytics
         run: pnpm run build
 
-      - name: Upload preview version of nidus-web (no traffic)
+      - name: Upload preview version of nidus-assets (no traffic)
         id: cf
         working-directory: apps/web
         env:
@@ -211,7 +211,7 @@ jobs:
           before=$(active)
           echo "Active deployment before: $before"
           if [ -z "$before" ] || [ "$before" = "[]" ]; then
-            echo "Could not read the active nidus-web deployment; refusing to upload" >&2
+            echo "Could not read the active nidus-assets deployment; refusing to upload" >&2
             exit 1
           fi
 
@@ -224,7 +224,7 @@ jobs:
           after=$(active)
           echo "Active deployment after: $after"
           if [ "$before" != "$after" ]; then
-            echo "::error::Active nidus-web deployment changed during the preview upload. Roll back in Cloudflare (Workers > nidus-web > Deployments) now." >&2
+            echo "::error::Active nidus-assets deployment changed during the preview upload. Roll back in Cloudflare (Workers > nidus-assets > Deployments) now." >&2
             exit 1
           fi
 
@@ -250,7 +250,7 @@ jobs:
             const marker = '<!-- nidus-preview -->';
             const body = `${marker}
             **Preview:** ${process.env.URL || '(URL not found in wrangler output, see run log)'}
-            Commit \`${context.sha.slice(0,7)}\` · preview-only version of \`nidus-web\` (no prod traffic) · Convex **dev**. One preview URL for all PRs: the last push wins.
+            Commit \`${context.sha.slice(0,7)}\` · preview-only version of \`nidus-assets\` (no prod traffic) · Convex **dev**. One preview URL for all PRs: the last push wins.
             Limits: workers.dev host, so company subdomains and Microsoft SSO don't work here; sign-in only with an account on dev Convex. Merge to \`main\` deploys prod.`;
             const { owner, repo } = context.repo;
             const issue_number = context.issue.number;
