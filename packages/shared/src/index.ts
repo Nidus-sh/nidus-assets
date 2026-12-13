@@ -161,10 +161,12 @@ export {
 } from "./passkey";
 export {
   ASSETS_APP_SUBDOMAIN,
+  COMPANY_PUBLIC_ACTION_SEGMENTS,
   TENANT_SCOPED_APP_SEGMENTS,
   assetsCompanyUrl,
   extractCompanyFromAssetsPath,
   isAssetsAppHost,
+  isCompanyRewriteInputPath,
   isTenantScopedAppPath,
   legacySubdomainRedirectUrl,
   resolveHostWithPreview,

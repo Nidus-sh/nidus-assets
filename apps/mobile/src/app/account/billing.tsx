@@ -112,7 +112,7 @@ export default function PlanBillingScreen() {
   const billedByApple = data.payment.source === "apple";
   const billedByStripe = data.payment.source === "stripe";
   const enterprise = data.plan === "enterprise" && data.status !== "canceled";
-  const webHost = `${access?.company?.slug ?? "your-company"}.nidus.sh`;
+  const webHost = `assets.nidus.sh/${access?.company?.slug ?? "your-company"}`;
   const webBillingUrl = backend.id === "production" ? `https://${webHost}/admin/billing` : null;
 
   const statusText = (() => {

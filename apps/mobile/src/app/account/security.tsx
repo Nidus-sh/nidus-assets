@@ -94,7 +94,7 @@ export default function SecurityScreen() {
                 />
               ))}
               <SectionFooter>
-                <Note>{`Add passkeys from the web app at ${access?.company?.slug ?? "your-company"}.nidus.sh. Tap one to rename or remove it.`}</Note>
+                <Note>{`Add passkeys from the web app at assets.nidus.sh/${access?.company?.slug ?? "your-company"}. Tap one to rename or remove it.`}</Note>
               </SectionFooter>
             </Section>
           </>

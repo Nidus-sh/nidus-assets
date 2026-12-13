@@ -18,28 +18,36 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
 const dist = path.join(root, "node_modules/electron/dist");
 const pathFile = path.join(root, "node_modules/electron/path.txt");
-const bundle = path.join(dist, "Nidus for IT.app");
+const APP_NAME = "Nidus Assets";
+const bundle = path.join(dist, `${APP_NAME}.app`);
+const legacyBundle = path.join(dist, "Nidus for IT.app");
 const stock = path.join(dist, "Electron.app");
-// A fresh `install-electron` puts Electron.app back: rename it again.
+// A fresh `install-electron` puts Electron.app back; migrate older dev bundles too.
 if (existsSync(stock)) {
   rmSync(bundle, { recursive: true, force: true });
+  rmSync(legacyBundle, { recursive: true, force: true });
   renameSync(stock, bundle);
+} else if (existsSync(legacyBundle) && !existsSync(bundle)) {
+  renameSync(legacyBundle, bundle);
 }
-if (existsSync(bundle)) writeFileSync(pathFile, "Nidus for IT.app/Contents/MacOS/Electron");
+if (existsSync(bundle)) writeFileSync(pathFile, `${APP_NAME}.app/Contents/MacOS/Electron`);
 const plist = path.join(bundle, "Contents/Info.plist");
 const resources = path.join(bundle, "Contents/Resources");
 const icon = path.join(root, "build/Nidus.icon");
 const marker = path.join(resources, ".nidus-dev-bundle");
 if (!existsSync(plist)) process.exit(0);
 
-const stamp = [path.join(icon, "icon.json"), ...readdirSync(path.join(icon, "Assets")).map((f) => path.join(icon, "Assets", f))]
-  .map((f) => statSync(f).mtimeMs)
-  .join(",");
+const stamp = [
+  APP_NAME,
+  ...[path.join(icon, "icon.json"), ...readdirSync(path.join(icon, "Assets")).map((f) => path.join(icon, "Assets", f))].map(
+    (f) => statSync(f).mtimeMs,
+  ),
+].join(",");
 if (existsSync(marker) && readFileSync(marker, "utf8") === stamp) process.exit(0);
 
 const set = (key, value) => execFileSync("/usr/bin/plutil", ["-replace", key, "-string", value, plist]);
-set("CFBundleName", "Nidus for IT");
-set("CFBundleDisplayName", "Nidus for IT");
+set("CFBundleName", APP_NAME);
+set("CFBundleDisplayName", APP_NAME);
 
 try {
   const out = mkdtempSync(path.join(tmpdir(), "nidus-icon-"));
@@ -64,4 +72,4 @@ execFileSync("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle], 
 execFileSync("/usr/bin/touch", [bundle]);
 const lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 if (existsSync(lsregister)) execFileSync(lsregister, ["-f", bundle], { stdio: "ignore" });
-console.log("Development app bundle: Nidus for IT, with the Nidus icon.");
+console.log("Development app bundle: Nidus Assets, with the Nidus icon.");

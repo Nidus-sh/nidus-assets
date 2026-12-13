@@ -149,7 +149,7 @@ function marketingTarget(raw, override) {
   const base = baseOrigin(override);
   const apex = override ? url.host === base.host || /^[\d.]+$/.test(url.hostname) || url.hostname === "localhost" : url.hostname === APEX;
   if (path === "/" && apex) return "sign-in";
-  if (/^\/(about|contact|pricing|privacy|terms|security|help|features|doc)(\/|$|\.)/.test(path)) return "browser";
+  if (/^\/(about|contact|download|pricing|privacy|terms|security|help|features|doc)(\/|$|\.)/.test(path)) return "browser";
   return null;
 }
 

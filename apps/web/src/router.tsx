@@ -3,6 +3,7 @@ import { api } from "@itam/convex/api";
 import {
   extractCompanyFromAssetsPath,
   isAssetsAppHost,
+  isCompanyRewriteInputPath,
   isCompanySlug,
   isTenantScopedAppPath,
   setErrorReporter,
@@ -24,7 +25,7 @@ export function setActiveCompanyPathSlug(slug: string | null) {
 }
 
 function shouldUsePathCompanyPrefix(hostname: string): boolean {
-  if (hostname === "localhost" || hostname === "127.0.0.1") {
+  if (hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".workers.dev")) {
     return true;
   }
   return isAssetsAppHost(hostname, apexFromEnv());
@@ -86,7 +87,7 @@ export function getRouter() {
           return undefined;
         }
         const match = extractCompanyFromAssetsPath(url.pathname);
-        if (!match || !isTenantScopedAppPath(match.restPath)) {
+        if (!match || !isCompanyRewriteInputPath(match.restPath)) {
           return undefined;
         }
         requestCompanySlug = match.slug;

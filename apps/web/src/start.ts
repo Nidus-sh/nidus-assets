@@ -24,6 +24,7 @@ const assetsPathRouting = createMiddleware().server(async ({ next, request, path
     const url = new URL(request.url);
     const host = requestHost(request) || url.host;
     const isLoopback = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+    const isPreviewWorker = url.hostname.endsWith(".workers.dev");
 
     if (import.meta.env.VITE_LEGACY_SUBDOMAIN_REDIRECT === "true") {
       const target = legacySubdomainRedirectUrl(request.url, apex);
@@ -35,7 +36,7 @@ const assetsPathRouting = createMiddleware().server(async ({ next, request, path
       }
     }
 
-    if (isAssetsAppHost(host, apex) || isLoopback) {
+    if (isAssetsAppHost(host, apex) || isLoopback || isPreviewWorker) {
       const match = extractCompanyFromAssetsPath(pathname);
       if (match) {
         const domain = companyCookieDomain(host, apex);

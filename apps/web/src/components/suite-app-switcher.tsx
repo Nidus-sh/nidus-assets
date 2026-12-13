@@ -104,7 +104,8 @@ export function SuiteAppSwitcher({ className }: { className?: string }) {
           {SUITE_APP_KEYS.map((key) => {
             const app = SUITE_APP_DETAILS[key];
             const isCurrent = key === CURRENT_APP;
-            const isAvailable = isCurrent || enabled.has(key) || isLocal;
+            const isComingSoon = Boolean(app.comingSoon);
+            const isAvailable = isCurrent || (!isComingSoon && (enabled.has(key) || isLocal));
             const tileClasses = cn(
               "group relative flex flex-col items-center gap-1.5 rounded-xl px-2 py-2.5 text-center transition",
               isCurrent
@@ -125,9 +126,17 @@ export function SuiteAppSwitcher({ className }: { className?: string }) {
 
             if (!isAvailable) {
               return (
-                <div key={key} title={`${app.name} — not enabled for this company`} className={tileClasses}>
+                <div
+                  key={key}
+                  aria-disabled="true"
+                  title={isComingSoon ? `${app.name} — Coming soon` : `${app.name} — not enabled for this company`}
+                  className={tileClasses}
+                >
                   <AppLogo appKey={key} />
                   <span className="w-full truncate text-xs font-medium">{SHORT_LABELS[key]}</span>
+                  {isComingSoon ? (
+                    <span className="text-[10px] font-semibold leading-none text-muted-foreground">Soon</span>
+                  ) : null}
                 </div>
               );
             }

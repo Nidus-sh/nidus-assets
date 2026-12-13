@@ -3,7 +3,7 @@ import {
   isCompanySlug,
   normalizeCompanySlug,
 } from "./company";
-import { resolveRequestHost } from "./host";
+import { ASSETS_APP_SUBDOMAIN, isAssetsAppHost, resolveRequestHost } from "./host";
 import { sanitizeReturnPath } from "./return-path";
 import { canonicalApex, operatorAuthOriginPatterns } from "./passkey";
 import { companyUrl } from "./tenets";
@@ -156,6 +156,7 @@ export function entraRegistrationRedirectUris(input: {
   };
   add(input.siteUrl);
   add(`${scheme}://${apex}`);
+  add(`${scheme}://${ASSETS_APP_SUBDOMAIN}.${apex}`);
   for (const label of APEX_MARKETING_LABELS) {
     add(`${scheme}://${label}.${apex}`);
   }
@@ -184,6 +185,10 @@ export function signInCallbackUrl(input: {
   const apex = deploymentApex(input.apexDomain);
   if (!slug || !isCompanySlug(slug)) {
     return `${page.origin}${returnPath}`;
+  }
+  if (isAssetsAppHost(page.host, apex)) {
+    const normalizedReturn = returnPath === "/" ? "/dashboard" : returnPath;
+    return `${page.origin}/${slug}${normalizedReturn}`;
   }
   const resolved = resolveRequestHost(page.host, apex);
   if (resolved.kind === "company" && resolved.slug === slug) {

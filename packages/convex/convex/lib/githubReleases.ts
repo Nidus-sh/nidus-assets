@@ -37,7 +37,14 @@ export type SyncedPlatformRelease = {
   publishedAt: number;
 };
 
-const REPO_DOWNLOAD_PREFIX = `https://github.com/${GITHUB_DESKTOP_REPO}/releases/download/`;
+const ALLOWED_REPO_DOWNLOAD_PREFIXES = [
+  `https://github.com/${GITHUB_DESKTOP_REPO}/releases/download/`,
+  "https://github.com/Nidus-sh/Nidus/releases/download/",
+] as const;
+
+function isAllowedRepoDownloadUrl(url: string | null | undefined): boolean {
+  return Boolean(url && ALLOWED_REPO_DOWNLOAD_PREFIXES.some((prefix) => url.startsWith(prefix)));
+}
 const SHA256_HEX = /^[0-9a-f]{64}$/i;
 const NOTES_MAX = 1000;
 
@@ -81,7 +88,7 @@ export function pickPlatformAsset(
 ): GitHubReleaseAsset | null {
   const valid = assets.filter((asset) => {
     const url = cleanReleaseUrl(asset.browser_download_url);
-    return !!url && url.startsWith(REPO_DOWNLOAD_PREFIX) && asset.size > 0;
+    return isAllowedRepoDownloadUrl(url) && asset.size > 0;
   });
 
   const findExt = (ext: string, extra?: (lower: string) => boolean) =>
@@ -202,7 +209,7 @@ async function collectReleaseAssets(
   const needsChecksums = picked.some(({ asset }) => !parseAssetDigest(asset.digest));
   if (needsChecksums) {
     const sumsAsset = assets.find((asset) => asset.name.toLowerCase() === "sha256sums.txt");
-    if (sumsAsset && cleanReleaseUrl(sumsAsset.browser_download_url)?.startsWith(REPO_DOWNLOAD_PREFIX)) {
+    if (sumsAsset && isAllowedRepoDownloadUrl(cleanReleaseUrl(sumsAsset.browser_download_url))) {
       checksums = await fetchSha256Sums(sumsAsset);
     }
   }

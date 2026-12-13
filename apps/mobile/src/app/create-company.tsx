@@ -125,7 +125,7 @@ export default function CreateCompanyScreen() {
       ? !check.signupEnabled
         ? "Signup is closed right now. Contact Nidus and we will set up your company."
         : check.status === "available"
-          ? `${cleanSlug}.nidus.sh is available.`
+          ? `nidus.sh/${cleanSlug} is available.`
           : check.message
       : "Your company's Nidus address. You can't change it later.";
   const slugTone = check && cleanSlug && !checking && !available ? "danger" : "secondary";
@@ -186,11 +186,12 @@ export default function CreateCompanyScreen() {
           returnKeyType="next"
         />
         <Row spacing={4} alignment="center">
+          <Text textStyle={{ color: theme.tertiaryText }}>nidus.sh/</Text>
           <Field
             // Follows the name until it is edited by hand.
             key={slugEdited ? "edited" : `suggested-${slug}`}
             placeholder="your-company"
-            accessibilityLabel="Subdomain"
+            accessibilityLabel="Company address"
             defaultValue={slug}
             onChangeText={(value) => {
               setSlug(value);
@@ -201,7 +202,6 @@ export default function CreateCompanyScreen() {
             autoCorrect={false}
             returnKeyType="next"
           />
-          <Text textStyle={{ color: theme.tertiaryText }}>.nidus.sh</Text>
         </Row>
         <SectionFooter>
           <Note tone={slugTone}>{slugNote}</Note>

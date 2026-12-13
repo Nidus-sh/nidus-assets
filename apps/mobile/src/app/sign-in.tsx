@@ -211,7 +211,7 @@ function SignIn() {
             <RNHostView matchContents>
               <Image source={require("../../assets/splash-mark.png")} style={{ width: 64, height: 64 }} />
             </RNHostView>
-            <Text textStyle={{ fontSize: 34, fontWeight: "bold", color: theme.text }}>Nidus</Text>
+            <Text textStyle={{ fontSize: 34, fontWeight: "bold", color: theme.text }}>Nidus Assets</Text>
             <Text textStyle={{ fontSize: 17, color: theme.secondaryText }}>Built by IT, for IT.</Text>
           </Column>
         </SectionHeader>
@@ -224,6 +224,7 @@ function SignIn() {
             alignment="center"
             modifiers={Platform.OS === "android" ? [fillMaxWidth()] : undefined}
           >
+            <Text textStyle={{ color: theme.tertiaryText }} numberOfLines={1}>nidus.sh/</Text>
             <Field
               placeholder="your-company"
               accessibilityLabel="Company"
@@ -237,7 +238,6 @@ function SignIn() {
               style={Platform.OS === "android" ? { paddingVertical: 10, paddingHorizontal: 0 } : undefined}
               modifiers={Platform.OS === "android" ? [weight(1)] : undefined}
             />
-            <Text textStyle={{ color: theme.tertiaryText }} numberOfLines={1}>.nidus.sh</Text>
           </Row>
         ) : null}
         {step === "password" ? (

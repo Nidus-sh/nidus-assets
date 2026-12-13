@@ -51,7 +51,7 @@ const acme = {
 test("apex manifest is installable with the default Nidus icons and no shortcuts", () => {
   const manifest = buildManifest({ kind: "apex" }, null);
   assertInstallable(manifest);
-  assert.equal(manifest.name, "Nidus");
+  assert.equal(manifest.name, "Nidus Assets");
   assert.equal(manifest.icons, DEFAULT_MANIFEST_ICONS);
   assert.deepEqual(manifest.shortcuts, []);
   assert.equal(manifest.theme_color, PWA_THEME_DEFAULT);
@@ -67,7 +67,7 @@ test("platform manifest starts in the operator console without tenant shortcuts"
 test("company manifest uses the company's name, color, and icon tiles", () => {
   const manifest = buildManifest({ kind: "company", slug: "acme" }, acme);
   assertInstallable(manifest);
-  assert.equal(manifest.name, "Acme IT · Nidus");
+  assert.equal(manifest.name, "Acme IT · Nidus Assets");
   assert.equal(manifest.short_name, "Acme IT");
   assert.equal(manifest.theme_color, "#0e7490");
   assert.deepEqual(
@@ -93,7 +93,7 @@ test("company without an icon falls back to Nidus icons; a bad color falls back 
 test("unknown company host still gets an installable manifest", () => {
   const manifest = buildManifest({ kind: "company", slug: "ghost" }, null);
   assertInstallable(manifest);
-  assert.equal(manifest.name, "Nidus");
+  assert.equal(manifest.name, "Nidus Assets");
   assert.equal(manifest.shortcuts, APP_SHORTCUTS);
 });
 

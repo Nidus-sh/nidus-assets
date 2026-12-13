@@ -28,7 +28,7 @@ import { DEFAULT_ICON_LINKS, companyIconLinks } from "~/lib/favicon";
 import { PwaRoot } from "~/components/pwa";
 import { PWA_BACKGROUND_DARK, PWA_BACKGROUND_LIGHT } from "~/lib/pwa-manifest";
 import { THEME_COLOR_META_ID } from "~/lib/pwa-client";
-import { SITE_NAME, shouldIndex } from "~/lib/seo";
+import { shouldIndex } from "~/lib/seo";
 import appCss from "~/styles/app.css?url";
 import { desktopInitScript, desktopKindFromUserAgent } from "~/lib/desktop";
 import { prefetchSignupOpen } from "~/lib/signup-cta";
@@ -39,12 +39,20 @@ const getAuth = createServerFn({ method: "GET" }).handler(async () => {
 
 const readHost = createServerFn({ method: "GET" }).handler(async (): Promise<HostResolution> => {
   const { getRequestHost, getRequestUrl, setCookie, setResponseHeader } = await import("@tanstack/react-start/server");
-  const { isAssetsAppHost, resolveHostWithPreview } = await import("@itam/shared");
+  const { extractCompanyFromAssetsPath, isAssetsAppHost, resolveHostWithPreview } = await import("@itam/shared");
   const host = getRequestHost();
   const url = getRequestUrl();
   const apex = apexFromEnv();
   const assetsHost = isAssetsAppHost(host, apex);
-  const resolved = resolveHostWithPreview(host, url.search, apex);
+  const isPathHost =
+    assetsHost ||
+    url.hostname === "localhost" ||
+    url.hostname === "127.0.0.1" ||
+    url.hostname.endsWith(".workers.dev");
+  const pathCompany = isPathHost ? extractCompanyFromAssetsPath(url.pathname) : null;
+  const resolved: HostResolution = pathCompany
+    ? { kind: "company", slug: pathCompany.slug }
+    : resolveHostWithPreview(host, url.search, apex);
   const domain = companyCookieDomain(host, apex);
   const secure = url.protocol === "https:";
   const cookie = {
@@ -56,7 +64,7 @@ const readHost = createServerFn({ method: "GET" }).handler(async (): Promise<Hos
   };
   if (resolved.kind === "company") {
     setCookie("itam_company", resolved.slug, cookie);
-  } else if (!assetsHost && (resolved.kind === "apex" || resolved.kind === "platform")) {
+  } else if (!assetsHost && !url.hostname.endsWith(".workers.dev") && (resolved.kind === "apex" || resolved.kind === "platform")) {
     setCookie("itam_company", "", { ...cookie, maxAge: 0 });
   }
   // Only apex marketing pages are indexable. Company subdomains, assets.<apex>,
@@ -90,20 +98,20 @@ export const Route = createRootRouteWithContext<{
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "color-scheme", content: "light dark" },
-      { title: `${SITE_NAME} · Built by IT, for IT` },
+      { title: "Nidus Assets · Built by IT, for IT" },
       {
         name: "description",
         content:
-          "Nidus is a white-label platform for IT teams, starting with asset and inventory management. Each company has its own subdomain.",
+          "Nidus Assets is IT asset and inventory management built by IT, for IT.",
       },
-      { property: "og:site_name", content: SITE_NAME },
+      { property: "og:site_name", content: "Nidus Assets" },
       // Installed-app (PWA) chrome. theme-color itself is rendered by
       // RootComponent so it can follow light/dark and the company tint.
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "default" },
-      { name: "apple-mobile-web-app-title", content: SITE_NAME },
-      { name: "application-name", content: SITE_NAME },
+      { name: "apple-mobile-web-app-title", content: "Nidus Assets" },
+      { name: "application-name", content: "Nidus Assets" },
       { name: "format-detection", content: "telephone=no" },
     ],
     links: [

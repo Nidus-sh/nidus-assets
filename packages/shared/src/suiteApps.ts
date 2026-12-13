@@ -7,6 +7,7 @@ export interface SuiteAppDetail {
   description: string;
   url: string;
   defaultEnabled: boolean;
+  comingSoon?: boolean;
 }
 
 export const SUITE_APP_DETAILS: Record<SuiteAppKey, SuiteAppDetail> = {
@@ -14,8 +15,9 @@ export const SUITE_APP_DETAILS: Record<SuiteAppKey, SuiteAppDetail> = {
     key: "assets",
     name: "Nidus Assets",
     description: "IT asset and inventory management",
-    url: "https://nidus.sh",
+    url: "https://assets.nidus.sh",
     defaultEnabled: true,
+    comingSoon: false,
   },
   pdf: {
     key: "pdf",
@@ -23,6 +25,7 @@ export const SUITE_APP_DETAILS: Record<SuiteAppKey, SuiteAppDetail> = {
     description: "Create, edit, redact, and sign PDFs",
     url: "https://folio.nidus.sh",
     defaultEnabled: false,
+    comingSoon: true,
   },
 };
 

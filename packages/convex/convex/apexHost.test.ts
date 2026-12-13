@@ -125,10 +125,19 @@ describe("apex host parsing", () => {
     expect(origins).not.toContain("https://acme.nidus.sh");
     expect(entraRegistrationRedirectUris({ apexDomain: "nidus.sh", slug: "acme", siteUrl: "https://nidus.sh" })).toEqual([
       "https://nidus.sh/api/auth/callback/microsoft",
+      "https://assets.nidus.sh/api/auth/callback/microsoft",
       "https://www.nidus.sh/api/auth/callback/microsoft",
       "https://app.nidus.sh/api/auth/callback/microsoft",
       "https://acme.nidus.sh/api/auth/callback/microsoft",
     ]);
+    expect(
+      signInCallbackUrl({
+        slug: "acme",
+        apexDomain: "nidus.sh",
+        pageUrl: "https://assets.nidus.sh/sign-in",
+        returnTo: "/assets/123",
+      }),
+    ).toBe("https://assets.nidus.sh/acme/assets/123");
     expect(
       signInCallbackUrl({
         slug: "acme",

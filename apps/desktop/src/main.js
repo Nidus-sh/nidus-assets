@@ -12,11 +12,11 @@ const urls = require("./urls");
 const invoiceReader = require("./invoice-reader");
 const updater = require("./updater");
 
-const PRODUCT = "Nidus for IT";
+const PRODUCT = "Nidus Assets";
 
 // Development runs (`npm start`, unpackaged) keep their own profile, so a dev
 // sign-in never mixes with the installed app's, and can use dev Convex through
-// Developer → Server: the hosted preview (https://preview-nidus-web…, dev
+// Developer → Server: the hosted preview (https://preview-nidus-assets…, dev
 // Convex) or this checkout's web app (`pnpm --filter web dev`, dev Convex).
 // `NIDUS_URL` overrides the choice. Packaged builds always use nidus.sh.
 if (!app.isPackaged) {
@@ -30,12 +30,12 @@ if (!app.isPackaged && process.env.NIDUS_DEBUG_PORT) {
 /** @type {Record<string, { label: string, url: string | undefined, files?: string }>} */
 const SERVERS = {
   production: { label: "Production (nidus.sh)", url: undefined },
-  preview: { label: "Development: hosted preview (dev Convex)", url: "https://preview-nidus-web.dev-4ba.workers.dev" },
+  preview: { label: "Development: hosted preview (dev Convex)", url: "https://preview-nidus-assets.dev-4ba.workers.dev" },
   local: {
     label: "Development: this checkout on 127.0.0.1:43123 (dev Convex)",
     url: "http://127.0.0.1:43123",
     // Dev Convex signs file links for the preview Worker's host.
-    files: "https://preview-nidus-web.dev-4ba.workers.dev",
+    files: "https://preview-nidus-assets.dev-4ba.workers.dev",
   },
 };
 /** The bundle id the Swift Mac app had, so its updater installs this app over it. */
@@ -312,8 +312,22 @@ function createWindow(options = {}) {
 function go(pathname) {
   const win = current() ?? createWindow();
   const here = win.webContents.getURL();
-  const base = urls.isAppUrl(here, DEV_URL) ? new URL(here).origin : new URL(urls.startUrl(undefined, DEV_URL)).origin;
-  win.webContents.loadURL(new URL(pathname, base).toString());
+  let targetUrl;
+  if (urls.isAppUrl(here, DEV_URL)) {
+    const parsed = new URL(here);
+    const first = parsed.pathname.split("/").filter(Boolean)[0] ?? "";
+    const isPathHost =
+      parsed.hostname === "assets.nidus.sh" ||
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "127.0.0.1";
+    const appRoots = new Set(["admin", "approvals", "assets", "budgets", "bug-reports", "categories", "contracts", "dashboard", "discovery", "exports", "get-apps", "import", "inbox", "inventory", "invoices", "licenses", "lifecycle", "loaners", "locations", "mileage", "people", "profile", "projects", "receipts", "repairs", "reports", "scan", "support", "time", "vehicles", "sign-in", "platform"]);
+    const prefix = isPathHost && first && !appRoots.has(first.toLowerCase()) ? `/${first}` : "";
+    targetUrl = new URL(`${prefix}${pathname}`, parsed.origin).toString();
+  } else {
+    const base = new URL(urls.startUrl(undefined, DEV_URL)).origin;
+    targetUrl = new URL(pathname, base).toString();
+  }
+  win.webContents.loadURL(targetUrl);
   win.show();
   win.focus();
 }

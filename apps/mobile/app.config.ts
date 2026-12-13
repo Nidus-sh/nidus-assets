@@ -12,7 +12,7 @@ import type { ExpoConfig } from "expo/config";
 const devBuild = process.env.NIDUS_DEV_BACKENDS === "1";
 
 const config: ExpoConfig = {
-  name: "Nidus",
+  name: "Nidus Assets",
   slug: "nidus",
   owner: "nidus-it",
   scheme: "nidus",
@@ -26,6 +26,7 @@ const config: ExpoConfig = {
   ios: {
     bundleIdentifier: devBuild ? "sh.nidus.app.devbuild" : "sh.nidus.app.prod",
     buildNumber: "53",
+    icon: devBuild ? "./assets/icon-dev.png" : "./assets/NidusAssets.icon",
     supportsTablet: true,
     ...(process.env.APPLE_TEAM_ID ? { appleTeamId: process.env.APPLE_TEAM_ID } : {}),
     associatedDomains: ["webcredentials:nidus.sh", "applinks:nidus.sh", "applinks:assets.nidus.sh"],
@@ -44,7 +45,7 @@ const config: ExpoConfig = {
   android: {
     package: devBuild ? "sh.nidus.app.devbuild" : "sh.nidus.app",
     versionCode: 53,
-    adaptiveIcon: { foregroundImage: devBuild ? "./assets/icon-dev.png" : "./assets/icon.png", backgroundColor: "#18181b" },
+    adaptiveIcon: { foregroundImage: devBuild ? "./assets/icon-dev.png" : "./assets/icon.png", backgroundColor: "#f97316" },
     permissions: [
       "CAMERA",
       "ACCESS_FINE_LOCATION",
@@ -61,6 +62,8 @@ const config: ExpoConfig = {
         data: [
           { scheme: "https", host: "nidus.sh", pathPrefix: "/mobile/sso/callback" },
           { scheme: "https", host: "nidus.sh", pathPrefix: "/start/confirm" },
+          { scheme: "https", host: "assets.nidus.sh", pathPrefix: "/mobile/sso/callback" },
+          { scheme: "https", host: "assets.nidus.sh", pathPrefix: "/start/confirm" },
         ],
         category: ["BROWSABLE", "DEFAULT"],
       },

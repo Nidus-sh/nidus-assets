@@ -120,7 +120,7 @@ export function buildManifest(host: ManifestHost, company: ManifestCompany | nul
     };
   }
   if (host.kind === "company" && company) {
-    const display = company.brandName.trim() || company.name.trim() || "Nidus";
+    const display = company.brandName.trim() || company.name.trim() || "Nidus Assets";
     const theme = HEX.test(company.primaryColor) ? company.primaryColor.toLowerCase() : PWA_THEME_DEFAULT;
     const icons: ManifestIcon[] = company.hasIcon
       ? [
@@ -130,9 +130,9 @@ export function buildManifest(host: ManifestHost, company: ManifestCompany | nul
       : DEFAULT_MANIFEST_ICONS;
     return {
       ...base(),
-      name: `${display} · Nidus`,
+      name: `${display} · Nidus Assets`,
       short_name: shortAppName(display),
-      description: `${company.name} IT assets and inventory on Nidus.`,
+      description: `${company.name} IT assets and inventory on Nidus Assets.`,
       theme_color: theme,
       icons,
       shortcuts: APP_SHORTCUTS,
@@ -142,10 +142,10 @@ export function buildManifest(host: ManifestHost, company: ManifestCompany | nul
   // a signed-in person on to their dashboard.
   return {
     ...base(),
-    name: "Nidus",
-    short_name: "Nidus",
+    name: "Nidus Assets",
+    short_name: "Nidus Assets",
     description:
-      "Built by IT, for IT. A white-label platform for IT teams, starting with asset and inventory management on your own company subdomain.",
+      "Built by IT, for IT. IT asset and inventory management for modern teams.",
     theme_color: PWA_THEME_DEFAULT,
     icons: DEFAULT_MANIFEST_ICONS,
     shortcuts: host.kind === "company" ? APP_SHORTCUTS : [],

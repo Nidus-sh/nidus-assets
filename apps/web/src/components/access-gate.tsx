@@ -65,6 +65,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
         const isPathHost =
           window.location.hostname === "localhost" ||
           window.location.hostname === "127.0.0.1" ||
+          window.location.hostname.endsWith(".workers.dev") ||
           isAssetsAppHost(window.location.hostname, apexFromEnv());
         if (
           isPathHost &&

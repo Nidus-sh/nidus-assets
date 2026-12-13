@@ -77,11 +77,11 @@ test("dist-linux helpers produce valid manifest, desktop entry, wrapper, and syn
 
   const desktop = buildDesktopEntry({
     appId: "sh.nidus.app.prod",
-    productName: "Nidus for IT",
+    productName: "Nidus Assets",
     synopsis: "IT asset and inventory management",
     executableName: "nidus-desktop",
   });
-  assert.match(desktop, /^Name=Nidus for IT$/m);
+  assert.match(desktop, /^Name=Nidus Assets$/m);
   assert.match(desktop, /^Icon=sh\.nidus\.app\.prod$/m);
   assert.match(desktop, /^Exec=nidus-desktop %U$/m);
   assert.match(desktop, /^StartupWMClass=nidus-desktop$/m);

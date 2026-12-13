@@ -134,7 +134,7 @@ export default function AdminBrandingScreen() {
               <BrandMark size={52} />
               <View style={{ flex: 1 }}>
                 <Text style={{ color: theme.text, fontSize: 17, fontWeight: "600" }}>{brandName || "Brand name"}</Text>
-                <Text style={{ color: theme.secondaryText, fontSize: 13 }}>{`${company?.slug ?? ""}.nidus.sh`}</Text>
+                <Text style={{ color: theme.secondaryText, fontSize: 13 }}>{`assets.nidus.sh/${company?.slug ?? ""}`}</Text>
               </View>
             </View>
           </RNHostView>

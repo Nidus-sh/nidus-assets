@@ -1,30 +1,33 @@
-// Writes build/Nidus.icon/Assets/*.svg: the nest mark (apps/web/public/logo.svg
-// geometry, the app icon's colors) as filled outlines on a 1024 canvas. Icon
-// Composer's glass closes open stroked paths with a straight edge (a stray
-// line across the icon), so every stroke is outlined here instead.
-// Run: xcrun swift scripts/make-icon-layers.swift
+// Writes build/Nidus.icon/Assets/*.svg (clean, boolean-unioned single-contour
+// cube vectors for macOS 26 / iOS 26 Liquid Glass) and renders the flat PNGs:
+//   - apps/desktop/scripts/icon-source.png
+//   - apps/mobile/assets/icon.png
+//   - apps/mobile/assets/splash-mark.png (360x360 rounded tile with alpha)
+//
+// Using CGPath.union removes all internal overlapping edges where the inner Y
+// meets the outer hexagon so Liquid Glass draws one clean specular rim instead
+// of double/triple outlines.
+// Run from apps/desktop: xcrun swift scripts/make-icon-layers.swift
+import AppKit
 import CoreGraphics
 import Foundation
 
-let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-let assets = here.appending(path: "build/Nidus.icon/Assets")
-let k: CGFloat = 32 // logo.svg's 32-unit tile to a 1024 canvas
+let desktopDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+let appsDir = desktopDir.deletingLastPathComponent()
+let iconAssets = desktopDir.appending(path: "build/Nidus.icon/Assets")
 
-/// An arc from logo.svg: M start, c (relative cubic), s (relative smooth cubic).
-func arc(_ m: CGPoint, _ c: [CGFloat], _ s: [CGFloat]) -> CGPath {
-    let p = CGMutablePath()
-    p.move(to: m)
-    let c1 = CGPoint(x: m.x + c[0], y: m.y + c[1]), c2 = CGPoint(x: m.x + c[2], y: m.y + c[3]), e1 = CGPoint(x: m.x + c[4], y: m.y + c[5])
-    p.addCurve(to: e1, control1: c1, control2: c2)
-    let r1 = CGPoint(x: 2 * e1.x - c2.x, y: 2 * e1.y - c2.y)
-    let s2 = CGPoint(x: e1.x + s[0], y: e1.y + s[1]), e2 = CGPoint(x: e1.x + s[2], y: e1.y + s[3])
-    p.addCurve(to: e2, control1: r1, control2: s2)
-    return p
+// Cube geometry from suite-app-switcher.tsx (24x24 viewBox) scaled onto 1024x1024.
+let scale: CGFloat = 31
+let offset: CGFloat = (1024 - 24 * scale) / 2 // 140
+let strokeWidth: CGFloat = 1.75
+
+func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+    CGPoint(x: offset + x * scale, y: offset + y * scale)
 }
 
 func svgPath(_ path: CGPath) -> String {
     var d = ""
-    func f(_ v: CGFloat) -> String { String(format: "%.2f", v * k) }
+    func f(_ v: CGFloat) -> String { String(format: "%.2f", v) }
     path.applyWithBlock { element in
         let e = element.pointee, pts = e.points
         switch e.type {
@@ -39,17 +42,116 @@ func svgPath(_ path: CGPath) -> String {
     return d
 }
 
-func write(_ name: String, _ path: CGPath, _ color: String) {
-    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1024 1024\"><path d=\"\(svgPath(path))\" fill=\"\(color)\"/></svg>\n"
-    try! svg.write(to: assets.appending(path: name), atomically: true, encoding: .utf8)
+func makeOuterHex() -> CGPath {
+    let p = CGMutablePath()
+    p.move(to: pt(12, 3.25))
+    p.addLine(to: pt(4.25, 7.5))
+    p.addLine(to: pt(4.25, 16.5))
+    p.addLine(to: pt(12, 20.75))
+    p.addLine(to: pt(19.75, 16.5))
+    p.addLine(to: pt(19.75, 7.5))
+    p.closeSubpath()
+    return p
 }
 
-func outline(_ path: CGPath, _ width: CGFloat) -> CGPath {
-    path.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 4)
+func makeInnerV() -> CGPath {
+    let p = CGMutablePath()
+    p.move(to: pt(4.25, 7.5))
+    p.addLine(to: pt(12, 11.75))
+    p.addLine(to: pt(19.75, 7.5))
+    return p
 }
 
-write("roof.svg", outline(arc(CGPoint(x: 6.2, y: 14.4), [1.9, -5, 5.4, -7.8, 9.8, -7.8], [7.9, 2.8, 9.8, 7.8]), 1.6), "#f59e0b")
-write("nest.svg", outline(arc(CGPoint(x: 7.8, y: 18.4), [1.6, 3.4, 4.5, 5.4, 8.2, 5.4], [6.6, -2, 8.2, -5.4]), 1.8), "#fafafa")
-write("inner.svg", outline(arc(CGPoint(x: 11, y: 19.7), [1.1, 1.8, 2.8, 2.8, 5, 2.8], [3.9, -1, 5, -2.8]), 1.5), "#b45309")
-write("egg.svg", CGPath(ellipseIn: CGRect(x: 16 - 2.05, y: 14.2 - 2.05, width: 4.1, height: 4.1), transform: nil), "#fafafa")
-print("Wrote \(assets.path)")
+func makeInnerStem() -> CGPath {
+    let p = CGMutablePath()
+    p.move(to: pt(12, 11.75))
+    p.addLine(to: pt(12, 20.75))
+    return p
+}
+
+func outline(_ path: CGPath) -> CGPath {
+    path.copy(strokingWithWidth: strokeWidth * scale, lineCap: .round, lineJoin: .round, miterLimit: 4)
+}
+
+func writeSvg(_ name: String, path: CGPath, color: String, opacity: Double = 1.0) {
+    let op = opacity < 1 ? " fill-opacity=\"\(String(format: "%.2f", opacity))\"" : ""
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1024 1024\">\n  <path d=\"\(svgPath(path))\" fill=\"\(color)\"\(op) fill-rule=\"evenodd\"/>\n</svg>\n"
+    try! svg.write(to: iconAssets.appending(path: name), atomically: true, encoding: .utf8)
+}
+
+let hex = makeOuterHex()
+let hexOutline = outline(hex)
+let innerVOutline = outline(makeInnerV())
+let innerStemOutline = outline(makeInnerStem())
+
+// Single unified closed path with zero overlapping internal stroke seams.
+let unifiedCube = hexOutline
+    .union(innerVOutline, using: .winding)
+    .union(innerStemOutline, using: .winding)
+
+// Non-overlapping inner diamond faces (strictly inside the stroke, zero edge overlap).
+let innerFaces = hex.subtracting(unifiedCube, using: .winding)
+
+// 1. Write Icon Composer SVG layers for macOS & iOS (.icon -> Assets.car / .icns).
+try! FileManager.default.createDirectory(at: iconAssets, withIntermediateDirectories: true)
+for legacy in ["egg.svg", "inner.svg", "nest.svg", "roof.svg", "cube-fill.svg", "cube-stroke.svg"] {
+    try? FileManager.default.removeItem(at: iconAssets.appending(path: legacy))
+}
+writeSvg("cube-dark.svg", path: unifiedCube, color: "#18181b")
+writeSvg("cube-faces-dark.svg", path: innerFaces, color: "#18181b", opacity: 0.16)
+writeSvg("cube-amber.svg", path: unifiedCube, color: "#fbbf24")
+writeSvg("cube-light.svg", path: unifiedCube, color: "#ffffff")
+print("Wrote \(iconAssets.path)")
+
+// 2. Render 1024x1024 opaque full-bleed amber->orange gradient + cube PNG.
+func drawCubeIcon(size: Int, cornerRadius: CGFloat?) -> CGImage {
+    let s = CGFloat(size)
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    let bitmapInfo = cornerRadius == nil
+        ? CGImageAlphaInfo.noneSkipLast.rawValue
+        : CGImageAlphaInfo.premultipliedLast.rawValue
+    let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: bitmapInfo)!
+    ctx.setAllowsAntialiasing(true)
+    ctx.setShouldAntialias(true)
+
+    if let r = cornerRadius {
+        ctx.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: s, height: s), cornerWidth: r, cornerHeight: r, transform: nil))
+        ctx.clip()
+    }
+
+    // Diagonal 135deg linear gradient: top-left #fbbf24 -> bottom-right #f97316.
+    let amber = CGColor(srgbRed: 251.0 / 255.0, green: 191.0 / 255.0, blue: 36.0 / 255.0, alpha: 1)
+    let orange = CGColor(srgbRed: 249.0 / 255.0, green: 115.0 / 255.0, blue: 22.0 / 255.0, alpha: 1)
+    let gradient = CGGradient(colorsSpace: space, colors: [amber, orange] as CFArray, locations: [0, 1])!
+    ctx.drawLinearGradient(gradient, start: CGPoint(x: 0, y: s), end: CGPoint(x: s, y: 0), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+
+    ctx.translateBy(x: 0, y: s)
+    ctx.scaleBy(x: s / 1024.0, y: -s / 1024.0)
+
+    let inkFill = CGColor(srgbRed: 24.0 / 255.0, green: 24.0 / 255.0, blue: 27.0 / 255.0, alpha: 0.16)
+    let inkStroke = CGColor(srgbRed: 24.0 / 255.0, green: 24.0 / 255.0, blue: 27.0 / 255.0, alpha: 1.0)
+
+    ctx.setFillColor(inkFill)
+    ctx.addPath(innerFaces)
+    ctx.fillPath(using: .evenOdd)
+
+    ctx.setFillColor(inkStroke)
+    ctx.addPath(unifiedCube)
+    ctx.fillPath(using: .evenOdd)
+
+    return ctx.makeImage()!
+}
+
+func savePng(_ image: CGImage, to url: URL) {
+    let rep = NSBitmapImageRep(cgImage: image)
+    try! rep.representation(using: .png, properties: [:])!.write(to: url)
+    print("Wrote \(url.path)")
+}
+
+let square1024 = drawCubeIcon(size: 1024, cornerRadius: nil)
+savePng(square1024, to: desktopDir.appending(path: "scripts/icon-source.png"))
+savePng(square1024, to: appsDir.appending(path: "mobile/assets/icon.png"))
+savePng(square1024, to: appsDir.appending(path: "mobile/ios/Nidus/Images.xcassets/AppIcon.appiconset/App-Icon-1024x1024@1x.png"))
+
+let splash360 = drawCubeIcon(size: 360, cornerRadius: 82)
+savePng(splash360, to: appsDir.appending(path: "mobile/assets/splash-mark.png"))

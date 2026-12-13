@@ -5,6 +5,8 @@ const urls = require("../src/urls");
 
 test("Nidus pages and company subdomains stay in the window", () => {
   assert.ok(urls.staysInWindow("https://nidus.sh/sign-in"));
+  assert.ok(urls.staysInWindow("https://nidus.sh/launchpad"));
+  assert.ok(urls.staysInWindow("https://assets.nidus.sh/acme/dashboard"));
   assert.ok(urls.staysInWindow("https://acme.nidus.sh/assets"));
   assert.ok(urls.staysInWindow("https://login.microsoftonline.com/common/oauth2/v2.0/authorize"));
   assert.ok(!urls.staysInWindow("http://acme.nidus.sh/assets"), "plain http is not trusted");
@@ -50,6 +52,8 @@ test("marketing pages never show in the app", () => {
   assert.equal(urls.marketingTarget("https://nidus.sh/"), "sign-in");
   assert.equal(urls.marketingTarget("https://nidus.sh"), "sign-in");
   assert.equal(urls.marketingTarget("https://nidus.sh/pricing"), "browser");
+  assert.equal(urls.marketingTarget("https://nidus.sh/download"), "browser");
+  assert.equal(urls.marketingTarget("https://assets.nidus.sh/acme/dashboard"), null);
   assert.equal(urls.marketingTarget("https://acme.nidus.sh/doc/assets"), "browser");
   assert.equal(urls.marketingTarget("https://acme.nidus.sh/privacy"), "browser");
   assert.equal(urls.marketingTarget("https://acme.nidus.sh/"), null, "a company host's home is the app");

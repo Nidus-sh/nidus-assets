@@ -272,7 +272,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         id: "desktop",
         heading: "The desktop app (Mac, Windows, and Linux)",
         blocks: [
-          p("**Nidus for IT** is Nidus in its own window, with every page of the web app. It runs on Mac, Windows (x64 and ARM64), and Linux (x64 and ARM64 Flatpak). It keeps you signed in, remembers where you were, and updates itself on Mac and Windows: when a new version is out, a bar at the top offers **Update and restart**."),
+          p("**Nidus Assets** is Nidus in its own window, with every page of the web app. It runs on Mac, Windows (x64 and ARM64), and Linux (x64 and ARM64 Flatpak). It keeps you signed in, remembers where you were, and updates itself on Mac and Windows: when a new version is out, a bar at the top offers **Update and restart**."),
           list(
             "**Read invoices on a Mac**: on a Mac with Apple Intelligence, **Read invoice** reads the file on the Mac itself, so no AI key is needed and the file isn't sent anywhere to be read.",
             "**Use your iPhone as the camera**: on **Scan**, a Mac picks your iPhone (Continuity Camera) when it is nearby, locked, and signed in to the same Apple Account. On any computer, choose another camera from the list next to **Stop camera**; your choice is remembered.",

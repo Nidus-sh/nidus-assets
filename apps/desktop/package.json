@@ -1,6 +1,6 @@
 {
   "name": "nidus-desktop",
-  "productName": "Nidus for IT",
+  "productName": "Nidus Assets",
   "version": "2.0.3",
   "description": "Nidus for Mac, Windows and Linux: the Nidus web app in its own window.",
   "private": true,
@@ -23,7 +23,7 @@
   },
   "build": {
     "appId": "sh.nidus.app.prod",
-    "productName": "Nidus for IT",
+    "productName": "Nidus Assets",
     "executableName": "nidus-desktop",
     "artifactName": "nidus-desktop-${version}-${os}-${arch}.${ext}",
     "directories": {
@@ -56,7 +56,7 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "shortcutName": "Nidus for IT"
+      "shortcutName": "Nidus Assets"
     },
     "linux": {
       "target": [
@@ -115,10 +115,10 @@
         "NSCameraUsageDescription": "Nidus uses the camera, or your iPhone with Continuity Camera, to scan asset tags and labels.",
         "LSApplicationCategoryType": "public.app-category.business"
       },
-      "executableName": "Nidus for IT"
+      "executableName": "Nidus Assets"
     },
     "dmg": {
-      "title": "Nidus for IT"
+      "title": "Nidus Assets"
     }
   },
   "devDependencies": {

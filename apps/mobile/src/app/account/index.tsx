@@ -109,7 +109,7 @@ export default function AccountScreen() {
             {access.company ? (
               <Section title="Company">
                 <InfoRow label="Name" value={access.company.brandName} />
-                <InfoRow label="Address" value={`${access.company.slug}.nidus.sh`} />
+                <InfoRow label="Address" value={`assets.nidus.sh/${access.company.slug}`} />
               </Section>
             ) : null}
             <Section title="Roles">

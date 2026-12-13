@@ -148,9 +148,11 @@ describe("GitHub release links", () => {
   });
 
   test("GitHub release redirect paths round-trip for Nidus desktop tags only", () => {
-    const asset = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.1.0/nidus-desktop-2.1.0-mac-arm64.dmg";
+    const asset = "https://github.com/Nidus-sh/nidus-assets/releases/download/desktop-v2.1.0/nidus-desktop-2.1.0-mac-arm64.dmg";
+    const legacy = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.1.0/nidus-desktop-2.1.0-mac-arm64.dmg";
     const path = githubReleaseRedirectPath(asset);
     expect(path).toBe("/files/github-release/desktop-v2.1.0/nidus-desktop-2.1.0-mac-arm64.dmg");
+    expect(githubReleaseRedirectPath(legacy)).toBe(path);
     expect(githubReleaseFromRedirectPath(path!)).toBe(asset);
     expect(githubReleaseRedirectPath("https://github.com/other/repo/releases/download/desktop-v2.1.0/a.dmg")).toBeNull();
     expect(githubReleaseRedirectPath("https://github.com/Nidus-sh/Nidus/releases/download/v1.0.0/a.dmg")).toBeNull();
@@ -339,11 +341,11 @@ describe("GitHub desktop release sync", () => {
       const winArm64Hash = "4".repeat(64);
       const linuxX64Hash = "3".repeat(64);
       const linuxArm64Hash = "5".repeat(64);
-      const base = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.1.0";
+      const base = "https://github.com/Nidus-sh/nidus-assets/releases/download/desktop-v2.1.0";
       const originalFetch = globalThis.fetch;
       globalThis.fetch = (async (input: string | URL | Request) => {
         const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-        if (url.startsWith("https://api.github.com/repos/Nidus-sh/Nidus/releases")) {
+        if (url.startsWith("https://api.github.com/repos/Nidus-sh/nidus-assets/releases")) {
           return new Response(
             JSON.stringify([
               {

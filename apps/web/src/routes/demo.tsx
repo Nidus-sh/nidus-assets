@@ -56,12 +56,14 @@ function DemoPage() {
         return;
       }
       track("sign_in_succeeded", { method: "demo" });
-      // On localhost the session belongs to this origin, so stay here and
-      // preview the demo host instead of leaving for the real demo.nidus.sh.
-      const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
+      // On localhost and preview workers the session belongs to this origin,
+      // so stay on the same origin under `/demo/dashboard` instead of leaving for another host.
+      const sameOriginPath =
+        ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname) ||
+        window.location.hostname.endsWith(".workers.dev");
       window.location.assign(
-        loopback
-          ? `/dashboard?previewHost=${encodeURIComponent(`${DEMO_COMPANY_SLUG}.${apexFromEnv()}`)}`
+        sameOriginPath
+          ? `/${DEMO_COMPANY_SLUG}/dashboard`
           : signInCallbackUrl({ slug: DEMO_COMPANY_SLUG, apexDomain: apexFromEnv(), pageUrl: window.location.href, returnTo: "/" }),
       );
     } catch {

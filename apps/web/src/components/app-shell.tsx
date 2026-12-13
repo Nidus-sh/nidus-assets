@@ -142,7 +142,7 @@ export function AppShell({
   // In the desktop app the sidebar is flush with the window and the page is an inset card.
   const desktopKind = useDesktopKind();
   const pageTitle =
-    pathname === "/profile" ? "Profile" : pathname === "/get-apps" ? "Get apps" : pathname === "/bug-reports" ? "Report a bug" : (activeNavLabel(pathname, visible) ?? company?.brandName ?? "Nidus");
+    pathname === "/profile" ? "Profile" : pathname === "/get-apps" ? "Get apps" : pathname === "/bug-reports" ? "Report a bug" : (activeNavLabel(pathname, visible) ?? company?.brandName ?? "Nidus Assets");
 
   // iOS reads this when "Add to Home Screen" is tapped, so the icon label is the company brand.
   useEffect(() => {
@@ -216,7 +216,7 @@ export function AppShell({
               <BreadcrumbList>
                 <BreadcrumbItem>
                   <BreadcrumbLink asChild>
-                    <Link to="/dashboard">{company?.name ?? "Nidus"}</Link>
+                    <Link to="/dashboard">{company?.name ?? "Nidus Assets"}</Link>
                   </BreadcrumbLink>
                 </BreadcrumbItem>
                 <BreadcrumbSeparator />
