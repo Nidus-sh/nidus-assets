@@ -13,15 +13,10 @@
       "enabled": true
     }
   },
-  // Apex custom domain plus one-label company and alias hosts.
-  // The nidus.sh zone must be on this Cloudflare account. Add a proxied
-  // wildcard DNS record (*.nidus.sh) yourself; the wildcard route does not create it.
-  // Do not deploy until that record exists. Worker name is nidus-assets.
+  // Dedicated Nidus Assets host plus wildcard route so legacy `<company>.nidus.sh/*`
+  // bookmarks and printed QR labels permanently 301-redirect to `assets.nidus.sh/<company>/*`.
+  // The apex (`nidus.sh`) is owned by the `nidus-platform` Worker.
   "routes": [
-    {
-      "pattern": "nidus.sh",
-      "custom_domain": true
-    },
     {
       "pattern": "assets.nidus.sh",
       "custom_domain": true
@@ -36,31 +31,14 @@
   // VITE_POSTHOG_KEY / VITE_POSTHOG_HOST are build-time only (see .env.example);
   // do not put a real PostHog key in this file.
   "vars": {
-    "VITE_SITE_URL": "https://nidus.sh",
+    "VITE_SITE_URL": "https://assets.nidus.sh",
     "VITE_APEX_DOMAIN": "nidus.sh",
-    // Flip to "true" once assets.nidus.sh DNS is live to 301-redirect <company>.nidus.sh/* -> assets.nidus.sh/<company>/*.
-    "VITE_LEGACY_SUBDOMAIN_REDIRECT": "false",
-    // Contact form notifications (/api/contact). Set CONTACT_TO_EMAIL as a
-    // Worker secret (`wrangler secret put CONTACT_TO_EMAIL`) to a verified
-    // Email Routing destination address on this account. The sender must be
-    // on the nidus.sh routing domain. While unset or unverified, emails are
-    // skipped/fail and submissions are still stored in Convex.
-    "CONTACT_FROM_EMAIL": "hello@nidus.sh"
+    "VITE_NIDUS_PLATFORM_URL": "https://nidus.sh/launchpad",
+    "VITE_LEGACY_SUBDOMAIN_REDIRECT": "true"
   },
-  // No address restriction here, so deploys never depend on verification
-  // state. The code only ever sends to CONTACT_TO_EMAIL.
-  "send_email": [{ "name": "CONTACT_MAILER" }],
   // Uploaded photos, invoices, logos and favicons (served at /files/*). Kept
   // out of Convex storage so they never show in the Convex dashboard. Convex
   // signs every upload/read/delete with ITAM_FILES_SECRET, which must be set
   // here with `wrangler secret put ITAM_FILES_SECRET` and on Convex prod.
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "nidus-files" }],
-  // Per-IP limit for /api/contact, per Cloudflare location.
-  "ratelimits": [
-    {
-      "name": "CONTACT_RATE_LIMITER",
-      "namespace_id": "4271",
-      "simple": { "limit": 3, "period": 60 }
-    }
-  ]
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "nidus-files" }]
 }

@@ -184,8 +184,10 @@ jobs:
           PROD_CONVEX: ${{ vars.PROD_CONVEX_DEPLOYMENT }}
           VITE_CONVEX_URL: https://${{ vars.PROD_CONVEX_DEPLOYMENT }}.convex.cloud
           VITE_CONVEX_SITE_URL: https://${{ vars.PROD_CONVEX_DEPLOYMENT }}.convex.site
-          VITE_SITE_URL: https://nidus.sh
+          VITE_SITE_URL: https://assets.nidus.sh
           VITE_APEX_DOMAIN: nidus.sh
+          VITE_NIDUS_PLATFORM_URL: https://nidus.sh/launchpad
+          VITE_LEGACY_SUBDOMAIN_REDIRECT: "true"
           VITE_POSTHOG_HOST: https://us.i.posthog.com
           VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
         run: |
@@ -208,15 +210,15 @@ jobs:
           npx wrangler deploy
 
   smoke:
-    name: Smoke check nidus.sh
+    name: Smoke check assets.nidus.sh
     needs: deploy-web
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
-      - name: GET https://nidus.sh and /sw.js
+      - name: GET https://assets.nidus.sh/sign-in and /sw.js
         run: |
           set -euo pipefail
-          for url in https://nidus.sh https://nidus.sh/sw.js; do
+          for url in https://assets.nidus.sh/sign-in https://assets.nidus.sh/sw.js; do
             code=$(curl -fsS -o /tmp/smoke-body -w "%{http_code}" --retry 3 --retry-delay 5 --retry-all-errors "$url")
             echo "$url -> $code"
             if [ "$code" != "200" ]; then

@@ -58,7 +58,6 @@ import { Route as AppScanRouteImport } from './routes/_app/scan'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
 import { Route as AppTimeRouteImport } from './routes/_app/time'
 import { Route as AppVehiclesRouteImport } from './routes/_app/vehicles'
-import { Route as ApiContactRouteImport } from './routes/api/contact'
 import { Route as CompanyIconSlugRouteImport } from './routes/company-icon.$slug'
 import { Route as FilesSplatRouteImport } from './routes/files.$'
 import { Route as PlatformConsoleRouteImport } from './routes/platform/_console'
@@ -365,11 +364,6 @@ const AppVehiclesRoute = AppVehiclesRouteImport.update({
   id: '/vehicles',
   path: '/vehicles',
   getParentRoute: () => AppRoute,
-} as any)
-const ApiContactRoute = ApiContactRouteImport.update({
-  id: '/api/contact',
-  path: '/api/contact',
-  getParentRoute: () => rootRouteImport,
 } as any)
 const CompanyIconSlugRoute = CompanyIconSlugRouteImport.update({
   id: '/company-icon/$slug',
@@ -731,7 +725,6 @@ export interface FileRoutesByFullPath {
   '/support': typeof AppSupportRoute
   '/time': typeof AppTimeRoute
   '/vehicles': typeof AppVehiclesRoute
-  '/api/contact': typeof ApiContactRoute
   '/company-icon/$slug': typeof CompanyIconSlugRoute
   '/files/$': typeof FilesSplatRoute
   '/platform': typeof PlatformConsoleRouteWithChildren
@@ -842,7 +835,6 @@ export interface FileRoutesByTo {
   '/support': typeof AppSupportRoute
   '/time': typeof AppTimeRoute
   '/vehicles': typeof AppVehiclesRoute
-  '/api/contact': typeof ApiContactRoute
   '/company-icon/$slug': typeof CompanyIconSlugRoute
   '/files/$': typeof FilesSplatRoute
   '/platform/accept-invite': typeof PlatformAcceptInviteRoute
@@ -954,7 +946,6 @@ export interface FileRoutesById {
   '/_app/support': typeof AppSupportRoute
   '/_app/time': typeof AppTimeRoute
   '/_app/vehicles': typeof AppVehiclesRoute
-  '/api/contact': typeof ApiContactRoute
   '/company-icon/$slug': typeof CompanyIconSlugRoute
   '/files/$': typeof FilesSplatRoute
   '/platform/_console': typeof PlatformConsoleRouteWithChildren
@@ -1067,7 +1058,6 @@ export interface FileRouteTypes {
     | '/support'
     | '/time'
     | '/vehicles'
-    | '/api/contact'
     | '/company-icon/$slug'
     | '/files/$'
     | '/platform'
@@ -1178,7 +1168,6 @@ export interface FileRouteTypes {
     | '/support'
     | '/time'
     | '/vehicles'
-    | '/api/contact'
     | '/company-icon/$slug'
     | '/files/$'
     | '/platform/accept-invite'
@@ -1289,7 +1278,6 @@ export interface FileRouteTypes {
     | '/_app/support'
     | '/_app/time'
     | '/_app/vehicles'
-    | '/api/contact'
     | '/company-icon/$slug'
     | '/files/$'
     | '/platform/_console'
@@ -1372,7 +1360,6 @@ export interface RootRouteChildren {
   VerifyEmailRoute: typeof VerifyEmailRoute
   DotwellKnownAppleAppSiteAssociationRoute: typeof DotwellKnownAppleAppSiteAssociationRoute
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
-  ApiContactRoute: typeof ApiContactRoute
   CompanyIconSlugRoute: typeof CompanyIconSlugRoute
   FilesSplatRoute: typeof FilesSplatRoute
   PlatformConsoleRoute: typeof PlatformConsoleRouteWithChildren
@@ -1731,13 +1718,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/vehicles'
       preLoaderRoute: typeof AppVehiclesRouteImport
       parentRoute: typeof AppRoute
-    }
-    '/api/contact': {
-      id: '/api/contact'
-      path: '/api/contact'
-      fullPath: '/api/contact'
-      preLoaderRoute: typeof ApiContactRouteImport
-      parentRoute: typeof rootRouteImport
     }
     '/company-icon/$slug': {
       id: '/company-icon/$slug'
@@ -2459,7 +2439,6 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownAppleAppSiteAssociationRoute:
     DotwellKnownAppleAppSiteAssociationRoute,
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
-  ApiContactRoute: ApiContactRoute,
   CompanyIconSlugRoute: CompanyIconSlugRoute,
   FilesSplatRoute: FilesSplatRoute,
   PlatformConsoleRoute: PlatformConsoleRouteWithChildren,
