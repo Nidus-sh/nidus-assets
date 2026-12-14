@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import { linkTarget, routes } from "./routes";
+
+describe("linkTarget", () => {
+  it("maps main tabs and dashboard paths", () => {
+    expect(linkTarget("/")).toEqual({ kind: "tab", tab: "home" });
+    expect(linkTarget("/dashboard")).toEqual({ kind: "tab", tab: "home" });
+    expect(linkTarget("/assets")).toEqual({ kind: "tab", tab: "assets" });
+    expect(linkTarget("/assets/new")).toEqual({ kind: "tab", tab: "assets" });
+    expect(linkTarget("/inventory")).toEqual({ kind: "tab", tab: "inventory" });
+    expect(linkTarget("/people")).toEqual({ kind: "tab", tab: "people" });
+    expect(linkTarget("/people/directory")).toEqual({ kind: "tab", tab: "people" });
+  });
+
+  it("maps record detail and query-bearing paths to in-app routes", () => {
+    expect(linkTarget("/assets/a123")).toEqual({ kind: "route", href: routes.asset("a123") });
+    expect(linkTarget("/asset/a123")).toEqual({ kind: "route", href: routes.asset("a123") });
+    expect(linkTarget("/inventory/s9")).toEqual({ kind: "route", href: routes.stock("s9") });
+    expect(linkTarget("/locations/l4")).toEqual({ kind: "route", href: routes.location("l4") });
+    expect(linkTarget("/people/u7")).toEqual({ kind: "route", href: routes.person("u7") });
+    expect(linkTarget("/people/directory/d8")).toEqual({ kind: "route", href: routes.directoryPerson("d8") });
+    expect(linkTarget("/discovery?bucket=matched")).toEqual({ kind: "route", href: routes.discovery("matched") });
+    expect(linkTarget("/receipts/mine")).toEqual({ kind: "route", href: routes.receipts });
+    expect(linkTarget("/receipts/r5")).toEqual({ kind: "route", href: routes.receipt("r5") });
+    expect(linkTarget("/mileage/statement")).toEqual({ kind: "route", href: routes.mileage });
+    expect(linkTarget("/mileage/t1")).toEqual({ kind: "route", href: routes.trip("t1") });
+    expect(linkTarget("/approvals")).toEqual({ kind: "route", href: routes.mileage });
+  });
+
+  it("maps known admin pages, user detail, and falls back to /admin for unknown admin paths", () => {
+    expect(linkTarget("/admin")).toEqual({ kind: "route", href: routes.admin });
+    expect(linkTarget("/admin/alerts")).toEqual({ kind: "route", href: routes.adminPage("alerts") });
+    expect(linkTarget("/admin/users/u42")).toEqual({ kind: "route", href: routes.user("u42") });
+    expect(linkTarget("/admin/unknown-subpage")).toEqual({ kind: "route", href: routes.admin });
+  });
+
+  it("distinguishes external http(s) URLs from unknown or empty links", () => {
+    expect(linkTarget("https://nidus.sh/doc/assets")).toEqual({ kind: "external", url: "https://nidus.sh/doc/assets" });
+    expect(linkTarget("http://example.com")).toEqual({ kind: "external", url: "http://example.com" });
+    expect(linkTarget("")).toBeNull();
+    expect(linkTarget(null)).toBeNull();
+    expect(linkTarget("/nonexistent-screen")).toBeNull();
+  });
+});

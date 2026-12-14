@@ -11,9 +11,9 @@
     "dev:web": "pnpm --filter @itam/web dev",
     "dev:convex": "pnpm --filter @itam/convex dev",
     "typecheck": "pnpm -r --if-present typecheck",
-    "test": "pnpm --filter @itam/convex test && pnpm --filter @itam/web test",
+    "test": "pnpm --filter @itam/convex test && pnpm --filter @itam/web test && pnpm --filter @itam/mobile test",
     "build:web": "pnpm --filter @itam/web build",
-    "lint": "oxlint apps/web/src apps/desktop/src packages/convex/convex packages/shared/src",
+    "lint": "oxlint apps/web/src apps/desktop/src apps/mobile/src packages/convex/convex packages/shared/src",
     "audit": "pnpm audit --prod --audit-level high"
   },
   "pnpm": {
