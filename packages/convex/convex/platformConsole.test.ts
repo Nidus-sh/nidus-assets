@@ -42,7 +42,7 @@ async function withEnv(run: () => Promise<void>) {
   }
 }
 
-async function readyOperator(t: ReturnType<typeof convexTest>) {
+async function readyOperator(t: ReturnType<typeof convexTest<typeof schema.tables>>) {
   await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen", bootstrapCode: "test-bootstrap-code-0123456789" });
   const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-op-1" });
   await operator.mutation(api.platform.linkSession, {});
@@ -55,7 +55,7 @@ async function readyOperator(t: ReturnType<typeof convexTest>) {
   return operator;
 }
 
-async function companyAdmin(t: ReturnType<typeof convexTest>) {
+async function companyAdmin(t: ReturnType<typeof convexTest<typeof schema.tables>>) {
   await t.mutation(api.authz.ensureSystemRoles, {});
   await t.mutation(internal.tenants.provision, {
     name: "Northwind",
@@ -270,9 +270,9 @@ describe("operator console", () => {
         email: "second@nidus.example",
         displayName: "Second Operator",
       });
-      expect(invited.setupCode.length).toBeGreaterThan(10);
+      expect(invited.setupCode!.length).toBeGreaterThan(10);
       const listed = await operator.query(api.platformConsole.listOperators, {});
-      expect(JSON.stringify(listed)).not.toContain(invited.setupCode);
+      expect(JSON.stringify(listed)).not.toContain(invited.setupCode!);
       expect(listed.operators.find((row) => row.email === "second@nidus.example")).toMatchObject({
         setupPending: true,
         totpEnrolled: false,

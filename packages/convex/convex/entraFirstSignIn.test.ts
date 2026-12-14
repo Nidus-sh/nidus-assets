@@ -19,7 +19,6 @@ const PLAIN_DIR = "33333333-3333-4333-8333-333333333333";
 const ARCHIVED_DIR = "44444444-4444-4444-8444-444444444444";
 const UNKNOWN_DIR = "55555555-5555-4555-8555-555555555555";
 const ADMIN_GROUP = "66666666-6666-4666-8666-666666666666";
-const OWNER_OID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const NEW_OID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const REJECTED = /not linked to an active company with single sign-on/;
 

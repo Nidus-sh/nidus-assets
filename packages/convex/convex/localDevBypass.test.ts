@@ -104,19 +104,19 @@ describe("local preview bypass", () => {
     delete process.env.ITAM_LOCAL_DEV_BYPASS;
     delete process.env.ITAM_PLATFORM_ADMIN_EMAIL;
     process.env.SITE_URL = "http://127.0.0.1:43123";
-    const off = createAuth({});
+    const off = createAuth({} as never);
     void off.$context.catch(() => undefined);
     expect(off.options.emailAndPassword?.enabled).toBe(false);
 
     delete process.env.ITAM_PLATFORM_ADMIN_EMAIL;
     process.env.ITAM_LOCAL_DEV_BYPASS = "true";
     process.env.SITE_URL = "https://nidus.example.com";
-    const remote = createAuth({});
+    const remote = createAuth({} as never);
     void remote.$context.catch(() => undefined);
     expect(remote.options.emailAndPassword?.enabled).toBe(false);
 
     openLocalGate();
-    const local = createAuth({});
+    const local = createAuth({} as never);
     void local.$context.catch(() => undefined);
     expect(local.options.emailAndPassword?.enabled).toBe(true);
     const placeholder = await loadMicrosoftProviderOptions(

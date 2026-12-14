@@ -128,7 +128,7 @@ async function boot() {
 }
 
 async function syncRole(
-  t: Awaited<ReturnType<typeof boot>>["t"],
+  t: ReturnType<typeof convexTest<typeof schema.tables>>,
   args: {
     betterAuthUserId: string;
     entraObjectId: string;

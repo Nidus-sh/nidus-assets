@@ -13,7 +13,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm --filter @itam/convex test && pnpm --filter @itam/web test",
     "build:web": "pnpm --filter @itam/web build",
-    "lint": "oxlint apps/web/src packages/convex/convex packages/shared/src",
+    "lint": "oxlint apps/web/src apps/desktop/src packages/convex/convex packages/shared/src",
     "audit": "pnpm audit --prod --audit-level high"
   },
   "pnpm": {

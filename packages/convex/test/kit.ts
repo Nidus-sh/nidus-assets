@@ -2,6 +2,7 @@
 import { DEFAULT_FEATURES, type CompanyFeature } from "@itam/shared";
 import { convexTest } from "convex-test";
 import { api, internal } from "../convex/_generated/api";
+import type { Id } from "../convex/_generated/dataModel";
 import schema from "../convex/schema";
 
 /**
@@ -67,7 +68,7 @@ export async function bootTwoCompanies(features: CompanyFeature[] = []) {
     groupIds: [IDS.VIEWER_GROUP],
     source: "graph",
   });
-  await t.mutation(api.tenants.provision, {
+  await t.mutation(internal.tenants.provision, {
     name: "Northwind",
     slug: "northwind",
     entraDirectoryId: IDS.TENANT_B,
@@ -108,7 +109,7 @@ export async function bootTwoCompanies(features: CompanyFeature[] = []) {
   };
 }
 
-export async function makeAsset(client: { mutation: Function }, tag: string) {
+export async function makeAsset(client: { mutation: Function }, tag: string): Promise<Id<"assets">> {
   const category = await client.mutation(api.categories.create, { name: `Cat ${tag}`, kind: "asset" });
   const created = await client.mutation(api.assets.create, {
     assetTag: tag,

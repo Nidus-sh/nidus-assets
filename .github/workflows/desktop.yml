@@ -34,11 +34,18 @@
 name: Desktop
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/desktop/**"
+      - "apps/mobile/modules/invoice-reader/ios/OnDeviceInvoiceReader.swift"
+      - ".github/workflows/desktop.yml"
   push:
-    branches: ["**"]
+    branches: [main]
     tags: ["desktop-v*"]
     paths:
       - "apps/desktop/**"
+      - "apps/mobile/modules/invoice-reader/ios/OnDeviceInvoiceReader.swift"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
     inputs:
@@ -56,16 +63,47 @@ permissions:
   actions: read
 
 jobs:
+  check:
+    name: Lint, typecheck, and test
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: 10.33.4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Install workspace tools
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install desktop dependencies
+        working-directory: apps/desktop
+        run: npm ci
+      - name: Lint apps/desktop/src
+        run: pnpm exec oxlint apps/desktop/src
+      - name: Typecheck apps/desktop/src (JSDoc)
+        run: pnpm exec tsc --noEmit -p apps/desktop/tsconfig.json
+      - name: Tests
+        working-directory: apps/desktop
+        run: npm test
+      - name: Audit (production dependencies)
+        working-directory: apps/desktop
+        run: npm audit --omit=dev --audit-level=high
+
   plan:
     name: Check existing builds
     runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.check.outputs.version }}
       build_key: ${{ steps.check.outputs.build_key }}
       reused: ${{ steps.check.outputs.reused }}
       source_run_id: ${{ steps.check.outputs.source_run_id }}
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
       - name: Look for matching desktop builds
         id: check
         env:
@@ -140,8 +178,9 @@ jobs:
 
   linux:
     name: Linux Flatpak (${{ matrix.label }})
-    needs: [plan]
+    needs: [check, plan]
     if: needs.plan.outputs.reused != 'true'
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -159,8 +198,8 @@ jobs:
       run:
         working-directory: apps/desktop
     steps:
-      - uses: useblacksmith/checkout@v1
-      - uses: actions/setup-node@v4
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -168,6 +207,8 @@ jobs:
       - run: npm ci
       - name: Tests
         run: npm test
+      - name: Audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
       - name: Audit (production dependencies)
         run: npm audit --omit=dev --audit-level=high
       - name: Install Flatpak build tools and runtimes
@@ -195,7 +236,7 @@ jobs:
           test -f "$app_dir/files/share/app-info/xmls/sh.nidus.app.prod.xml.gz"
           zcat "$app_dir/files/share/app-info/xmls/sh.nidus.app.prod.xml.gz" | grep -q '<screenshots>'
           test -f "$app_dir/files/share/app-info/icons/flatpak/128x128/sh.nidus.app.prod.png"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nidus-desktop-linux-${{ matrix.arch }}-${{ needs.plan.outputs.build_key }}
           path: apps/desktop/dist/*.flatpak
@@ -203,20 +244,25 @@ jobs:
 
   windows:
     name: Windows (x64 & ARM64)
-    needs: [plan]
+    needs: [check, plan]
     if: needs.plan.outputs.reused != 'true'
     runs-on: blacksmith-4vcpu-windows-2025
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: apps/desktop
     steps:
-      - uses: useblacksmith/checkout@v1
-      - uses: actions/setup-node@v4
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
       - run: npm ci
+      - name: Tests
+        run: npm test
+      - name: Audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
       - name: Build installer and zip
         shell: pwsh
         env:
@@ -249,7 +295,7 @@ jobs:
             $status = (Get-AuthenticodeSignature $exe.FullName).Status
             "$($exe.Name): $status" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nidus-desktop-windows-${{ needs.plan.outputs.build_key }}
           path: |
@@ -259,18 +305,19 @@ jobs:
 
   mac:
     name: Mac (Apple silicon)
-    needs: [plan]
+    needs: [check, plan]
     if: needs.plan.outputs.reused != 'true'
     # The invoice reader uses Apple Intelligence APIs from the macOS 27 SDK, so
     # Xcode 27. GitHub's own Mac images stop at Xcode 26; Blacksmith's macOS 27
     # runner has Xcode 27 selected by default.
     runs-on: blacksmith-6vcpu-macos-27
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: apps/desktop
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -286,6 +333,8 @@ jobs:
       - run: npm ci
       - name: Tests
         run: npm test
+      - name: Audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
       - name: Build the invoice reader
         run: npm run native:mac
       - name: Build dmg and zip
@@ -312,7 +361,7 @@ jobs:
         run: |
           app=$(ls -d dist/mac-arm64/*.app | head -1)
           { echo "### Mac"; codesign -dv "$app" 2>&1 | grep -E "Authority|TeamIdentifier|Signature" || true; spctl -a -vv "$app" 2>&1 || true; } | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nidus-desktop-mac-${{ needs.plan.outputs.build_key }}
           path: |
@@ -322,33 +371,34 @@ jobs:
 
   reuse:
     name: Pull existing builds
-    needs: [plan]
+    needs: [check, plan]
     if: needs.plan.outputs.reused == 'true' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/desktop-v')
     runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 15
     steps:
       - name: Download artifacts from run ${{ needs.plan.outputs.source_run_id }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           run-id: ${{ needs.plan.outputs.source_run_id }}
           github-token: ${{ github.token }}
           pattern: nidus-desktop-*-${{ needs.plan.outputs.build_key }}
           path: reused
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nidus-desktop-linux-x64-${{ needs.plan.outputs.build_key }}
           path: reused/nidus-desktop-linux-x64-${{ needs.plan.outputs.build_key }}/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nidus-desktop-linux-arm64-${{ needs.plan.outputs.build_key }}
           path: reused/nidus-desktop-linux-arm64-${{ needs.plan.outputs.build_key }}/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nidus-desktop-windows-${{ needs.plan.outputs.build_key }}
           path: reused/nidus-desktop-windows-${{ needs.plan.outputs.build_key }}/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nidus-desktop-mac-${{ needs.plan.outputs.build_key }}
           path: reused/nidus-desktop-mac-${{ needs.plan.outputs.build_key }}/*
@@ -356,20 +406,23 @@ jobs:
 
   release:
     name: Publish GitHub release
-    needs: [plan, linux, windows, mac]
+    needs: [check, plan, linux, windows, mac]
     if: >-
       always() &&
+      github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/desktop-v')) &&
+      needs.check.result == 'success' &&
       needs.plan.result == 'success' &&
       (needs.plan.outputs.reused == 'true' || (needs.linux.result == 'success' && needs.windows.result == 'success' && needs.mac.result == 'success'))
     runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 20
     permissions:
       contents: write
       actions: read
     steps:
       - name: Download reused artifacts
         if: needs.plan.outputs.reused == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           run-id: ${{ needs.plan.outputs.source_run_id }}
           github-token: ${{ github.token }}
@@ -378,7 +431,7 @@ jobs:
           merge-multiple: true
       - name: Download build artifacts
         if: needs.plan.outputs.reused != 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: downloads
           merge-multiple: true

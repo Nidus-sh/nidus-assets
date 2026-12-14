@@ -134,7 +134,7 @@ async function boot() {
 }
 
 async function syncRole(
-  t: Awaited<ReturnType<typeof boot>>["t"],
+  t: ReturnType<typeof convexTest<typeof schema.tables>>,
   args: {
     betterAuthUserId: string;
     entraObjectId: string;
@@ -380,7 +380,7 @@ describe("reporting and alerts", () => {
 
       const assigned = await admin.mutation(api.custody.assign, { assetId: kept.assetId, assigneeId: viewerId });
       await t.run(async (ctx) => {
-        const ack = await ctx.db.get(assigned.acknowledgmentId);
+        const ack = await ctx.db.get(assigned.acknowledgmentId!);
         if (!ack) {
           throw new Error("Acknowledgment was not created.");
         }

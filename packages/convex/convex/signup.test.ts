@@ -38,7 +38,7 @@ afterEach(() => {
   }
 });
 
-type T = ReturnType<typeof convexTest>;
+type T = ReturnType<typeof convexTest<typeof schema.tables>>;
 
 let passwordHash: string | null = null;
 async function ownerHash() {

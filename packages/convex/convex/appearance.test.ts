@@ -10,7 +10,7 @@ import schema from "./schema";
 const modules = import.meta.glob(["./**/*.ts", "!./**/*.test.ts", "!./auth.ts", "!./auth.config.ts", "!./convex.config.ts", "!./http.ts", "!./entra.ts"]);
 const OPERATOR = "ops@nidus.example";
 const ENV_KEYS = ["ITAM_LOCAL_DEV_BYPASS", "ITAM_PLATFORM_ADMIN_EMAIL", "ITAM_SIGNUP_ENABLED", "SITE_URL"] as const;
-type T = ReturnType<typeof convexTest>;
+type T = ReturnType<typeof convexTest<typeof schema.tables>>;
 
 async function withEnv(run: () => Promise<void>) {
   const saved = new Map<string, string | undefined>();

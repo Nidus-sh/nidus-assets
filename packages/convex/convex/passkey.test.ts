@@ -124,7 +124,7 @@ class SoftwarePasskey {
   private async authData(rpId: string, signCount: number, flags: number, cose?: Uint8Array) {
     const counter = new Uint8Array(4);
     new DataView(counter.buffer).setUint32(0, signCount);
-    const parts = [await sha256(utf8(rpId)), Uint8Array.of(flags), counter];
+    const parts: Uint8Array[] = [await sha256(utf8(rpId)), Uint8Array.of(flags), counter];
     if (cose) {
       const idLength = new Uint8Array(2);
       new DataView(idLength.buffer).setUint16(0, this.credentialId.length);
@@ -176,7 +176,7 @@ class SoftwarePasskey {
   }
 }
 
-async function readyOperator(t: ReturnType<typeof convexTest>) {
+async function readyOperator(t: ReturnType<typeof convexTest<typeof schema.tables>>) {
   await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen", bootstrapCode: "test-bootstrap-code-0123456789" });
   const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-op-1" });
   await operator.mutation(api.platform.linkSession, {});
@@ -343,7 +343,7 @@ describe("platform operator passkeys", () => {
     await withEnv(async () => {
       delete process.env.ITAM_LOCAL_DEV_BYPASS;
       delete process.env.ITAM_PLATFORM_ADMIN_EMAIL;
-      const disabled = createAuth({});
+      const disabled = createAuth({} as never);
       void disabled.$context.catch(() => undefined);
       expect(disabled.options.emailAndPassword?.enabled).toBe(false);
       expect(disabled.options.plugins?.map((plugin) => plugin.id)).toContain("operator-passkey");
@@ -352,7 +352,7 @@ describe("platform operator passkeys", () => {
       expect(await emailCredentialRejection({}, "/callback/microsoft", "ada@northwind.example")).toBeNull();
 
       openOperatorEnv();
-      const enabled = createAuth({});
+      const enabled = createAuth({} as never);
       void enabled.$context.catch(() => undefined);
       expect(enabled.options.emailAndPassword?.enabled).toBe(true);
       expect(await emailCredentialRejection({}, "/sign-in/email", "ada@northwind.example")).toMatch(/platform operator/i);

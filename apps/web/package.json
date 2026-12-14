@@ -7,7 +7,7 @@
     "build": "vite build && tsc --noEmit",
     "preview": "vite preview --host 0.0.0.0 --port 43123",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/lib/analytics.test.ts src/lib/brand-theme.test.ts src/lib/navigation.test.ts src/lib/return-path.test.ts src/lib/sign-in-company.test.ts src/lib/sign-in-mode.test.ts src/lib/sign-in-errors.test.ts src/lib/password-policy.test.ts src/lib/seo.test.ts src/lib/contact-request.test.ts src/lib/tenant-lifecycle.test.ts src/lib/favicon.test.ts src/lib/logo-colors.test.ts src/lib/pwa-manifest.test.ts src/lib/sw.test.ts src/lib/pwa-client.test.ts src/lib/people-visibility.test.ts src/lib/alert-links.test.ts src/lib/invoice-review.test.ts src/lib/docs.test.ts src/lib/security-headers.test.ts src/lib/app-links.test.ts src/lib/signup-form.test.ts src/lib/demo-tour.test.ts src/lib/file-secrets.test.ts src/lib/camera-choice.test.ts src/lib/desktop.test.ts src/lib/company-pin.test.ts src/lib/request-body.test.ts src/lib/location-picker.test.ts",
+    "test": "node scripts/run-tests.mjs",
     "deploy": "pnpm run build && wrangler deploy",
     "cf-typegen": "wrangler types"
   },

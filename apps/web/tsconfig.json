@@ -1,6 +1,6 @@
 {
   "include": ["**/*.ts", "**/*.tsx"],
-  "exclude": ["node_modules", "dist", ".output", ".wrangler", "**/*.test.ts"],
+  "exclude": ["node_modules", "dist", ".output", ".wrangler"],
   "compilerOptions": {
     "target": "ES2022",
     "jsx": "react-jsx",

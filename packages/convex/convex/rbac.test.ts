@@ -22,14 +22,6 @@ const ADMIN_OID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 const VIEWER_OID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
 const STRANGER_OID = "cccccccc-cccc-cccc-cccc-cccccccccccc";
 
-function errorText(error: unknown) {
-  if (error instanceof Error) {
-    const data = "data" in error ? JSON.stringify(error.data) : "";
-    return `${error.message} ${data}`;
-  }
-  return String(error);
-}
-
 describe("authorization", () => {
   test("normalizes optional serials without using them as asset identity", () => {
     expect(normalizeSerial(" ab-12 c ")).toBe("AB12C");

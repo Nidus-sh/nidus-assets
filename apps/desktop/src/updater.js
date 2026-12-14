@@ -40,7 +40,7 @@ async function download(url, target, size, onProgress) {
     if (done) break;
     hash.update(value);
     received += value.byteLength;
-    if (!out.write(value)) await new Promise((resolve) => out.once("drain", resolve));
+    if (!out.write(value)) await new Promise((resolve) => out.once("drain", () => resolve(undefined)));
     if (expectedSize > 0) onProgress(Math.min(0.99, received / expectedSize));
   }
   await new Promise((resolve, reject) => out.end((/** @type {any} */ error) => (error ? reject(error) : resolve(undefined))));

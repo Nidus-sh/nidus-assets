@@ -195,7 +195,7 @@ describe("custody handoff", () => {
 
     await expect(
       admin.mutation(api.custody.signAcknowledgment, {
-        acknowledgmentId: confirmed.acknowledgmentId,
+        acknowledgmentId: confirmed.acknowledgmentId!,
         signerName: "Ada Admin",
       }),
     ).rejects.toThrow(/not found/i);
@@ -233,7 +233,7 @@ describe("custody handoff", () => {
       vi.runAllTimers();
     });
     vi.useRealTimers();
-    const ack = await t.run(async (ctx) => ctx.db.get(assigned.acknowledgmentId));
+    const ack = await t.run(async (ctx) => ctx.db.get(assigned.acknowledgmentId!));
     expect(ack?.emailDelivery).toBe("not_configured");
     expect(ack?.emailMessageId).toBeUndefined();
     expect(ack?.status).toBe("pending");
@@ -247,7 +247,7 @@ describe("custody handoff", () => {
     await expect(other.query(api.people.get, { userId: vera.id })).rejects.toThrow(/not found/i);
 
     const declined = await viewer.mutation(api.custody.declineAcknowledgment, {
-      acknowledgmentId: assigned.acknowledgmentId,
+      acknowledgmentId: assigned.acknowledgmentId!,
     });
     expect(declined.handoffComplete).toBe(false);
     expect((await admin.query(api.assets.get, { assetId: created.assetId })).status).toBe("assigned");
@@ -259,12 +259,12 @@ describe("custody handoff", () => {
       assigneeId: vera.id,
     });
     const signed = await viewer.mutation(api.custody.signAcknowledgment, {
-      acknowledgmentId: second.acknowledgmentId,
+      acknowledgmentId: second.acknowledgmentId!,
       signerName: "Vera Lopez",
       strokesJson: JSON.stringify([{ points: [{ x: 0.1, y: 0.2 }, { x: 0.4, y: 0.6 }] }]),
     });
     expect(signed.handoffComplete).toBe(true);
-    const signedRow = await t.run(async (ctx) => ctx.db.get(second.acknowledgmentId));
+    const signedRow = await t.run(async (ctx) => ctx.db.get(second.acknowledgmentId!));
     expect(signedRow).toMatchObject({
       status: "signed",
       signatureFormat: "drawn_stroke_v1",

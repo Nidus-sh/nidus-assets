@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { brandedAuthErrorRedirect, forwardPublicApi, forwardScim } from "./api-proxy.ts";
+import { WORKER_CLIENT_IP_HEADER, WORKER_PROOF_HEADER } from "./worker-proxy.ts";
+
+test("brandedAuthErrorRedirect redirects /api/auth/error on the same host and ignores other auth paths", () => {
+  const other = brandedAuthErrorRedirect(new Request("https://acme.nidus.sh/api/auth/get-session"));
+  assert.equal(other, null);
+
+  const redirect = brandedAuthErrorRedirect(
+    new Request("https://acme.nidus.sh/api/auth/error?error=state_mismatch"),
+  );
+  assert.ok(redirect);
+  assert.equal(redirect.status, 302);
+  assert.equal(redirect.headers.get("location"), "https://acme.nidus.sh/auth-error?error=state_mismatch");
+});
+
+test("forwardPublicApi returns 503 when siteUrl is missing and 413 on oversized POST bodies", async () => {
+  const unconfigured = await forwardPublicApi(new Request("https://nidus.sh/api/v1/assets"), {
+    siteUrl: undefined,
+    getProof: async () => "proof",
+  });
+  assert.equal(unconfigured.status, 503);
+
+  const oversized = await forwardPublicApi(
+    new Request("https://nidus.sh/api/v1/assets", {
+      method: "POST",
+      body: "x".repeat(50_001),
+    }),
+    { siteUrl: "https://example.convex.site", getProof: async () => "proof" },
+  );
+  assert.equal(oversized.status, 413);
+});
+
+test("forwardPublicApi strips cookies, attaches proof + IP + authorization, and sets no-store/noindex", async () => {
+  let seenUrl = "";
+  let seenInit: RequestInit | undefined;
+  const response = await forwardPublicApi(
+    new Request("https://acme.nidus.sh/api/v1/assets?limit=10", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer nidus_live_key",
+        cookie: "better-auth.session_token=secret",
+        "cf-connecting-ip": "203.0.113.5",
+      },
+      body: JSON.stringify({ name: "MacBook" }),
+    }),
+    {
+      siteUrl: "https://example.convex.site/",
+      getProof: async () => "proof-123",
+      fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
+        seenUrl = String(url);
+        seenInit = init;
+        return new Response(JSON.stringify({ ok: true }), { status: 201 });
+      }) as typeof fetch,
+    },
+  );
+
+  assert.equal(seenUrl, "https://example.convex.site/api/v1/assets?limit=10");
+  const headers = seenInit?.headers as Record<string, string>;
+  assert.equal(headers.authorization, "Bearer nidus_live_key");
+  assert.equal(headers[WORKER_PROOF_HEADER], "proof-123");
+  assert.equal(headers[WORKER_CLIENT_IP_HEADER], "203.0.113.5");
+  assert.equal("cookie" in headers, false);
+  assert.equal(response.status, 201);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.get("x-robots-tag"), "noindex");
+});
+
+test("forwardScim forwards x-forwarded-host, handles 204 empty responses, and enforces 100 KB limit", async () => {
+  const tooBig = await forwardScim(
+    new Request("https://acme.nidus.sh/scim/v2/Users", {
+      method: "POST",
+      body: "a".repeat(100_001),
+    }),
+    { siteUrl: "https://example.convex.site", getProof: async () => "proof" },
+  );
+  assert.equal(tooBig.status, 413);
+
+  let seenHeaders: Record<string, string> = {};
+  const del = await forwardScim(
+    new Request("https://acme.nidus.sh/scim/v2/Users/u1", {
+      method: "DELETE",
+      headers: { authorization: "Bearer scim-token", cookie: "should-not-forward=1" },
+    }),
+    {
+      siteUrl: "https://example.convex.site",
+      getProof: async () => "scim-proof",
+      fetchImpl: (async (_url: string | URL | Request, init?: RequestInit) => {
+        seenHeaders = (init?.headers ?? {}) as Record<string, string>;
+        return new Response(null, { status: 204 });
+      }) as typeof fetch,
+    },
+  );
+
+  assert.equal(seenHeaders["x-forwarded-host"], "acme.nidus.sh");
+  assert.equal(seenHeaders[WORKER_PROOF_HEADER], "scim-proof");
+  assert.equal(seenHeaders.authorization, "Bearer scim-token");
+  assert.equal("cookie" in seenHeaders, false);
+  assert.equal(del.status, 204);
+  assert.equal(await del.text(), "");
+  assert.equal(del.headers.get("content-type"), "application/scim+json; charset=utf-8");
+});

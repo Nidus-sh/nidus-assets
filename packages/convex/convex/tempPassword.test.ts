@@ -33,7 +33,7 @@ async function withEnv(run: () => Promise<void>) {
   }
 }
 
-async function readyOperator(t: ReturnType<typeof convexTest>) {
+async function readyOperator(t: ReturnType<typeof convexTest<typeof schema.tables>>) {
   await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen", bootstrapCode: "test-bootstrap-code-0123456789" });
   const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-op-1" });
   await operator.mutation(api.platform.linkSession, {});
@@ -42,7 +42,7 @@ async function readyOperator(t: ReturnType<typeof convexTest>) {
   return operator;
 }
 
-async function provisionContoso(t: ReturnType<typeof convexTest>) {
+async function provisionContoso(t: ReturnType<typeof convexTest<typeof schema.tables>>) {
   await t.mutation(api.authz.ensureSystemRoles, {});
   const operator = await readyOperator(t);
   const created = await operator.action(api.platformConsole.provisionTenant, {
@@ -54,7 +54,7 @@ async function provisionContoso(t: ReturnType<typeof convexTest>) {
   return { operator, created };
 }
 
-async function ownerRows(t: ReturnType<typeof convexTest>) {
+async function ownerRows(t: ReturnType<typeof convexTest<typeof schema.tables>>) {
   return await t.run(async (ctx) => {
     const company = await ctx.db.query("tenants").withIndex("by_slug", (q) => q.eq("slug", "contoso")).unique();
     const users = await ctx.db.query("users").withIndex("by_tenant", (q) => q.eq("tenantId", company!._id)).collect();
@@ -65,7 +65,7 @@ async function ownerRows(t: ReturnType<typeof convexTest>) {
 }
 
 /** Bind the owner to a Better Auth id, as the company sign-in endpoint does. */
-async function signedInOwner(t: ReturnType<typeof convexTest>) {
+async function signedInOwner(t: ReturnType<typeof convexTest<typeof schema.tables>>) {
   const { user } = await ownerRows(t);
   await t.mutation(internal.companyUsers.bindBetterAuthUser, { userId: user._id, betterAuthUserId: "ba-owner" });
   return t.withIdentity({ subject: "ba-owner", email: OWNER_EMAIL });
@@ -104,7 +104,7 @@ describe("operator provisioning with a temporary owner password", () => {
 
       const rows = await ownerRows(t);
       expect(rows.company.ssoAddonEnabled).toBe(false);
-      const entra = await t.run(async (ctx) => await ctx.db.query("entraSettings").collect());
+      const entra = await t.run(async (ctx) => await ctx.db.query("directorySettings").collect());
       expect(entra).toHaveLength(0);
       expect(rows.users).toHaveLength(1);
       expect(rows.cred.email).toBe(OWNER_EMAIL);

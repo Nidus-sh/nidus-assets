@@ -23,7 +23,10 @@ describe("directory Graph errors", () => {
         "WWW-Authenticate": 'Bearer error="invalid_token"',
       }),
     ) as unknown as typeof fetch;
-    const error = await fetchDeltaPage(initialDeltaUrl(), "tok", fetchImpl).catch((e) => e as GraphError);
+    const error = await fetchDeltaPage(initialDeltaUrl(), "tok", fetchImpl).then(
+      () => { throw new Error("expected GraphError"); },
+      (e) => e as GraphError,
+    );
     expect(error).toBeInstanceOf(GraphError);
     expect(error.kind).toBe("auth");
     expect(error.message).toContain("Graph rejected the request to /users/delta (401): InvalidAuthenticationToken: Access token validation failure.");
@@ -52,7 +55,10 @@ describe("directory Graph errors", () => {
   test("403 stays a permission error and does not retry", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const fetchImpl = vi.fn(async () => json({ error: { code: "Authorization_RequestDenied", message: "Insufficient privileges." } }, 403)) as unknown as typeof fetch;
-    const error = await fetchDeltaPage(initialDeltaUrl(), "tok", fetchImpl).catch((e) => e as GraphError);
+    const error = await fetchDeltaPage(initialDeltaUrl(), "tok", fetchImpl).then(
+      () => { throw new Error("expected GraphError"); },
+      (e) => e as GraphError,
+    );
     expect(error.kind).toBe("permission");
     expect(error.message.startsWith(PERMISSION_MESSAGE)).toBe(true);
     expect(error.message).toContain("Authorization_RequestDenied");

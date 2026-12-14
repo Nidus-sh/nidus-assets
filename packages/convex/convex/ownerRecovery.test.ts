@@ -26,7 +26,6 @@ const TENANT_B = "22222222-2222-4222-8222-222222222222";
 const TENANT_C = "55555555-5555-4555-8555-555555555555";
 const CLIENT_A = "33333333-3333-4333-8333-333333333333";
 const CLIENT_B = "44444444-4444-4444-8444-444444444444";
-const CLIENT_C = "66666666-6666-4666-8666-666666666666";
 const ADMIN_GROUP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const VIEWER_GROUP = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const ADA_OID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
@@ -72,7 +71,7 @@ function openSignup() {
 }
 
 async function provision(
-  t: ReturnType<typeof convexTest>,
+  t: ReturnType<typeof convexTest<typeof schema.tables>>,
   args: { name: string; slug: string; entraDirectoryId: string; clientId: string },
 ) {
   await t.mutation(internal.tenants.provision, {
@@ -82,7 +81,7 @@ async function provision(
 }
 
 async function syncUser(
-  t: ReturnType<typeof convexTest>,
+  t: ReturnType<typeof convexTest<typeof schema.tables>>,
   args: {
     betterAuthUserId: string;
     entraObjectId: string;
@@ -105,7 +104,7 @@ async function syncUser(
 }
 
 async function storePassword(
-  t: ReturnType<typeof convexTest>,
+  t: ReturnType<typeof convexTest<typeof schema.tables>>,
   args: { slug: string; betterAuthUserId: string; password: string },
 ) {
   await t.mutation(internal.ownerRecovery.storePasswordForSession, {
@@ -116,7 +115,7 @@ async function storePassword(
 }
 
 async function confirmEnrollment(
-  t: ReturnType<typeof convexTest>,
+  t: ReturnType<typeof convexTest<typeof schema.tables>>,
   args: {
     slug: string;
     betterAuthUserId: string;
@@ -151,7 +150,7 @@ async function confirmEnrollment(
 }
 
 async function enroll(
-  t: ReturnType<typeof convexTest>,
+  t: ReturnType<typeof convexTest<typeof schema.tables>>,
   actor: { mutation: Function },
   args: { slug: string; betterAuthUserId: string; password: string },
 ) {
@@ -168,7 +167,7 @@ async function enroll(
 }
 
 async function attemptSignIn(
-  t: ReturnType<typeof convexTest>,
+  t: ReturnType<typeof convexTest<typeof schema.tables>>,
   args: { slug: string; email: string; password: string; code: string; clientIp?: string; nowMs?: number },
 ) {
   const nowMs = args.nowMs ?? Date.now();
@@ -213,7 +212,7 @@ describe("company owner recovery", () => {
     const restore = restoreEnv();
     try {
       openSignup();
-      const auth = createAuth({});
+      const auth = createAuth({} as never);
       void auth.$context.catch(() => undefined);
       expect(auth.options.emailAndPassword?.enabled).toBe(false);
       expect(auth.options.socialProviders).toHaveProperty("microsoft");

@@ -1,9 +1,9 @@
 import { api } from "@itam/convex/api";
-import { normalizeCompanySlug, resolveRequestHost } from "@itam/shared";
 import { ConvexHttpClient } from "convex/browser";
-import { apexFromEnv, requestHost } from "~/lib/company-host";
+import { apexFromEnv } from "~/lib/company-host";
 import { faviconSource, faviconVersion } from "~/lib/favicon";
-import { buildManifest, type ManifestCompany } from "~/lib/pwa-manifest";
+import { buildManifestResponse } from "~/lib/manifest-builder";
+import type { ManifestCompany } from "~/lib/pwa-manifest";
 
 async function companyFor(slug: string): Promise<ManifestCompany | null> {
   if (!slug || import.meta.env.VITE_CONVEX_URL.includes("placeholder.convex")) {
@@ -32,13 +32,5 @@ async function companyFor(slug: string): Promise<ManifestCompany | null> {
  * session is read, so the response is safe to cache briefly at the edge.
  */
 export async function manifestResponse(request: Request): Promise<Response> {
-  const host = resolveRequestHost(requestHost(request), apexFromEnv());
-  const company = host.kind === "company" ? await companyFor(normalizeCompanySlug(host.slug)) : null;
-  return new Response(JSON.stringify(buildManifest(host, company), null, 2), {
-    headers: {
-      "content-type": "application/manifest+json; charset=utf-8",
-      "cache-control": "public, max-age=300",
-      "x-content-type-options": "nosniff",
-    },
-  });
+  return buildManifestResponse(request, { apex: apexFromEnv(), loadCompany: companyFor });
 }
