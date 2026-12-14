@@ -3,103 +3,170 @@
 import * as React from "react"
 import { cn } from "~/lib/utils"
 
-/**
- * Copy each column header into `data-label` on its body cells so the phone
- * layout (see `table[data-stack]` in app.css) can show "Label  value" rows.
- */
-function labelCells(table: HTMLTableElement) {
-  const labels: string[] = []
-  const headRow = table.tHead?.rows[table.tHead.rows.length - 1]
-  if (!headRow) return
-  for (const th of Array.from(headRow.cells)) {
-    const text = (th.getAttribute("data-label") ?? th.textContent ?? "").trim()
-    for (let span = 0; span < Math.max(1, th.colSpan); span += 1) labels.push(span === 0 ? text : "")
-  }
-  for (const body of Array.from(table.tBodies)) {
-    for (const row of Array.from(body.rows)) {
-      let column = 0
-      for (const cell of Array.from(row.cells)) {
-        const label = cell.colSpan > 1 ? "" : (labels[column] ?? "")
-        if (cell.hasAttribute("data-label-fixed")) {
-          // Set by the caller; leave it.
-        } else if (label) {
-          if (cell.getAttribute("data-label") !== label) cell.setAttribute("data-label", label)
-        } else if (cell.hasAttribute("data-label")) {
-          cell.removeAttribute("data-label")
-        }
-        column += Math.max(1, cell.colSpan)
+const EMPTY_LABELS: readonly string[] = []
+
+const TableLabelsContext = React.createContext<readonly string[]>(EMPTY_LABELS)
+const TableDataSectionContext = React.createContext(false)
+
+/** Flatten nested arrays and React fragments into direct elements. */
+function flattenElements(children: React.ReactNode): React.ReactElement<Record<string, unknown>>[] {
+  const out: React.ReactElement<Record<string, unknown>>[] = []
+  const walk = (node: React.ReactNode) => {
+    React.Children.forEach(node, (child) => {
+      if (!React.isValidElement(child)) return
+      if (child.type === React.Fragment) {
+        walk((child.props as { children?: React.ReactNode }).children)
+      } else {
+        out.push(child as React.ReactElement<Record<string, unknown>>)
       }
+    })
+  }
+  walk(children)
+  return out
+}
+
+/** Extract visible text from a React node (skipping aria-hidden decorative icons). */
+export function extractHeaderText(node: React.ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node)
+  if (!node || typeof node === "boolean") return ""
+  if (Array.isArray(node)) return node.map(extractHeaderText).join("")
+  if (React.isValidElement(node)) {
+    const props = node.props as Record<string, unknown>
+    if (props["aria-hidden"] === true || props["aria-hidden"] === "true") return ""
+    return extractHeaderText(props.children as React.ReactNode)
+  }
+  return ""
+}
+
+/**
+ * Derive stacked mobile column labels from the last header row in `<TableHeader>`
+ * declaratively during render, avoiding runtime DOM `MutationObserver` scans.
+ */
+export function extractTableHeaderLabels(children: React.ReactNode): string[] {
+  const sections = flattenElements(children)
+  const header = sections.find((el) => el.type === TableHeader || el.type === "thead")
+  if (!header) return []
+  const rows = flattenElements(header.props.children as React.ReactNode).filter(
+    (el) => el.type === TableRow || el.type === "tr",
+  )
+  const headRow = rows[rows.length - 1]
+  if (!headRow) return []
+  const labels: string[] = []
+  for (const cell of flattenElements(headRow.props.children as React.ReactNode)) {
+    if (cell.type !== TableHead && cell.type !== "th") continue
+    const explicit = cell.props["data-label"]
+    const text = (typeof explicit === "string" ? explicit : extractHeaderText(cell.props.children as React.ReactNode)).trim()
+    const colSpan = typeof cell.props.colSpan === "number" && cell.props.colSpan > 1 ? cell.props.colSpan : 1
+    for (let span = 0; span < colSpan; span += 1) {
+      labels.push(span === 0 ? text : "")
     }
   }
+  return labels
+}
+
+function labelRowChildren(
+  children: React.ReactNode,
+  labels: readonly string[],
+  columnRef: { current: number },
+): React.ReactNode {
+  return React.Children.map(children, (child) => {
+    if (!React.isValidElement(child)) return child
+    if (child.type === React.Fragment) {
+      const props = child.props as { children?: React.ReactNode }
+      return React.cloneElement(child, undefined, labelRowChildren(props.children, labels, columnRef))
+    }
+    if (child.type !== TableCell && child.type !== "td") return child
+    const props = child.props as Record<string, unknown>
+    const colSpan = typeof props.colSpan === "number" && props.colSpan > 1 ? props.colSpan : 1
+    const column = columnRef.current
+    columnRef.current += colSpan
+    if (props["data-label-fixed"] !== undefined || props["data-label"] !== undefined || colSpan > 1) {
+      return child
+    }
+    const label = labels[column] ?? ""
+    if (!label) return child
+    return React.cloneElement(child as React.ReactElement<Record<string, unknown>>, { "data-label": label })
+  })
 }
 
 function Table({
   className,
   stack = true,
+  children,
   ...props
 }: React.ComponentProps<"table"> & {
   /** Below `md`, show each row as a card of label/value lines instead of a scrolling table. */
   stack?: boolean
 }) {
-  const ref = React.useRef<HTMLTableElement>(null)
-  React.useEffect(() => {
-    const table = ref.current
-    if (!stack || !table) return
-    labelCells(table)
-    const observer = new MutationObserver(() => labelCells(table))
-    observer.observe(table, { childList: true, subtree: true, characterData: true })
-    return () => observer.disconnect()
-  }, [stack])
+  const labels = React.useMemo(
+    () => (stack ? extractTableHeaderLabels(children) : EMPTY_LABELS),
+    [stack, children],
+  )
   return (
-    <div
-      data-slot="table-container"
-      className={cn("relative w-full overflow-x-auto", stack && "max-md:overflow-x-visible")}
-    >
-      <table
-        ref={ref}
-        data-slot="table"
-        data-stack={stack ? "" : undefined}
-        className={cn("w-full caption-bottom text-sm", className)}
-        {...props}
-      />
-    </div>
+    <TableLabelsContext.Provider value={labels}>
+      <div
+        data-slot="table-container"
+        className={cn("relative w-full overflow-x-auto", stack && "max-md:overflow-x-visible")}
+      >
+        <table
+          data-slot="table"
+          data-stack={stack ? "" : undefined}
+          className={cn("w-full caption-bottom text-sm", className)}
+          {...props}
+        >
+          {children}
+        </table>
+      </div>
+    </TableLabelsContext.Provider>
   )
 }
 
 function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
   return (
-    <thead
-      data-slot="table-header"
-      className={cn("[&_tr]:border-b", className)}
-      {...props}
-    />
+    <TableDataSectionContext.Provider value={false}>
+      <thead
+        data-slot="table-header"
+        className={cn("[&_tr]:border-b", className)}
+        {...props}
+      />
+    </TableDataSectionContext.Provider>
   )
 }
 
 function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
   return (
-    <tbody
-      data-slot="table-body"
-      className={cn("[&_tr:last-child]:border-0", className)}
-      {...props}
-    />
+    <TableDataSectionContext.Provider value={true}>
+      <tbody
+        data-slot="table-body"
+        className={cn("[&_tr:last-child]:border-0", className)}
+        {...props}
+      />
+    </TableDataSectionContext.Provider>
   )
 }
 
 function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
   return (
-    <tfoot
-      data-slot="table-footer"
-      className={cn(
-        "border-t bg-muted/50 font-medium [&>tr]:last:border-b-0",
-        className
-      )}
-      {...props}
-    />
+    <TableDataSectionContext.Provider value={true}>
+      <tfoot
+        data-slot="table-footer"
+        className={cn(
+          "border-t bg-muted/50 font-medium [&>tr]:last:border-b-0",
+          className
+        )}
+        {...props}
+      />
+    </TableDataSectionContext.Provider>
   )
 }
 
-function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
+function TableRow({ className, children, ...props }: React.ComponentProps<"tr">) {
+  const inDataSection = React.useContext(TableDataSectionContext)
+  const labels = React.useContext(TableLabelsContext)
+  const renderedChildren =
+    inDataSection && labels.length > 0
+      ? labelRowChildren(children, labels, { current: 0 })
+      : children
   return (
     <tr
       data-slot="table-row"
@@ -108,7 +175,9 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
         className
       )}
       {...props}
-    />
+    >
+      {renderedChildren}
+    </tr>
   )
 }
 

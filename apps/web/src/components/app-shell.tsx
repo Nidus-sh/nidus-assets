@@ -1,7 +1,6 @@
 import { MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useCanGoBack, useRouter, useRouterState } from "@tanstack/react-router";
-import { api } from "@itam/convex/api";
 import { Bug, ChevronDown, Compass, ChevronLeft, ChevronsUpDown, CircleHelp, Ellipsis, LogOut, MonitorPlay, Smartphone, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ConnectionNotice } from "~/components/connection-notice";
@@ -16,7 +15,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
-import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
+import { Avatar, AvatarFallback } from "~/components/ui/avatar";
 import { Button } from "~/components/ui/button";
 import {
   Sidebar,
@@ -64,7 +63,7 @@ import { CapBanner, PaymentBanner, TrialBanner } from "~/components/cap-banner";
 import { DesktopUpdateBanner } from "~/components/desktop-update";
 import { DesktopIntegration, useDesktopKind } from "~/components/desktop-integration";
 import { cn } from "~/lib/utils";
-import { docSlugForAppPath, docsHref } from "~/lib/docs";
+import { docSlugForAppPath, docsHref } from "~/lib/docs-links";
 
 export function AppShell({
   displayName,

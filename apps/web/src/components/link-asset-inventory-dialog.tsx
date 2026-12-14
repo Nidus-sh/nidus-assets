@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import { readConvexError, type AssetOwnership } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
@@ -38,7 +39,7 @@ export function LinkAssetInventoryDialog({
   assetOwnership: AssetOwnership;
   currentStockItem: { id: Id<"stockItems">; sku: string; name: string } | null;
 }) {
-  const access = useQuery(api.authz.getMyAccess, open ? {} : "skip");
+  const access = useMyAccess();
   const stockList = useQuery(api.stock.list, open ? {} : "skip");
   const categories = useQuery(api.categories.list, open ? {} : "skip");
   const locations = useQuery(api.locations.list, open ? {} : "skip");

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DOC_GROUPS, DOC_PAGES, docLinks, docNeighbors, docPage, docSlugForAppPath, docsHref } from "./docs.ts";
+import { DOC_PAGE_META } from "./docs-links.ts";
 import { isMarketingPath, MARKETING_PAGES, shouldIndex } from "./seo.ts";
 
 test("doc slugs and section ids are unique and URL-safe", () => {
@@ -85,4 +86,11 @@ test("the longest matching app path wins", () => {
   assert.equal(docSlugForAppPath("/admin/api/keys"), "api");
   assert.equal(docSlugForAppPath("/admin/billing"), "billing");
   assert.equal(docSlugForAppPath("/admin"), "admin");
+});
+
+test("lightweight DOC_PAGE_META stays in sync with DOC_PAGES", () => {
+  assert.deepEqual(
+    DOC_PAGE_META,
+    DOC_PAGES.map(({ slug, title, summary }) => ({ slug, title, summary })),
+  );
 });

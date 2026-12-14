@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { readConvexError } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
@@ -21,7 +22,7 @@ export const Route = createFileRoute("/_app/admin/integrations")({
 });
 
 function IntegrationsPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const settings = useQuery(api.discovery.getSettings, allowed ? {} : "skip");
   const freshdesk = useQuery(api.support.getSettings, allowed ? {} : "skip");

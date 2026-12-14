@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { createFileRoute, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import {
@@ -42,7 +43,7 @@ const HASH_TO_TAB: Record<string, ProfileTab> = {
 };
 
 function ProfilePage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const security = useQuery(api.account.getMySecurity, {});
   const myColors = useMyColors();
   const navigate = useNavigate();

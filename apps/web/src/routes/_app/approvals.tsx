@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import { readConvexError } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
@@ -25,7 +26,7 @@ export const Route = createFileRoute("/_app/approvals")({
 
 function ApprovalsPage() {
   const on = useFeature("approvals");
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   if (on === undefined || access === undefined) return <PageSkeleton variant="list" label="Loading approvals…" />;
   if (!on) return <ModuleOff feature="approvals" />;
   if (!access?.permissions.includes("timesheets.approve")) {

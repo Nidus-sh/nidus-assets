@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import { RECEIPT_IN_PERSON_TEXT } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -36,7 +37,7 @@ function SignInPersonGated() {
   const { receiptId } = Route.useParams();
   const id = receiptId as Id<"staffReceipts">;
   const receipt = useQuery(api.receipts.get, { receiptId: id });
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const sign = useMutation(api.receipts.signInPerson);
   const decline = useMutation(api.receipts.declineInPerson);
   const [outcome, setOutcome] = useState<Outcome | null>(null);

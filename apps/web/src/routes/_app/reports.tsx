@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import {
   ASSET_STATUSES,
   ASSET_STATUS_LABELS,
@@ -27,7 +28,7 @@ export const Route = createFileRoute("/_app/reports")({
 });
 
 function ReportsPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = access?.permissions.includes("reports.read") ?? false;
   const [family, setFamily] = useState<ReportFamily>("assets");
   const [includeArchived, setIncludeArchived] = useState(false);

@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ConvexError } from "convex/values";
 import { useMutation, useQuery } from "convex/react";
@@ -21,7 +22,7 @@ export const Route = createFileRoute("/_app/admin/entra")({
 });
 
 function EntraSettingsPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const ssoAddonEnabled = access?.company?.ssoAddonEnabled;
   const showSsoNotice = access !== undefined && ssoAddonEnabled === false;

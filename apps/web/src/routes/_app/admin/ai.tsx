@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import {
   AI_MODEL_SUGGESTIONS,
   AI_PROVIDERS,
@@ -28,7 +29,7 @@ export const Route = createFileRoute("/_app/admin/ai")({
 });
 
 function AiPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const settings = useQuery(api.ai.settings, allowed ? {} : "skip");
 

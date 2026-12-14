@@ -6,7 +6,7 @@
  * the operator console, and app routes are never indexable.
  */
 
-import { DOC_PAGES, docPath } from "./docs.ts";
+import { DOC_PAGE_META, docPath } from "./docs-links.ts";
 import {
   BILLING_CURRENCY,
   BILLING_INTERVALS,
@@ -203,7 +203,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     changefreq: "weekly",
     priority: 0.7,
   },
-  ...DOC_PAGES.map(
+  ...DOC_PAGE_META.map(
     (page): MarketingPage => ({
       path: docPath(page.slug),
       name: page.title,

@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { readConvexError, stockLevel } from "@itam/shared";
 import { createFileRoute, Link, Outlet, redirect, useMatch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
@@ -53,7 +54,7 @@ function InventoryRoute() {
 }
 
 function InventoryPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   // Bulk import and export cover every location, so a location-scoped person cannot use them (#66).
   const scoped = useScoped();
   const items = useQuery(api.stock.list, {});

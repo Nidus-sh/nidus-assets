@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { LOCATION_KIND_LABELS, locationLabelPayload } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
@@ -25,7 +26,7 @@ function LocationPage() {
   const { locationId } = Route.useParams();
   const navigate = useNavigate();
   const locations = useQuery(api.locations.list, {});
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const permissions = access?.permissions ?? [];
   const canWriteAssets = permissions.includes("assets.write");
   const canWriteStock = permissions.includes("inventory.write");

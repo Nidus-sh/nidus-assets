@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import { ROLE_DETAILS, ROLE_KEYS, readConvexError, type RoleKey } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -28,7 +29,7 @@ type ScopeRow = { id: Id<"locations">; name: string; path: string; isArchived: b
 
 function UserPage() {
   const { userId } = Route.useParams();
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const data = useQuery(api.companyUsers.getUser, allowed ? { userId: userId as Id<"users"> } : "skip");
   const setName = useMutation(api.companyUsers.setUserDisplayName);

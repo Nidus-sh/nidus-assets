@@ -1,7 +1,8 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { ASSET_CONDITION_LABELS, readConvexError, type PersonLifecycle } from "@itam/shared";
 import { useNavigate } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { Section, TableFrame, TableMessage, clickableRow, formatDate } from "~/components/page-kit";
@@ -21,7 +22,7 @@ export function lifecycleTone(lifecycle: PersonLifecycle) {
 
 /** Offboarding buttons for the page header. Flags assets for return; never retires or unassigns them. */
 export function LifecycleActions({ userId, lifecycle }: { userId: string; lifecycle: PersonLifecycle }) {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const setLifecycle = useMutation(api.people.setLifecycle);
   if (!(access?.permissions.includes("assets.assign") ?? false)) {
     return null;

@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { readConvexError } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
@@ -44,7 +45,7 @@ function actionTone(action: string) {
 }
 
 function AuditPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const audit = useQuery(api.reporting.listAudit, allowed ? {} : "skip");
   const recovery = useQuery(api.reporting.recoveryHistory, allowed ? {} : "skip");

@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { INITIAL_SCAN_GATE, gateScan, normalizeScanCode, type ScanGateState } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
@@ -26,7 +27,7 @@ const DECODE_INTERVAL_MS = { native: 120, zxing: 260 } as const;
 type CameraState = "idle" | "starting" | "running" | "error" | "unsupported";
 
 function ScanPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = (access?.permissions ?? []).some((permission) => permission === "assets.read" || permission === "inventory.read");
   const [code, setCode] = useState<string | null>(null);
   const [typed, setTyped] = useState("");

@@ -23,7 +23,8 @@ import { TooltipProvider } from "~/components/ui/tooltip";
 import { capturePageview, initAnalytics } from "~/lib/analytics";
 import { authClient } from "~/lib/auth-client";
 import { getToken } from "~/lib/auth-server";
-import { apexFromEnv } from "~/lib/company-host";
+import { apexFromEnv, resolveBrowserHost } from "~/lib/company-host";
+import { getClientRootAuth, seedClientRootAuth } from "~/lib/root-context-cache";
 import { DEFAULT_ICON_LINKS, companyIconLinks } from "~/lib/favicon";
 import { PwaRoot } from "~/components/pwa";
 import { PWA_BACKGROUND_DARK, PWA_BACKGROUND_LIGHT } from "~/lib/pwa-manifest";
@@ -119,12 +120,29 @@ export const Route = createRootRouteWithContext<{
       },
     ],
   }),
-  beforeLoad: async ({ context }) => {
-    const token = await getAuth();
+  beforeLoad: async ({ context, location }) => {
+    if (typeof window !== "undefined") {
+      const cached = getClientRootAuth();
+      const token = cached.known ? cached.token : await getAuth();
+      if (!cached.known) {
+        seedClientRootAuth(token);
+      }
+      const hostResolution = resolveBrowserHost(window.location.host, location.searchStr ?? window.location.search);
+      return {
+        isAuthenticated: cached.known ? cached.isAuthenticated : !!token,
+        token,
+        hostResolution,
+        desktopKind: desktopKindFromUserAgent(navigator.userAgent),
+      };
+    }
+    const [token, hostResolution, userAgent] = await Promise.all([
+      getAuth(),
+      readHost(),
+      readUserAgent(),
+    ]);
     if (token) {
       context.convexQueryClient.serverHttpClient?.setAuth(token);
     }
-    const [hostResolution, userAgent] = await Promise.all([readHost(), readUserAgent()]);
     return {
       isAuthenticated: !!token,
       token,
@@ -149,6 +167,9 @@ function themeColorInitScript() {
 
 function RootComponent() {
   const context = useRouteContext({ from: Route.id });
+  if (typeof window !== "undefined") {
+    seedClientRootAuth(context.token, context.isAuthenticated);
+  }
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const nonce = useCspNonce();
   useEffect(() => {

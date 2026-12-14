@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import {
   COMPANY_FEATURE_DETAILS,
   DISTANCE_UNIT_LABELS,
@@ -27,7 +28,7 @@ export const Route = createFileRoute("/_app/admin/features")({
 });
 
 function FeaturesPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const settings = useQuery(api.companyModules.settings, allowed ? {} : "skip");
 

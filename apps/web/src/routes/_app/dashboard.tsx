@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { formatMinor, readConvexError } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
@@ -21,7 +22,7 @@ export const Route = createFileRoute("/_app/dashboard")({
 
 function DashboardPage() {
   const navigate = useNavigate();
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const dashboard = useQuery(api.reporting.dashboard, access?.status === "allowed" ? {} : "skip");
   const pending = useQuery(
     api.custody.pendingAcknowledgments,

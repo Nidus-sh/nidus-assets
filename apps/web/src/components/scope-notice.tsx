@@ -1,10 +1,9 @@
-import { api } from "@itam/convex/api";
-import { useQuery } from "convex/react";
+import { useMyAccess } from "~/components/access-gate";
 import { MapPin } from "lucide-react";
 
 /** Shown to a person an admin limited to some locations (#66). Null for everyone else. */
 export function ScopeNotice() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const scope = access && "locationScope" in access ? access.locationScope : null;
   if (!scope) return null;
   const names = scope.locations.map((row) => row.name);
@@ -21,6 +20,6 @@ export function ScopeNotice() {
 
 /** True when the signed-in person is limited to some locations. */
 export function useScoped() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   return Boolean(access && "locationScope" in access && access.locationScope);
 }

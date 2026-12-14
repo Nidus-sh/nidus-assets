@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { RECEIPT_STATUSES, RECEIPT_STATUS_LABELS, type ReceiptStatus } from "@itam/shared";
 import { createFileRoute, Outlet, useMatch } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
@@ -33,7 +34,7 @@ function ReceiptsPageGated() {
 const ALL = "all";
 
 function ReceiptsList() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const canReadAll = access?.permissions.includes("people.read") ?? false;
   const mine = useQuery(api.receipts.listMine, access ? {} : "skip");
   const [status, setStatus] = useState<ReceiptStatus | typeof ALL>("pending");

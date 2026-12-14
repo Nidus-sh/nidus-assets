@@ -1,14 +1,16 @@
 import { api } from "@itam/convex/api";
 import { sanitizeReturnPath } from "@itam/shared";
+import type { FunctionReturnType } from "convex/server";
 import type { ReactNode } from "react";
 import { useAction, useConvexAuth, useQuery } from "convex/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Navigate, useLoaderData, useRouteContext, useRouterState } from "@tanstack/react-router";
 import { effectiveColors } from "~/lib/brand-theme";
 import { AppShell } from "~/components/app-shell";
 import { ChangePasswordScreen } from "~/components/change-password-screen";
 import { accessGateDecision, backgroundRefreshFailure, cleanRefreshError, revokedSessionAction } from "~/lib/access-gate-state";
 import { authClient } from "~/lib/auth-client";
+import { clearClientRootAuth } from "~/lib/root-context-cache";
 import { signOutAndGo } from "~/lib/sign-out";
 import { signInRedirectSearch } from "~/lib/sign-in-company";
 import { identifyAnalyticsUser } from "~/lib/analytics";
@@ -16,6 +18,15 @@ import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { PageSkeleton } from "~/components/loading";
 import { Skeleton } from "~/components/ui/skeleton";
+
+export type MyAccess = FunctionReturnType<typeof api.authz.getMyAccess>;
+
+const AccessContext = createContext<MyAccess | undefined>(undefined);
+
+/** Read the current user's live access payload provided by `AccessGate`. */
+export function useMyAccess(): MyAccess | undefined {
+  return useContext(AccessContext);
+}
 
 export function AccessGate({ children }: { children: ReactNode }) {
   const { isLoading: authLoading, isAuthenticated } = useConvexAuth();
@@ -123,6 +134,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
   }
 
   if (decision === "signed-out") {
+    clearClientRootAuth();
     return <Navigate to="/sign-in" search={signInRedirectSearch(hostResolution, returnTo)} />;
   }
 
@@ -140,62 +152,64 @@ export function AccessGate({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AppShell
-      displayName={access.user.displayName}
-      email={access.user.email}
-      roles={access.roles.map((role) => role.name)}
-      permissions={access.permissions}
-      demo={"demo" in access && access.demo === true}
-      company={access.company ? effectiveColors(access.company, access.appearance) : null}
-      companyColors={access.company ? { primaryColor: access.company.primaryColor, accentColor: access.company.accentColor } : null}
-      appearance={access.appearance ?? null}
-      onRefreshAccess={refreshAccess}
-    >
-      {refreshError ? (
-        <Alert className="mb-4">
-          <AlertTitle>The last group refresh did not finish</AlertTitle>
-          <AlertDescription className="flex flex-col gap-3">
-            <span>{refreshError}</span>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setRefreshError(null);
-                  refreshAccess();
-                }}
-              >
-                Check again
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  void signOutAndGo("/sign-in");
-                }}
-              >
-                Sign out
-              </Button>
-            </div>
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      {authLoading ? (
-        // The shell paints from the server snapshot, but page queries need the
-        // browser's Convex session: mounting the page before it attaches sends
-        // them unauthenticated ("Sign in required" on a hard load of a detail
-        // page). Hold the page until auth settles; this is the same frame the
-        // server renders, so hydration matches.
-        <div data-testid="page-auth-pending">
-          {/* Pick the page's likely shape from its URL; deterministic, so SSR and hydration agree. */}
-          <PageSkeleton variant={pendingVariant(returnTo)} label="Signing you in" />
-        </div>
-      ) : (
-        children
-      )}
-    </AppShell>
+    <AccessContext.Provider value={access}>
+      <AppShell
+        displayName={access.user.displayName}
+        email={access.user.email}
+        roles={access.roles.map((role) => role.name)}
+        permissions={access.permissions}
+        demo={"demo" in access && access.demo === true}
+        company={access.company ? effectiveColors(access.company, access.appearance) : null}
+        companyColors={access.company ? { primaryColor: access.company.primaryColor, accentColor: access.company.accentColor } : null}
+        appearance={access.appearance ?? null}
+        onRefreshAccess={refreshAccess}
+      >
+        {refreshError ? (
+          <Alert className="mb-4">
+            <AlertTitle>The last group refresh did not finish</AlertTitle>
+            <AlertDescription className="flex flex-col gap-3">
+              <span>{refreshError}</span>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setRefreshError(null);
+                    refreshAccess();
+                  }}
+                >
+                  Check again
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    void signOutAndGo("/sign-in");
+                  }}
+                >
+                  Sign out
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {authLoading ? (
+          // The shell paints from the server snapshot, but page queries need the
+          // browser's Convex session: mounting the page before it attaches sends
+          // them unauthenticated ("Sign in required" on a hard load of a detail
+          // page). Hold the page until auth settles; this is the same frame the
+          // server renders, so hydration matches.
+          <div data-testid="page-auth-pending">
+            {/* Pick the page's likely shape from its URL; deterministic, so SSR and hydration agree. */}
+            <PageSkeleton variant={pendingVariant(returnTo)} label="Signing you in" />
+          </div>
+        ) : (
+          children
+        )}
+      </AppShell>
+    </AccessContext.Provider>
   );
 }
 
@@ -230,6 +244,7 @@ async function recoverRevokedSession() {
     return;
   }
   // Clears the cookie; the gate then sees a signed-out session and goes to sign-in.
+  clearClientRootAuth();
   await authClient.signOut().catch(() => undefined);
 }
 

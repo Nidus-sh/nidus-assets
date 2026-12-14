@@ -1,5 +1,7 @@
 import type { JSX } from "react";
 import { marketingHead } from "~/lib/seo-head";
+import kitCss from "~/styles/kit.css?url";
+import kitBackgroundsUrl from "~/styles/kit/backgrounds.js?url";
 
 /**
  * Head for the marketing pages built on the design kit in `public/kit`
@@ -21,18 +23,7 @@ export const KIT_HTML_ATTRS = {
 
 export const KIT_FONTS = "https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap";
 
-export const KIT_CSS = [
-  "/kit/system.css",
-  "/kit/ui/cards.css",
-  "/kit/motion/motion.css",
-  "/kit/backgrounds/backgrounds.css",
-  "/kit/layout/layout.css",
-  "/kit/layout/demo.css",
-  "/kit/icons/icon.css",
-  "/kit/ui/base.css",
-  "/kit/diagrams/diagram.css",
-  "/kit/nidus.css",
-];
+export const KIT_CSS = [kitCss];
 
 /** The kit's moment loader and the moments these pages deal (references/moments.md). */
 const KIT_PRELOAD = [
@@ -58,7 +49,7 @@ export function withKit<T extends Head>(head: T) {
       ...KIT_CSS.map((href) => ({ rel: "stylesheet", href })),
       ...KIT_PRELOAD.map((href) => ({ rel: "modulepreload", href })),
     ],
-    scripts: [{ children: kitInitScript }, { src: "/kit/backgrounds/backgrounds.js" }, ...(head.scripts ?? [])] as JSX.IntrinsicElements["script"][],
+    scripts: [{ children: kitInitScript }, { src: kitBackgroundsUrl, defer: true }, ...(head.scripts ?? [])] as JSX.IntrinsicElements["script"][],
   };
 }
 

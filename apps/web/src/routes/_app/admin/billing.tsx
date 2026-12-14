@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import {
   ADDON_KEYS,
   ADDONS,
@@ -140,7 +141,7 @@ function overageExplanation(overage: OverageInfo, planLabel: string, cap: number
 
 function BillingPage() {
   const search = Route.useSearch();
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const billing = useQuery(api.billing.mine, allowed ? {} : "skip");
 
