@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { PROJECT_STATUS_LABELS, PROJECT_STATUSES, type ProjectStatus } from "@itam/shared";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
@@ -25,7 +26,7 @@ export const Route = createFileRoute("/_app/projects")({
 type StatusFilter = ProjectStatus | "open" | "";
 
 function ProjectsPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const on = useFeature("projects");
   if (access === undefined || on === undefined) return <PageSkeleton variant="list" label="Loading projects…" />;
   if (!on) return <ModuleOff feature="projects" />;

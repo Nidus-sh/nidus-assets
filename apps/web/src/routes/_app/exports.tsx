@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import {
   ASSET_STATUS_LABELS,
@@ -61,7 +62,7 @@ function ExportsPage() {
 }
 
 function ExportsPageGated() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const modules = useCompanyModules();
   const search = Route.useSearch();
   if (access === undefined || modules === undefined) {

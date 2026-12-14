@@ -14,7 +14,6 @@ import {
   type FileObject,
 } from "@itam/shared";
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -31,9 +30,7 @@ const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const TENANT_B = "22222222-2222-4222-8222-222222222222";
 const CLIENT_B = "33333333-3333-4333-8333-333333333333";
 const ADMIN_GROUP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-const VIEWER_GROUP = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const ADMIN_OID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
-const VIEWER_OID = "12121212-1212-4212-8212-121212121212";
 const OTHER_OID = "56565656-5656-4565-8565-565656565656";
 
 async function boot() {

@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import { MONTH_NAMES, readConvexError, timeZoneNames } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -30,7 +31,7 @@ function readMonths(text: string, max: number) {
 }
 
 function FinancePage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const policy = useQuery(api.fiscal.policy, allowed ? {} : "skip");
 

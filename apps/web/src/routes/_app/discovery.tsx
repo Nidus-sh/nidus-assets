@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { readConvexError, EXTERNAL_SOURCES, EXTERNAL_SOURCE_LABELS, type ExternalSource } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
@@ -66,7 +67,7 @@ type Filters = { search: string; source: SourceFilter; manufacturer: string };
 const NO_FILTERS: Filters = { search: "", source: "", manufacturer: "" };
 
 function DiscoveryPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = access?.permissions.includes("discovery.read") ?? false;
   const [bucket, setBucket] = useState<Bucket>("new");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);

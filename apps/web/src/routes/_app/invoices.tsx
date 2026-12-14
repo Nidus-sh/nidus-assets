@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { formatMinor, readConvexError } from "@itam/shared";
 import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
@@ -51,7 +52,7 @@ function InvoicesPageGated() {
 
 function InvoicesList() {
   const navigate = useNavigate();
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const [query, setQuery] = useState("");
   const [uploading, setUploading] = useState(false);
   const listed = useQuery(api.invoices.search, access ? { query } : "skip");

@@ -1,0 +1,11 @@
+/* Bundled marketing design kit stylesheet (content-hashed by Vite via `?url`). */
+@import "./kit/system.css";
+@import "./kit/cards.css";
+@import "./kit/motion.css";
+@import "./kit/backgrounds.css";
+@import "./kit/layout.css";
+@import "./kit/demo.css";
+@import "./kit/icon.css";
+@import "./kit/base.css";
+@import "./kit/diagram.css";
+@import "./kit/nidus.css";

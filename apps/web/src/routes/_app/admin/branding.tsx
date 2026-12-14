@@ -1,7 +1,8 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { readConvexError } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { accentSuggestions, brandCssVars, darkTintCssVars, parseHexColor, toHex } from "~/lib/brand-theme";
@@ -34,7 +35,7 @@ export const Route = createFileRoute("/_app/admin/branding")({
 });
 
 function BrandingPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   if (!access?.company || !access.permissions.includes("admin.access")) {
     return <p className="text-sm text-muted-foreground">Branding requires the Admin role.</p>;
   }

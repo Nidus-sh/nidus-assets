@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import {
   ASSET_CONDITIONS,
   ASSET_CONDITION_LABELS,
@@ -121,7 +122,7 @@ function DeviceLinkButton({ link, label }: { link: DeviceLink | undefined; label
 
 function AssetDetailPage() {
   const { assetId } = Route.useParams();
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   // While a delete is in flight, stop reading the asset so its removal does
   // not surface as a "not found" error before we navigate away.
   const [deleting, setDeleting] = useState(false);

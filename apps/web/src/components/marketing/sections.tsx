@@ -228,8 +228,7 @@ export function CtaBand({
       : "Company signup is by invitation while we onboard early teams. Tell us about your environment and we will set up your company subdomain.");
   return (
     <section className="px-3 py-16 sm:px-4 lg:py-24">
-      <div className="mk-cta relative mx-auto max-w-6xl overflow-hidden rounded-3xl px-6 py-12 text-white sm:px-12 sm:py-16">
-        <div className="mk-grid-dark pointer-events-none absolute inset-0" aria-hidden />
+      <div className="relative mx-auto max-w-6xl overflow-hidden rounded-3xl bg-zinc-900 px-6 py-12 text-white sm:px-12 sm:py-16">
         <div className="relative flex flex-col gap-8 md:flex-row md:items-center md:justify-between">
           <div className="max-w-xl">
             <p className="font-mono text-xs tracking-[0.18em] text-[#fbbf24] uppercase">{TAGLINE}</p>

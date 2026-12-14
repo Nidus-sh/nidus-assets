@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import { API_SCOPES, API_SCOPE_LABELS, WEBHOOK_EVENTS, readConvexError, type ApiScope } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
@@ -27,7 +28,7 @@ export const Route = createFileRoute("/_app/admin/api")({
 });
 
 function ApiPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const on = useFeature("api");
   const scimOn = useFeature("scim");
   const allowed = access?.permissions.includes("admin.access") ?? false;

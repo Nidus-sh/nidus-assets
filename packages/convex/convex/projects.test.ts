@@ -123,7 +123,7 @@ async function boot() {
 }
 
 async function syncRole(
-  t: Awaited<ReturnType<typeof boot>>["t"],
+  t: ReturnType<typeof convexTest<typeof schema.tables>>,
   args: {
     betterAuthUserId: string;
     entraObjectId: string;
@@ -463,7 +463,7 @@ describe("mileage and approvals (#90, #91, #93)", () => {
 
       // Rate limits count Apple calls (legs) per person per hour; a refused request counts nothing and calls nothing.
       const techAccess = await tech.query(api.authz.getMyAccess, {});
-      const userId = techAccess!.user.id as never;
+      const userId = techAccess!.user!.id as never;
       const tenantId = techAccess!.company!.id as never;
       expect(await t.mutation(internal.mileageRoute.spendRouteBudget, { userId, tenantId, calls: ROUTE_LIMITS.userPerHour - 3 })).toEqual({ ok: true }); // 1 used above
       expect(await tech.action(api.mileageRoute.drivingDistance, { places })).toMatchObject({ ok: true });

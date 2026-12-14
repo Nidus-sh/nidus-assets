@@ -30,7 +30,7 @@ function setup() {
   return convexTest(schema, modules);
 }
 
-async function provisionPasswordCompany(t: ReturnType<typeof convexTest>, slug = "acme") {
+async function provisionPasswordCompany(t: ReturnType<typeof convexTest<typeof schema.tables>>, slug = "acme") {
   const result = await t.mutation(internal.tenants.provision, {
     name: "Acme",
     slug,

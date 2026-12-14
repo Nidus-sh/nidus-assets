@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import {
   CSV_IMPORT_MAX_CHARS,
   CSV_IMPORT_MAX_ROWS,
@@ -61,7 +62,7 @@ function ImportPage() {
 }
 
 function ImportPageGated() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const search = Route.useSearch();
   const navigate = useNavigate();
   if (access === undefined) {

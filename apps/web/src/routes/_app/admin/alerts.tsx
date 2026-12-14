@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import {
   DEFAULT_REORDER_POINT,
   MAX_REORDER_POINT,
@@ -26,7 +27,7 @@ export const Route = createFileRoute("/_app/admin/alerts")({
 });
 
 function AlertsPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const settings = useQuery(api.alerts.listRules, allowed ? {} : "skip");
   const evaluate = useMutation(api.alerts.evaluateNow);

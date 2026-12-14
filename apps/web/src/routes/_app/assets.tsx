@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import {
   ASSET_OWNERSHIP,
   ASSET_OWNERSHIP_LABELS,
@@ -48,7 +49,7 @@ function AssetsPage() {
 
 function AssetsList() {
   const navigate = useNavigate();
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   // Bulk import and export cover every location, so a location-scoped person cannot use them (#66).
   const scoped = useScoped();
   const counts = useQuery(api.assets.statusCounts, {});

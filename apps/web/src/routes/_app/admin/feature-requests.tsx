@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import { readConvexError } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
@@ -40,7 +41,7 @@ type Row = {
 };
 
 function FeatureRequestsPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   if (access === undefined) {
     return <Skeleton className="h-48 w-full" />;
   }

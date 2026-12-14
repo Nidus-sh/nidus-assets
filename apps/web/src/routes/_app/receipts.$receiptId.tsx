@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import { readConvexError } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -39,7 +40,7 @@ function ReceiptPage() {
 
 function ReceiptPageGated() {
   const { receiptId } = Route.useParams();
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const receipt = useQuery(api.receipts.get, { receiptId: receiptId as Id<"staffReceipts"> });
 
   if (receipt === undefined) {

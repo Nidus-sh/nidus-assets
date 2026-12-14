@@ -151,20 +151,7 @@ export function TableMessage({ colSpan, children }: { colSpan: number; children:
   );
 }
 
-/** Row props that make a table row open something on click or Enter/Space. */
-export function clickableRow(onOpen: () => void) {
-  return {
-    className: "cursor-pointer",
-    tabIndex: 0,
-    onClick: onOpen,
-    onKeyDown: (event: React.KeyboardEvent) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        onOpen();
-      }
-    },
-  };
-}
+export { clickableRow, isNestedInteractiveTarget } from "~/lib/clickable-row";
 
 /** A titled block inside a detail page or sheet. */
 export function Section({

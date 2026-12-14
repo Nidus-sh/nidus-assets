@@ -25,7 +25,7 @@ const ENV_KEYS = [
   "ITAM_BOOTSTRAP_ADMIN_GROUP_ID",
 ] as const;
 
-type T = ReturnType<typeof convexTest>;
+type T = ReturnType<typeof convexTest<typeof schema.tables>>;
 
 async function withEnv(run: () => Promise<void>) {
   const saved = new Map<string, string | undefined>();

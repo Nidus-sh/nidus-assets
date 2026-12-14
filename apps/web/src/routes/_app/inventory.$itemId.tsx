@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import {
   MAX_REORDER_POINT,
   STOCK_MOVEMENT_LABELS,
@@ -66,7 +67,7 @@ export const Route = createFileRoute("/_app/inventory/$itemId")({
 function StockItemPage() {
   const { itemId } = Route.useParams();
   const navigate = useNavigate();
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const detail = useQuery(api.stock.get, { stockItemId: itemId as never });
   const locations = useQuery(api.locations.list, {});
   const categories = useQuery(api.categories.list, {});

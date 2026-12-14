@@ -117,7 +117,7 @@ describe("#173 backend logic fixes", () => {
   });
 
   test("stock on hand counts every location past 40", async () => {
-    const { t, admin } = await bootTwoCompanies();
+    const { admin } = await bootTwoCompanies();
     const { stockItemId } = await admin.mutation(api.stock.create, { sku: "many-sites", name: "Cable" });
     for (let i = 0; i < 60; i += 1) {
       const { locationId } = await admin.mutation(api.locations.create, { name: `Room ${i}`, kind: "room" });

@@ -73,7 +73,7 @@ function openOperatorEnv() {
   process.env.SITE_URL = "http://127.0.0.1:43123";
 }
 
-async function readyOperator(t: ReturnType<typeof convexTest>) {
+async function readyOperator(t: ReturnType<typeof convexTest<typeof schema.tables>>) {
   await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen", bootstrapCode: "test-bootstrap-code-0123456789" });
   const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-op-1" });
   expect(await operator.mutation(api.platform.linkSession, {})).toEqual({
@@ -92,7 +92,7 @@ async function readyOperator(t: ReturnType<typeof convexTest>) {
   return operator;
 }
 
-async function companyAdmin(t: ReturnType<typeof convexTest>) {
+async function companyAdmin(t: ReturnType<typeof convexTest<typeof schema.tables>>) {
   await t.mutation(api.authz.ensureSystemRoles, {});
   await t.mutation(internal.tenants.provision, {
     name: "Northwind",
@@ -172,14 +172,14 @@ describe("platform operator", () => {
     await withEnv(async () => {
       delete process.env.ITAM_LOCAL_DEV_BYPASS;
       delete process.env.ITAM_PLATFORM_ADMIN_EMAIL;
-      const disabled = createAuth({});
+      const disabled = createAuth({} as never);
       void disabled.$context.catch(() => undefined);
       expect(disabled.options.emailAndPassword?.enabled).toBe(false);
       expect(await emailCredentialRejection({}, "/sign-in/email", "ada@northwind.example")).toMatch(/disabled/i);
       expect(await emailCredentialRejection({}, "/callback/microsoft", "ada@northwind.example")).toBeNull();
 
       process.env.ITAM_PLATFORM_ADMIN_EMAIL = OPERATOR;
-      const enabled = createAuth({});
+      const enabled = createAuth({} as never);
       void enabled.$context.catch(() => undefined);
       expect(enabled.options.emailAndPassword?.enabled).toBe(true);
       expect(await emailCredentialRejection({}, "/sign-in/email", "ada@northwind.example")).toMatch(/platform operator/i);

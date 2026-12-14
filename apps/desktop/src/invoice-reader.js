@@ -94,7 +94,7 @@ async function read(input, allowed, onProgress) {
   const file = path.join(dir, `invoice${extension}`);
   try {
     fs.writeFileSync(file, bytes, { mode: 0o600 });
-    const names = (list) => (Array.isArray(list) ? list.filter((n) => typeof n === "string").slice(0, 200) : []);
+    const names = (/** @type {unknown} */ list) => (Array.isArray(list) ? list.filter((n) => typeof n === "string").slice(0, 200) : []);
     const categories = JSON.stringify({ assetCategories: names(input.assetCategories), stockCategories: names(input.stockCategories) });
     const result = await run([file, input.contentType], categories, onProgress);
     if (!result) return { ok: false, message: "The invoice could not be read on this computer. Try again." };

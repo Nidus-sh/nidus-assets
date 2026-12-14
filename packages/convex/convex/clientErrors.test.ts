@@ -65,7 +65,7 @@ describe("what people see", () => {
   });
 });
 
-async function readyOperator(t: ReturnType<typeof convexTest>) {
+async function readyOperator(t: ReturnType<typeof convexTest<typeof schema.tables>>) {
   process.env.ITAM_PLATFORM_ADMIN_EMAIL = OPERATOR;
   await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen", bootstrapCode: "test-bootstrap-code-0123456789" });
   const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-op-1" });

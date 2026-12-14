@@ -1,7 +1,8 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import type { FunctionReturnType } from "convex/server";
 import { useNavigate } from "@tanstack/react-router";
-import { useConvex, usePaginatedQuery, useQuery } from "convex/react";
+import { useConvex, usePaginatedQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ChevronRight, Download } from "lucide-react";
@@ -63,7 +64,7 @@ function StatusBadge({
 
 export function DirectoryPeopleList({ facets }: { facets: Facets }) {
   const navigate = useNavigate();
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const isAdmin = access?.permissions.includes("admin.access") ?? false;
   const convex = useConvex();
   const [search, setSearch] = useState("");

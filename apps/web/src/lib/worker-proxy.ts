@@ -1,5 +1,5 @@
 import { workerProxyToken } from "@itam/shared";
-import { fileSecrets } from "./file-secrets";
+import { fileSecrets } from "./file-secrets.ts";
 
 /**
  * Headers that prove a request to Convex came through this Worker, plus the
@@ -30,15 +30,13 @@ export async function workerProof(): Promise<string | null> {
 }
 
 /**
- * Copies a browser request for Convex: drops any proof or IP header the
- * browser sent, then adds the real ones. Cloudflare sets cf-connecting-ip on
- * requests that reach the Worker, and a browser cannot override it there.
+ * Pure request transform: drops any spoofed proof or client IP headers from the
+ * browser, then stamps the Worker's real proof and Cloudflare connecting IP.
  */
-export async function withWorkerProof(request: Request): Promise<Request> {
+export function applyWorkerProof(request: Request, proof: string | null): Request {
   const headers = new Headers(request.headers);
   headers.delete(WORKER_PROOF_HEADER);
   headers.delete(WORKER_CLIENT_IP_HEADER);
-  const proof = await workerProof();
   if (proof) {
     headers.set(WORKER_PROOF_HEADER, proof);
     const ip = request.headers.get("cf-connecting-ip")?.trim();
@@ -47,11 +45,23 @@ export async function withWorkerProof(request: Request): Promise<Request> {
   return new Request(request, { headers });
 }
 
-/** The proof and visitor IP headers alone, for a proxy that builds its own request (no cookies). */
-export async function workerProofHeaders(request: Request): Promise<Record<string, string>> {
-  const proof = await workerProof();
+/** Pure header builder for cookie-less API/SCIM upstream proxy requests. */
+export function buildWorkerProofHeaders(request: Request, proof: string | null): Record<string, string> {
   if (!proof) return {};
   const ip = request.headers.get("cf-connecting-ip")?.trim();
   return { [WORKER_PROOF_HEADER]: proof, ...(ip ? { [WORKER_CLIENT_IP_HEADER]: ip } : {}) };
 }
 
+/**
+ * Copies a browser request for Convex: drops any proof or IP header the
+ * browser sent, then adds the real ones. Cloudflare sets cf-connecting-ip on
+ * requests that reach the Worker, and a browser cannot override it there.
+ */
+export async function withWorkerProof(request: Request): Promise<Request> {
+  return applyWorkerProof(request, await workerProof());
+}
+
+/** The proof and visitor IP headers alone, for a proxy that builds its own request (no cookies). */
+export async function workerProofHeaders(request: Request): Promise<Record<string, string>> {
+  return buildWorkerProofHeaders(request, await workerProof());
+}

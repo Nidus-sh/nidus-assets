@@ -1,6 +1,5 @@
-import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { useQuery } from "convex/react";
 import { adminLandingPath, adminSectionsForSso } from "~/lib/navigation";
 import {
   Breadcrumb,
@@ -14,7 +13,7 @@ import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 
 export function AdminSectionNav() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const ssoAddonEnabled = access?.company?.ssoAddonEnabled;
   const sections = adminSectionsForSso(ssoAddonEnabled);
   const current =

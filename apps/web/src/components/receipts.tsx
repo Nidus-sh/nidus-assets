@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import {
   RECEIPT_LEGAL_NOTE,
@@ -359,7 +360,7 @@ export function PersonReceipts(props: Parameters<typeof PersonReceiptsGated>[0])
 }
 
 function PersonReceiptsGated({ userId, personId }: { userId?: Id<"users">; personId?: Id<"directoryPeople"> }) {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const listed = useQuery(api.receipts.forPerson, { ...(userId ? { userId } : {}), ...(personId ? { personId } : {}) });
   const [requesting, setRequesting] = useState(false);
   const [checkingOut, setCheckingOut] = useState(false);
@@ -615,7 +616,7 @@ export function CheckoutDialog({
   target: { userId: Id<"users"> } | { personId: Id<"directoryPeople"> };
   onClose: () => void;
 }) {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const permissions = access?.permissions ?? [];
   const canAssets = permissions.includes("assets.assign") && permissions.includes("assets.read");
   const canStock = permissions.includes("inventory.write") && permissions.includes("inventory.read");

@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { ALERT_RULE_DEFAULTS, readConvexError } from "@itam/shared";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import type { FunctionReturnType } from "convex/server";
@@ -36,7 +37,7 @@ function InboxPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const view: View = search.view ?? "unread";
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = access?.permissions.includes("notifications.read");
   const unread = useQuery(api.notifications.unreadCount, allowed ? {} : "skip");
   const { results, status, loadMore } = usePaginatedQuery(

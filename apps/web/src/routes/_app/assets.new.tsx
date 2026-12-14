@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import {
   ASSET_CONDITIONS,
   ASSET_CONDITION_LABELS,
@@ -61,7 +62,7 @@ type NewAssetStep = { kind: "pick" } | { kind: "inventory"; stockItemId: string 
 
 function NewAssetPage() {
   const navigate = useNavigate();
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const categories = useQuery(api.categories.list, {});
   const locations = useQuery(api.locations.list, {});
   const stockList = useQuery(api.stock.list, {});

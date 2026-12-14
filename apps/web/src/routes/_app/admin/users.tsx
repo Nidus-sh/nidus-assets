@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import { ROLE_DETAILS, ROLE_KEYS, type RoleKey } from "@itam/shared";
 import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
@@ -41,7 +42,7 @@ const roleName = (key: string) => (ROLE_DETAILS as Record<string, { name: string
 const roleOptions = ROLE_KEYS.map((key) => ({ value: key, label: roleName(key) }));
 
 function UsersPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const data = useQuery(api.companyUsers.listUsers, allowed ? {} : "skip");
   const navigate = useNavigate();

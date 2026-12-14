@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import {
   RELIABILITY_QUALIFYING_THRESHOLD,
   RELIABILITY_STATUS_LABELS,
@@ -42,7 +43,7 @@ export const Route = createFileRoute("/_app/support")({
 });
 
 function SupportPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = access?.permissions.includes("support.read") ?? false;
   const overview = useQuery(api.support.overview, allowed ? {} : "skip");
   const canWrite = access?.permissions.includes("support.write") ?? false;

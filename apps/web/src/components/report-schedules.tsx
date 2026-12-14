@@ -5,6 +5,7 @@
  * hour also shows the viewer's local time when that differs.
  */
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import {
   ASSET_STATUS_LABELS,
@@ -321,7 +322,7 @@ export function ScheduleDialog({
 function ScheduleForm({ initial, kinds, onDone }: { initial: ScheduleDraft; kinds: ExportKind[]; onDone: () => void }) {
   const create = useMutation(api.reportSchedules.create);
   const update = useMutation(api.reportSchedules.update);
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const timeZone = access?.company?.timeZone ?? DEFAULT_TIME_ZONE;
   const [draft, setDraft] = useState(initial);
   const [busy, setBusy] = useState(false);

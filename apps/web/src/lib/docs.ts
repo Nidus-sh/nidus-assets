@@ -7,6 +7,8 @@
  * Keep the copy to what the product does today, like the marketing pages.
  */
 
+export { docPath, docSlugForAppPath, docsHref } from "./docs-links.ts";
+
 export type DocBlock =
   | { kind: "p"; text: string }
   | { kind: "steps"; items: string[] }
@@ -1494,10 +1496,6 @@ export function docPage(slug: string): DocPage | undefined {
   return PAGE_BY_SLUG.get(slug);
 }
 
-export function docPath(slug?: string): string {
-  return slug ? `/doc/${slug}` : "/doc";
-}
-
 /** The page before and after this one in reading order. */
 export function docNeighbors(slug: string): { prev?: DocPage; next?: DocPage } {
   const index = DOC_PAGES.findIndex((page) => page.slug === slug);
@@ -1511,70 +1509,6 @@ export function docsByGroup(): { key: DocGroupKey; label: string; pages: DocPage
     label: group.label,
     pages: DOC_PAGES.filter((page) => page.group === group.key),
   }));
-}
-
-/** App pages and the guide page that explains them. The longest matching prefix wins, whatever the order. */
-const APP_PATH_DOCS: readonly [string, string][] = [
-  ["/admin/billing", "billing"],
-  ["/admin", "admin"],
-  ["/assets", "assets"],
-  ["/inventory", "inventory"],
-  ["/scan", "scanning-labels"],
-  ["/locations", "locations-categories"],
-  ["/categories", "locations-categories"],
-  ["/people", "people"],
-  ["/receipts", "receipts"],
-  ["/discovery", "discovery"],
-  ["/support", "support"],
-  ["/invoices", "invoices"],
-  ["/licenses", "licenses"],
-  ["/contracts", "contracts"],
-  ["/lifecycle", "onboarding"],
-  ["/repairs", "repairs-disposal"],
-  ["/loaners", "loaners"],
-  ["/admin/api", "api"],
-  ["/import", "import-export"],
-  ["/exports", "import-export"],
-  ["/reports", "reports"],
-  ["/budgets", "reports"],
-  ["/inbox", "alerts"],
-  ["/projects", "projects"],
-  ["/mileage", "mileage-time"],
-  ["/time", "mileage-time"],
-  ["/vehicles", "mileage-time"],
-  ["/approvals", "mileage-time"],
-  ["/profile", "account"],
-  ["/bug-reports", "account"],
-  ["/dashboard", "getting-started"],
-];
-
-/** The guide page for an app path ("/assets/abc" → "assets"), or undefined for the guide's home. */
-export function docSlugForAppPath(pathname: string): string | undefined {
-  let match: readonly [string, string] | undefined;
-  for (const entry of APP_PATH_DOCS) {
-    const [prefix] = entry;
-    const hit = pathname === prefix || pathname.startsWith(`${prefix}/`) || pathname.startsWith(`${prefix}_`);
-    if (hit && (!match || prefix.length > match[0].length)) match = entry;
-  }
-  return match?.[1];
-}
-
-/**
- * Where "Help & docs" points. The guide lives on the apex only, so a company
- * or platform host links there by absolute URL; any other host stays relative.
- */
-export function docsHref(
-  location: { protocol: string; port: string },
-  hostKind: string,
-  apexDomain: string,
-  slug?: string,
-): string {
-  const path = docPath(slug);
-  if (hostKind !== "company" && hostKind !== "platform") {
-    return path;
-  }
-  const port = location.port ? `:${location.port}` : "";
-  return `${location.protocol}//${apexDomain}${port}${path}`;
 }
 
 /** Find every in-guide link, `[text](/doc/slug)`, for tests. */

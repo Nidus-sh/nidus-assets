@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import { formatMinor, readConvexError } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -33,7 +34,7 @@ type Editing = {
 };
 
 function BudgetsPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const scoped = useScoped();
   const allowed = (access?.permissions.includes("reports.read") ?? false) && !scoped;
   const [fiscalYear, setFiscalYear] = useState<number | null>(null);

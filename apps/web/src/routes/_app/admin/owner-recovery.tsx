@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import { readConvexError } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
@@ -57,7 +58,7 @@ async function postOwnerRecovery(path: string, slug: string, body: Record<string
 }
 
 function OwnerRecoveryPage() {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const status = useQuery(api.ownerRecovery.getStatus, allowed ? {} : "skip");
 

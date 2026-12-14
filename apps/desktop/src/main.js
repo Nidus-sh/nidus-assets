@@ -5,7 +5,7 @@
 // browser can't do comes through the preload: reading invoices with Apple
 // Intelligence on a Mac (invoice-reader.js) and installing updates (updater.js).
 
-const { app, BrowserWindow, Menu, Notification, nativeTheme, shell, session, dialog, clipboard, ipcMain, systemPreferences } = require("electron");
+const { app, BrowserWindow, Menu, Notification, nativeTheme, shell, session, clipboard, ipcMain, systemPreferences } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const urls = require("./urls");
@@ -91,7 +91,7 @@ function applyTheme() {
 
 const statePath = () => path.join(app.getPath("userData"), "desktop.json");
 
-/** @returns {{ bounds?: Electron.Rectangle, maximized?: boolean, lastUrl?: string, theme?: string }} */
+/** @returns {{ bounds?: Electron.Rectangle, maximized?: boolean, lastUrl?: string, theme?: string, server?: string }} */
 function loadState() {
   try {
     return JSON.parse(fs.readFileSync(statePath(), "utf8"));

@@ -1,5 +1,6 @@
 import { toast } from "sonner";
 import { authClient } from "~/lib/auth-client";
+import { clearClientRootAuth } from "~/lib/root-context-cache";
 
 export const SIGN_OUT_FAILED = "Could not sign out. Check your connection and try again.";
 
@@ -16,6 +17,7 @@ export async function signOutAndGo(to = "/sign-in"): Promise<boolean> {
     toast.error(SIGN_OUT_FAILED);
     return false;
   }
+  clearClientRootAuth();
   window.location.assign(to);
   return true;
 }

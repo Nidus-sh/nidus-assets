@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import {
   COMPANY_FEATURE_DETAILS,
@@ -76,7 +77,7 @@ export function weekStart(day: string) {
 
 /** Shown in place of a page whose module is off. */
 export function ModuleOff({ feature }: { feature: CompanyFeature }) {
-  const access = useQuery(api.authz.getMyAccess, {});
+  const access = useMyAccess();
   const admin = access?.permissions.includes("admin.access") ?? false;
   return (
     <Alert>
