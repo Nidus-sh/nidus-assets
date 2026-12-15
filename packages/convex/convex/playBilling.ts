@@ -34,6 +34,8 @@ import {
   playBillingConfig,
   PlayBillingError,
   playBillingSalesOpen,
+  playPubSubAuthConfig,
+  verifyPlayPubSubJwt,
 } from "./lib/playBilling";
 
 const snapshotArg = v.object({
@@ -218,10 +220,16 @@ export const applySubscription = internalMutation({
 
 /** Google Play Real-time Developer Notifications (Pub/Sub push webhook). */
 export const receiveNotification = internalAction({
-  args: { body: v.string() },
+  args: { body: v.string(), bearerToken: v.optional(v.union(v.string(), v.null())) },
   handler: async (ctx, args): Promise<{ status: number; message: string }> => {
     const config = playBillingConfig();
     if (!config) return { status: 503, message: "not configured" };
+    const authConfig = playPubSubAuthConfig();
+    if (!authConfig) return { status: 503, message: "webhook auth not configured" };
+    const token = args.bearerToken?.trim() ?? "";
+    if (!token || !(await verifyPlayPubSubJwt(token, authConfig))) {
+      return { status: 401, message: "unauthorized" };
+    }
     const decoded = args.body.length <= 100_000 ? decodePlayNotification(args.body) : null;
     if (!decoded) return { status: 200, message: "ignored" };
     try {

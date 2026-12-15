@@ -24,7 +24,7 @@ export function isMultiArchPlatform(platform: DownloadPlatform): platform is Mul
 }
 
 /** Public GitHub repository and tag prefixes for app releases. */
-export const GITHUB_DESKTOP_REPO = "Nidus-sh/Nidus";
+export const GITHUB_DESKTOP_REPO = "Nidus-sh/nidus-assets";
 export const GITHUB_DESKTOP_TAG_PREFIX = "desktop-v";
 export const GITHUB_ANDROID_TAG_PREFIX = "android-v";
 export const GITHUB_DESKTOP_RELEASES_URL = `https://github.com/${GITHUB_DESKTOP_REPO}/releases`;
@@ -74,10 +74,10 @@ export function releaseFileName(value: string): string {
   return decodeURIComponent(last).slice(0, 200);
 }
 
-const GITHUB_RELEASE_DOWNLOAD_RE = /^\/Nidus-sh\/Nidus\/releases\/download\/([^/]+)\/([^/]+)$/;
+const GITHUB_RELEASE_DOWNLOAD_RE = /^\/Nidus-sh\/nidus-assets\/releases\/download\/([^/]+)\/([^/]+)$/;
 
 /**
- * Converts a `Nidus-sh/Nidus` GitHub release download URL into a same-origin
+ * Converts a `Nidus-sh/nidus-assets` GitHub release download URL into a same-origin
  * `/files/github-release/<tag>/<fileName>` redirect path so older desktop
  * builds (whose updater only allows `<nidus>/files/*`) can download it.
  */
@@ -99,7 +99,7 @@ export function githubReleaseRedirectPath(externalUrl: string): string | null {
 
 /**
  * Resolves `/files/github-release/<tag>/<fileName>` back into the GitHub
- * release download URL on `Nidus-sh/Nidus`. Returns null for anything else.
+ * release download URL on `Nidus-sh/nidus-assets`. Returns null for anything else.
  */
 export function githubReleaseFromRedirectPath(pathname: string): string | null {
   const match = /^\/files\/github-release\/([^/]+)\/([^/]+)$/.exec(pathname);

@@ -132,15 +132,20 @@ http.route({
 
 /**
  * Google Play Real-time Developer Notifications (Pub/Sub push webhook).
- * `playBilling.receiveNotification` refetches the subscription from Google Play
- * instead of trusting the body.
+ * Extracts the Google Cloud Pub/Sub OIDC bearer token so `playBilling.receiveNotification`
+ * can verify the JWT before decoding the body or refetching the subscription from Google Play.
  */
 http.route({
   path: "/play/notifications",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
+    const header = request.headers.get("authorization") ?? "";
+    const bearerToken = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim().slice(0, 8_192) : "";
     const body = await request.text();
-    const result = await ctx.runAction(internal.playBilling.receiveNotification, { body: body.slice(0, 200_000) });
+    const result = await ctx.runAction(internal.playBilling.receiveNotification, {
+      body: body.slice(0, 200_000),
+      bearerToken: bearerToken || null,
+    });
     return new Response(JSON.stringify({ message: result.message }), {
       status: result.status,
       headers: { "content-type": "application/json" },

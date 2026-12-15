@@ -36,6 +36,7 @@ import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { assertFeature, hasFeature, loadModules } from "./lib/features";
 import { publicHttpsOrigin } from "./lib/mdmSources";
+import { outboundFetchWithin } from "./lib/outbound";
 import { queueDeliveries } from "./lib/webhooks";
 import { seatsUsed } from "./lib/childCounts";
 import { openSecret, sealSecret } from "./lib/secretBox";
@@ -544,12 +545,18 @@ export const deliver = internalAction({
   handler: async (ctx, args) => {
     const material = await ctx.runQuery(internal.publicApi.deliveryMaterial, args);
     if (!material) return null;
+    if (!cleanWebhookUrl(material.url)) {
+      await ctx.runMutation(internal.publicApi.recordAttempt, {
+        deliveryId: args.deliveryId,
+        ok: false,
+        error: "Webhook URL is not allowed.",
+      });
+      return null;
+    }
     const timestamp = Math.floor(Date.now() / 1000);
     try {
-      const response = await fetch(material.url, {
+      const response = await outboundFetchWithin(DELIVERY_TIMEOUT_MS)(material.url, {
         method: "POST",
-        redirect: "manual",
-        signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
         headers: {
           "Content-Type": "application/json",
           "User-Agent": "Nidus-Webhooks/1",

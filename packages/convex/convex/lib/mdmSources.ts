@@ -42,9 +42,20 @@ export function publicHttpsOrigin(value: string) {
   } catch {
     return null;
   }
-  const host = url.hostname.toLowerCase();
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
   if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
-  if (!host.includes(".") || /^[0-9.]+$/.test(host) || host.includes(":") || host.endsWith(".local") || host.endsWith(".internal") || host === "localhost") {
+  if (
+    !host.includes(".") ||
+    /^[0-9.]+$/.test(host) ||
+    host.includes(":") ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".localdomain") ||
+    host.endsWith(".home.arpa") ||
+    host.endsWith(".arpa")
+  ) {
     return null;
   }
   return url.origin;

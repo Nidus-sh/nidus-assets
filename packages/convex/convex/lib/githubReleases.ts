@@ -241,7 +241,7 @@ const DESKTOP_TARGETS: readonly ReleaseTarget[] = [
 
 /**
  * Fetches the latest `desktop-v*` and `android-v*` releases from GitHub
- * (`Nidus-sh/Nidus`) and resolves the installer URL, size, and SHA-256 for
+ * (`Nidus-sh/nidus-assets`) and resolves the installer URL, size, and SHA-256 for
  * Mac, Windows (x64 & arm64), Linux Flatpak (x64 & arm64), and Android.
  */
 export async function fetchLatestGitHubDesktopReleases(): Promise<{

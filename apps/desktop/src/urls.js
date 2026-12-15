@@ -6,7 +6,7 @@
 
 const APEX = "nidus.sh";
 const DEFAULT_START = `https://${APEX}/sign-in`;
-const GITHUB_REPO = "Nidus-sh/Nidus";
+const GITHUB_REPO = "Nidus-sh/nidus-assets";
 
 /** Microsoft Entra sign-in (company SSO) runs inside the window. */
 const SIGN_IN_HOSTS = [
@@ -160,8 +160,57 @@ function marketingTarget(raw, override) {
 function isGitHubReleaseUrl(raw) {
   const url = parse(raw);
   if (!url || url.protocol !== "https:" || url.hostname !== "github.com") return false;
-  return /^\/Nidus-sh\/Nidus\/releases\/download\/[^/]+\/[^/]+$/.test(url.pathname);
+  if (/%(2e|2f|5c)/i.test(url.pathname) || url.pathname.includes("\\")) return false;
+  const prefix = `/${GITHUB_REPO}/releases/download/`;
+  if (!url.pathname.startsWith(prefix)) return false;
+  const rest = url.pathname.slice(prefix.length);
+  const parts = rest.split("/");
+  if (parts.length !== 2) return false;
+  const [tag, file] = parts;
+  return !!tag && !!file && !tag.includes("..") && !file.includes("..");
+}
+
+/**
+ * Only dedicated installer paths under `/files/`, never arbitrary tenant uploads
+ * (`/files/t/<tenantId>/photo|invoice|branding|tax|export/...`).
+ * @param {string} pathname
+ */
+function isInstallerFilePath(pathname) {
+  if (/%(2e|2f|5c)/i.test(pathname) || pathname.includes("\\")) return false;
+  if (/^\/files\/app\/[^/]+$/.test(pathname)) return !pathname.includes("..");
+  if (/^\/files\/t\/platform\/app\/[A-Za-z0-9-]{8,64}$/.test(pathname)) return true;
+  if (/^\/files\/github-release\/desktop-v[^/]+\/[^/]+$/.test(pathname)) return !pathname.includes("..");
+  return false;
+}
+
+/**
+ * An installer file URL hosted on the Nidus app origin (or the development
+ * files origin when running unpackaged).
+ * @param {string} raw
+ * @param {string | undefined} [override]
+ * @param {string | undefined} [devFiles]
+ */
+function isInstallerFileUrl(raw, override, devFiles) {
+  const url = parse(raw);
+  if (!url || !isInstallerFilePath(url.pathname)) return false;
+  if (isAppUrl(raw, override)) return true;
+  if (devFiles) {
+    const devOrigin = parse(devFiles);
+    if (devOrigin && url.origin === devOrigin.origin) return true;
+  }
+  return false;
+}
+
+/**
+ * Allowed desktop update sources: verified GitHub Releases assets for this repo
+ * or dedicated installer-only `/files/` URLs.
+ * @param {string} raw
+ * @param {string | undefined} [override]
+ * @param {string | undefined} [devFiles]
+ */
+function isUpdateUrl(raw, override, devFiles) {
+  return isGitHubReleaseUrl(raw) || isInstallerFileUrl(raw, override, devFiles);
 }
 
 module.exports = {
-  marketingTarget, APEX, DEFAULT_START, GITHUB_REPO, isAppUrl, isGitHubReleaseUrl, isSignInUrl, staysInWindow, keepsNavigation, keepsRedirect, opensExternally, startUrl, worthRemembering };
+  marketingTarget, APEX, DEFAULT_START, GITHUB_REPO, isAppUrl, isGitHubReleaseUrl, isInstallerFileUrl, isUpdateUrl, isSignInUrl, staysInWindow, keepsNavigation, keepsRedirect, opensExternally, startUrl, worthRemembering };
