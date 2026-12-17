@@ -23,7 +23,8 @@ import {
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation } from "./lib/costMutations";
 import { appleMapsConfig } from "./lib/appleMaps";
 import { writeAudit } from "./lib/audit";
 import {

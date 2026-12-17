@@ -3,10 +3,8 @@
  * `contracts.assetCount`. A list then reads one row per license or contract,
  * not every seat or link under it.
  *
- * A row without the field (created before the field, or a test fixture) is
- * counted from its children instead, and the bump helpers leave it alone, so
- * the number is never wrong. `licenses:backfillSeatsUsed` and
- * `contracts:backfillAssetCount` fill old rows in.
+ * Legacy rows use live counts until migrated. Every seat change advances
+ * seatRevision so a concurrent paged recount restarts before publishing.
  */
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -17,11 +15,10 @@ type Reader = QueryCtx | MutationCtx;
 export const COUNT_FALLBACK_CAP = 5000;
 
 export async function countSeats(ctx: Reader, licenseId: Id<"softwareLicenses">) {
-  const rows = await ctx.db
-    .query("licenseSeats")
-    .withIndex("by_license", (q) => q.eq("licenseId", licenseId))
-    .take(COUNT_FALLBACK_CAP);
-  return rows.length;
+  let count = 0;
+  const seats = ctx.db.query("licenseSeats").withIndex("by_license", (q) => q.eq("licenseId", licenseId));
+  for await (const _seat of seats) count++;
+  return count;
 }
 
 export async function countContractAssets(ctx: Reader, contractId: Id<"contracts">) {
@@ -43,8 +40,11 @@ export async function contractAssetCount(ctx: Reader, contract: Doc<"contracts">
 /** Call after inserting (+1) or deleting (-1) a `licenseSeats` row. */
 export async function bumpSeatsUsed(ctx: MutationCtx, licenseId: Id<"softwareLicenses">, delta: number) {
   const license = await ctx.db.get(licenseId);
-  if (!license || license.seatsUsed === undefined) return;
-  await ctx.db.patch(license._id, { seatsUsed: Math.max(0, license.seatsUsed + delta) });
+  if (!license) return;
+  await ctx.db.patch(license._id, {
+    seatRevision: (license.seatRevision ?? 0) + 1,
+    seatsUsed: license.seatsUsed === undefined ? undefined : Math.max(0, license.seatsUsed + delta),
+  });
 }
 
 /** Call after inserting (+n) or deleting (-n) `contractAssets` rows. */

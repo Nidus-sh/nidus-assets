@@ -1,5 +1,5 @@
 import { annualCostMinor, renewalState, seatUsage } from "@itam/shared";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { bootTwoCompanies, makeAsset } from "../test/kit";
 import { api, internal } from "./_generated/api";
 
@@ -75,4 +75,51 @@ describe("software licenses", () => {
     await expect(admin.mutation(api.licenses.create, { name: "A", kind: "saas", costMinor: 100, autoRenews: false })).rejects.toThrow(/currency/);
     await expect(admin.mutation(api.licenses.create, { name: "A", kind: "saas", renewalDay: "soon", autoRenews: false })).rejects.toThrow(/date/);
   });
+});
+
+test("assignment checks the stored total and holder index beyond the detail page", async () => {
+  const { t, admin, userId } = await bootTwoCompanies(["licenses"]);
+  const { licenseId } = await admin.mutation(api.licenses.create, { name: "Large", kind: "saas", seats: 5002, autoRenews: false });
+  const tech = await userId("ba-tech");
+  await t.run(async (ctx) => {
+    const tenantId = (await ctx.db.get(licenseId))!.tenantId;
+    for (let i = 0; i < 5000; i++) {
+      await ctx.db.insert("licenseSeats", { tenantId, licenseId, holderName: String(i), assignedAt: i });
+    }
+    await ctx.db.patch(licenseId, { seatsUsed: 5000, seatCountVerified: false });
+  });
+  await admin.mutation(api.licenses.assignSeat, { licenseId, userId: tech });
+  await expect(admin.mutation(api.licenses.assignSeat, { licenseId, userId: tech })).rejects.toThrow(/already has a seat/);
+  const assetId = await makeAsset(admin, "LAST-SEAT");
+  await admin.mutation(api.licenses.assignSeat, { licenseId, assetId });
+  // Simulate the pre-fix backfill on a full license. A different holder must be refused.
+  await t.run(async (ctx) => ctx.db.patch(licenseId, { seatsUsed: 5000, seatCountVerified: false }));
+  const extra = await makeAsset(admin, "EXTRA-SEAT");
+  await expect(admin.mutation(api.licenses.assignSeat, { licenseId, assetId: extra })).rejects.toThrow(/Every seat/);
+});
+
+test("scheduled seat migration and repair survive a release between pages", async () => {
+  const { t, admin } = await bootTwoCompanies(["licenses"]);
+  const { licenseId } = await admin.mutation(api.licenses.create, { name: "Legacy", kind: "saas", autoRenews: false });
+  const seatId = await t.run(async ctx => {
+    const tenantId = (await ctx.db.get(licenseId))!.tenantId;
+    const seat = { licenseId, tenantId, holderName: "Example", assignedAt: 1 };
+    const id = await ctx.db.insert("licenseSeats", seat);
+    for (let i = 0; i < 500; i++) await ctx.db.insert("licenseSeats", seat);
+    await ctx.db.patch(licenseId, { seatsUsed: 3, seatCountVerified: undefined });
+    return id;
+  });
+  vi.useFakeTimers();
+  try {
+    await t.mutation(internal.rollups.seats, { id: licenseId });
+    await admin.mutation(api.licenses.releaseSeat, { seatId });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await t.run(ctx => ctx.db.get(licenseId))).toMatchObject({ seatsUsed: 500, seatCountVerified: true });
+    await t.run(ctx => ctx.db.patch(licenseId, { seatsUsed: 99 }));
+    await t.mutation(internal.rollups.sweep, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await t.run(ctx => ctx.db.get(licenseId))).toMatchObject({ seatsUsed: 500, seatCountVerified: true });
+  } finally {
+    vi.useRealTimers();
+  }
 });

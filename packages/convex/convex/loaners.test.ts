@@ -66,3 +66,41 @@ describe("loaners", () => {
     await expect(admin.mutation(api.loaners.reserve, { assetId, startAt: now - 3 * HOUR, endAt: now - 2 * HOUR })).rejects.toThrow(/already passed/);
   });
 });
+
+test("an overdue checkout blocks a walk-up until return", async () => {
+  const { t, admin, userId } = await bootTwoCompanies(["loaners"]);
+  const assetId = await makeAsset(admin, "DUE-1");
+  await admin.mutation(api.loaners.addToPool, { assetId });
+  const args = { assetId, userId: await userId("ba-tech"), endAt: Date.now() + HOUR };
+  await admin.mutation(api.loaners.checkOut, args);
+  await t.run(async (ctx) => {
+    const loan = (await ctx.db.query("loans").first())!;
+    await ctx.db.patch(loan._id, { startAt: Date.now() - 2 * HOUR, endAt: Date.now() - HOUR });
+  });
+  await expect(admin.mutation(api.loaners.checkOut, args)).rejects.toThrow(/still checked out/);
+  await admin.mutation(api.loaners.checkIn, { assetId });
+  await admin.mutation(api.loaners.checkOut, args);
+});
+
+test("early pickup respects intervening reservations", async () => {
+  const { admin } = await bootTwoCompanies(["loaners"]);
+  const assetId = await makeAsset(admin, "EARLY-1");
+  await admin.mutation(api.loaners.addToPool, { assetId });
+  const now = Date.now();
+  const first = await admin.mutation(api.loaners.reserve, { assetId, startAt: now + HOUR, endAt: now + 2 * HOUR });
+  const { loanId } = await admin.mutation(api.loaners.reserve, { assetId, startAt: now + 3 * HOUR, endAt: now + 4 * HOUR });
+  await expect(admin.mutation(api.loaners.checkOut, { loanId })).rejects.toThrow(/overlaps/);
+  await admin.mutation(api.loaners.cancel, { loanId: first.loanId });
+  await admin.mutation(api.loaners.checkOut, { loanId });
+});
+
+test("early pickup cannot extend a reservation beyond the maximum duration", async () => {
+  const { admin } = await bootTwoCompanies(["loaners"]);
+  const assetId = await makeAsset(admin, "EARLY-2");
+  await admin.mutation(api.loaners.addToPool, { assetId });
+  const now = Date.now();
+  const { loanId } = await admin.mutation(api.loaners.reserve, {
+    assetId, startAt: now + 89 * 24 * HOUR, endAt: now + 91 * 24 * HOUR,
+  });
+  await expect(admin.mutation(api.loaners.checkOut, { loanId })).rejects.toThrow(/at most/);
+});

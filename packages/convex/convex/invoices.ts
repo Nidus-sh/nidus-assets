@@ -2,7 +2,8 @@ import { LIST_CAP, canonicalAssetTag, canonicalSku, validateMoney } from "@itam/
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { mutation, query } from "./_generated/server";
+import { query } from "./_generated/server";
+import { mutation } from "./lib/costMutations";
 import { assertInScope, inScope, loadLocationScope, type LocationScope } from "./lib/locationScope";
 import { requireAnyPermission, requirePermission } from "./lib/access";
 import { findAssetByTag } from "./lib/assetTags";

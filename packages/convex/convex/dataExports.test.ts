@@ -106,7 +106,7 @@ async function finished(t: Booted["t"], jobId: Id<"exportJobs">) {
   expect(job?.status).toBe("ready");
   const { bytes } = await files.read(job!.fileKey!);
   // UTF-8 byte order mark first, so Excel reads accents correctly.
-  expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  expect(Array.from(bytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
   const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
   expect(text.charCodeAt(0)).toBe(0xfeff);
   const parsed = parseCsv(text);

@@ -435,7 +435,7 @@ export function companyThemeVars(primary: string, accent: string): Record<string
   if (!brand) {
     return null;
   }
-  return { ...brand, ...(darkTintCssVars(accent) ?? {}) };
+  return { ...brand, ...darkTintCssVars(accent) };
 }
 
 /** Background for a logo container, or null for the default transparent one. */

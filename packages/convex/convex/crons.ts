@@ -3,6 +3,8 @@ import { internal } from "./_generated/api";
 
 const crons = cronJobs();
 
+crons.daily("reconcile project and license totals", { hourUTC: 3, minuteUTC: 15 }, internal.rollups.sweep, {});
+
 crons.interval("discovery hourly sync", { hours: 1 }, internal.discovery.syncAll, {});
 crons.interval("freshdesk new ticket sync", { hours: 1 }, internal.support.syncAll, {});
 crons.interval("directory people sync", { hours: 1 }, internal.directory.syncAll, {});

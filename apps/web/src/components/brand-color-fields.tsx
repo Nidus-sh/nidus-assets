@@ -168,7 +168,7 @@ export function BrandPreview({
         <div className="dark" data-testid="dark-preview">
           <div
             className="brand-tint flex flex-col gap-2 rounded-md border bg-background p-3 text-foreground"
-            style={{ ...(tint ?? {}), ...brand } as CSSProperties}
+            style={{ ...tint, ...brand } as CSSProperties}
           >
             <p className="text-xs font-medium text-muted-foreground">Dark mode, tinted toward the accent</p>
             <div className="rounded-md border bg-card p-3 text-card-foreground">

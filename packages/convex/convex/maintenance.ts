@@ -318,7 +318,7 @@ export const dispose = mutation({
       wipeMethod: args.wipeMethod,
       wipeCertificateRef: cleanText(args.wipeCertificateRef, 120),
       ewasteCertificateRef: cleanText(args.ewasteCertificateRef, 120),
-      ...(certificate ?? {}),
+      ...certificate,
       ...(money.costMinor !== undefined ? { proceedsMinor: money.costMinor, currency: money.currency } : {}),
       notes,
       previousStatus: asset.status,
