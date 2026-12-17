@@ -10,14 +10,12 @@ import { ActionRow, Field, FormScreen, InfoRow, NavRow, Note, Section, SectionFo
 import { errorMessage, useMutation } from "~/lib/data";
 import { unsentDraftCount } from "~/lib/drafts";
 import { useSession } from "~/lib/session";
-import { useTheme } from "~/lib/theme";
 import { USE_COMPANY_LOCATIONS_KEY, useTrips } from "~/lib/trips";
 
 export default function AccountScreen() {
   const session = useSession();
   const { access, can, has, isDemo, backend } = session;
   const router = useRouter();
-  const theme = useTheme();
   const updateName = useMutation(api.profile.updateMyDisplayName);
   const savedName = access?.user?.displayName ?? "";
   const [displayName, setDisplayName] = useState(savedName);

@@ -159,7 +159,7 @@ export const get = query({
     presented.sort((left, right) => left.holderName.localeCompare(right.holderName));
     return {
       license: {
-        ...summary(license, seats.length, today()),
+        ...summary(license, await seatsUsed(ctx, license), today()),
         ownerUserId: owner && owner.tenantId === tenantId ? owner._id : null,
         ownerName: owner && owner.tenantId === tenantId ? owner.displayName : null,
         notes: license.notes ?? null,
@@ -286,6 +286,7 @@ export const create = mutation({
       tenantId,
       ...clean,
       seatsUsed: 0,
+      seatCountVerified: true,
       isArchived: false,
       createdAt: now,
       updatedAt: now,
@@ -355,8 +356,13 @@ export const assignSeat = mutation({
     const tenantId = access.company._id;
     const license = await loadLicense(ctx, tenantId, args.licenseId);
     if (license.isArchived) throw itamError("BAD_REQUEST", "Restore the license before assigning seats.");
-    const seats = await seatsOf(ctx, license._id);
-    if (license.seats !== undefined && seats.length >= license.seats) {
+    // Older backfills could stop at 5,000. Recount once before trusting that counter.
+    let used = license.seatsUsed;
+    if (!license.seatCountVerified || used === undefined) {
+      used = await countSeats(ctx, license._id);
+      await ctx.db.patch(license._id, { seatsUsed: used, seatCountVerified: true });
+    }
+    if (license.seats !== undefined && used >= license.seats) {
       throw itamError("BAD_REQUEST", "Every seat is taken. Free a seat or raise the seat count first.");
     }
     let holder: { userId?: Id<"users">; personId?: Id<"directoryPeople">; assetId?: Id<"assets">; holderName: string };
@@ -366,14 +372,15 @@ export const assignSeat = mutation({
       if (!asset || asset.tenantId !== tenantId || !inScope(access.scope, asset.locationId)) {
         throw itamError("NOT_FOUND", "That device is not in this company.");
       }
-      if (seats.some((seat) => seat.assetId === asset._id)) throw itamError("BAD_REQUEST", "That device already has a seat.");
+      if (await ctx.db.query("licenseSeats").withIndex("by_license_asset", (q) => q.eq("licenseId", license._id).eq("assetId", asset._id)).first()) throw itamError("BAD_REQUEST", "That device already has a seat.");
       holder = { assetId: asset._id, holderName: `${asset.assetTag} · ${asset.name}` };
     } else {
       const resolved = await resolveHolder(ctx, tenantId, { userId: args.userId, personId: args.personId });
-      const taken = seats.some(
-        (seat) =>
-          (resolved.userId && seat.userId === resolved.userId) || (resolved.personId && seat.personId === resolved.personId),
-      );
+      const taken =
+        (resolved.userId && await ctx.db.query("licenseSeats")
+          .withIndex("by_license_user", (q) => q.eq("licenseId", license._id).eq("userId", resolved.userId)).first()) ||
+        (resolved.personId && await ctx.db.query("licenseSeats")
+          .withIndex("by_license_person", (q) => q.eq("licenseId", license._id).eq("personId", resolved.personId)).first());
       if (taken) throw itamError("BAD_REQUEST", `${resolved.displayName} already has a seat.`);
       holder = { userId: resolved.userId, personId: resolved.personId, holderName: resolved.displayName };
     }
@@ -457,15 +464,20 @@ export async function releaseSeatsForPerson(
   return rows.length;
 }
 
-/** One-off after #172: stores `seatsUsed` on every license that lacks it. Run until it stops rescheduling. */
+/** Compatibility entry point for the original backfill. Large counts use the paged worker. */
 export const backfillSeatsUsed = internalMutation({
   args: { cursor: v.optional(v.union(v.string(), v.null())) },
   handler: async (ctx, args) => {
-    const page = await ctx.db.query("softwareLicenses").paginate({ numItems: 100, cursor: args.cursor ?? null });
+    const page = await ctx.db.query("softwareLicenses").paginate({ numItems: 20, cursor: args.cursor ?? null });
     let filled = 0;
     for (const license of page.page) {
-      if (license.seatsUsed !== undefined) continue;
-      await ctx.db.patch(license._id, { seatsUsed: await countSeats(ctx, license._id) });
+      if (license.seatCountVerified && license.seatsUsed !== undefined) continue;
+      const sample = await ctx.db.query("licenseSeats").withIndex("by_license", q => q.eq("licenseId", license._id)).take(101);
+      if (sample.length > 100) {
+        await ctx.scheduler.runAfter(0, internal.rollups.seats, { id: license._id });
+        continue;
+      }
+      await ctx.db.patch(license._id, { seatsUsed: sample.length, seatCountVerified: true });
       filled += 1;
     }
     if (!page.isDone) await ctx.scheduler.runAfter(0, internal.licenses.backfillSeatsUsed, { cursor: page.continueCursor });

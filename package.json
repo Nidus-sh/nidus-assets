@@ -23,6 +23,10 @@
       "sharp"
     ],
     "overrides": {
+      "semver@>=6 <6.3.2": "6.3.2",
+      "semver@>=7 <7.8.6": "7.8.6",
+      "convex-helpers@<0.1.132": "0.1.132",
+      "css-what@<8.1.0": "8.1.0",
       "better-auth": "1.7.25",
       "react": "19.3.0",
       "react-dom": "19.3.0",

@@ -328,7 +328,7 @@ function Dispose({ assetId, onDone }: { assetId: Id<"assets">; onDone: () => voi
         wipeMethod: wipe,
         wipeCertificateRef: wipeRef.trim() || undefined,
         ewasteCertificateRef: ewasteRef.trim() || undefined,
-        ...(certificate ?? {}),
+        ...certificate,
         ...(proceedsMinor !== undefined ? { proceedsMinor, currency } : {}),
         notes: notes.trim() || undefined,
       });

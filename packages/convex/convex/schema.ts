@@ -616,6 +616,7 @@ export default defineSchema({
     .index("by_item", ["stockItemId"])
     .index("by_company_and_recipient_user", ["tenantId", "recipientUserId"])
     .index("by_company_and_recipient_person", ["tenantId", "recipientPersonId"])
+    .index("by_item_project", ["stockItemId", "projectId"])
     .index("by_company_and_item", ["tenantId", "stockItemId"])
     .index("by_company_type_created", ["tenantId", "movementType", "createdAt"])
     .index("by_actor", ["actorUserId"])
@@ -2050,6 +2051,11 @@ export default defineSchema({
 
   /** An IT project (#87): a refresh, an office move, a rollout. */
   projects: defineTable({
+    costRevision: v.optional(v.number()),
+    costLines: v.optional(v.array(v.object({
+      source: v.union(v.literal("invoices"), v.literal("assets"), v.literal("stock"), v.literal("mileage"), v.literal("expenses"), v.literal("labor")),
+      currency: v.string(), amountMinor: v.number(), count: v.number(), missing: v.number(),
+    }))),
     tenantId: v.id("tenants"),
     name: v.string(),
     code: v.optional(v.string()),
@@ -2080,6 +2086,7 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   })
+    .index("by_company_archived_budget", ["tenantId", "isArchived", "budgetMinor"])
     .index("by_company_and_archived", ["tenantId", "isArchived"])
     .index("by_company_and_code", ["tenantId", "code"])
     .index("by_company_and_owner", ["tenantId", "ownerUserId"])
@@ -2100,6 +2107,7 @@ export default defineSchema({
     createdByUserId: v.optional(v.id("users")),
     createdAt: v.number(),
   })
+    .index("by_project_kind_target", ["projectId", "kind", "targetId"])
     .index("by_project_and_kind", ["projectId", "kind"])
     .index("by_company_kind_target", ["tenantId", "kind", "targetId"]),
 
@@ -2148,6 +2156,9 @@ export default defineSchema({
     seats: v.optional(v.number()),
     /** Seats assigned, kept by `lib/childCounts.ts`. Missing on old rows: count the seats. */
     seatsUsed: v.optional(v.number()),
+    /** Counts from the old capped backfill need verification before assignment. */
+    seatRevision: v.optional(v.number()),
+    seatCountVerified: v.optional(v.boolean()),
     costMinor: v.optional(v.number()),
     currency: v.optional(v.string()),
     billing: v.optional(v.union(v.literal("monthly"), v.literal("yearly"), v.literal("one_time"))),
@@ -2355,6 +2366,7 @@ export default defineSchema({
   })
     .index("by_asset_and_start", ["assetId", "startAt"])
     .index("by_asset_and_status", ["assetId", "status"])
+    .index("by_asset_status_end", ["assetId", "status", "endAt"])
     .index("by_company_and_status", ["tenantId", "status"])
     .index("by_company_and_user", ["tenantId", "userId"]),
 
@@ -2477,6 +2489,9 @@ export default defineSchema({
     assignedByUserId: v.optional(v.id("users")),
   })
     .index("by_license", ["licenseId"])
+    .index("by_license_asset", ["licenseId", "assetId"])
+    .index("by_license_user", ["licenseId", "userId"])
+    .index("by_license_person", ["licenseId", "personId"])
     .index("by_company_and_user", ["tenantId", "userId"])
     .index("by_company_and_person", ["tenantId", "personId"])
     .index("by_company_and_asset", ["tenantId", "assetId"]),

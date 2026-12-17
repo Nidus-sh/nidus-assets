@@ -26,6 +26,7 @@
     "@noble/ciphers": "2.4.0",
     "better-auth": "1.7.25",
     "convex": "^1.48.0",
+    "convex-helpers": "0.1.132",
     "heic-convert": "2.1.0",
     "openai": "^7.55.0",
     "pdf-lib": "1.17.1",

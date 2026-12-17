@@ -121,7 +121,7 @@ describe("Kandji sync end to end", () => {
     const calls: string[] = [];
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       calls.push(url);
-      expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer token-12345678");
+      expect((init?.headers as Record<string, string> | undefined)?.Authorization).toBe("Bearer token-12345678");
       return new Response(
         JSON.stringify([{ device_id: "k-1", device_name: "KANDJI-MAC", serial_number: "KSER1", model: "MacBook Pro", platform: "Mac", os_version: "15.1" }]),
         { status: 200, headers: { "content-type": "application/json" } },
@@ -168,7 +168,7 @@ describe("device source fetchers", () => {
       fetchImpl,
     );
     const token = calls[0]!;
-    expect((token.init?.headers as Record<string, string>).Authorization).toBe(`Basic ${btoa("public-client:public")}`);
+    expect((token.init?.headers as Record<string, string> | undefined)?.Authorization).toBe(`Basic ${btoa("public-client:public")}`);
     const body = new URLSearchParams(String(token.init?.body));
     expect(body.get("grant_type")).toBe("password");
     expect(body.get("username")).toBe("datto-key-1234");

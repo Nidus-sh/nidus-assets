@@ -198,7 +198,7 @@ export async function upsertDirectoryPerson(
     managerEntraId:
       user.managerEntraId === null ? undefined : keep(user.managerEntraId ?? undefined, prior.managerEntraId),
   };
-  const overrides = { ...(existing?.overrides ?? {}) };
+  const overrides = { ...existing?.overrides };
   if (!settings.syncCostCenter) delete overrides.costCenter;
   const managerEntraId = effective("managerEntraId", directoryValues, overrides);
   let managerPersonId: Id<"directoryPeople"> | undefined;

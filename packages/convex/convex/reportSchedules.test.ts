@@ -136,7 +136,7 @@ describe("XLSX writing", () => {
       ],
       numericColumns: new Set([2]),
     });
-    expect([...bytes.slice(0, 2)]).toEqual([0x50, 0x4b]); // "PK"
+    expect(Array.from(bytes.slice(0, 2))).toEqual([0x50, 0x4b]); // "PK"
     const files = unzipStored(bytes);
     expect([...files.keys()].sort()).toEqual([
       "[Content_Types].xml",

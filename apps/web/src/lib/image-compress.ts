@@ -6,7 +6,7 @@
  * - logo: sidebar/sign-in marks, kept as PNG so transparency survives.
  *
  * HEIC/HEIF (iPhone photos) always comes out as JPEG: Safari decodes it
- * natively, other browsers through libheif (`heic-to`, loaded only when
+ * natively, other browsers through libheif (WebAssembly, loaded only when
  * needed), because Chrome, Edge and Firefox cannot show a stored HEIC.
  *
  * Anything else the browser cannot decode (SVG, animated GIF) uploads
@@ -54,8 +54,18 @@ async function decode(file: File): Promise<ImageBitmap> {
     }
   }
   try {
-    const { heicTo } = await import("heic-to");
-    return await heicTo({ blob: file, type: "bitmap" });
+    const worker = new Worker(new URL("./heic.worker.ts", import.meta.url), { type: "module" });
+    try {
+      const pixels = await new Promise<ImageData>((resolve, reject) => {
+        worker.onmessage = ({ data }: MessageEvent<ImageData | null>) =>
+          data ? resolve(data) : reject(new Error("HEIC decode failed"));
+        worker.onerror = worker.onmessageerror = reject;
+        worker.postMessage(file);
+      });
+      return await createImageBitmap(pixels);
+    } finally {
+      worker.terminate();
+    }
   } catch {
     throw new ImageDecodeError("That HEIC photo could not be read. Try exporting it as JPEG.");
   }

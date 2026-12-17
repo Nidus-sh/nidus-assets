@@ -1,3 +1,4 @@
+import { applyCharge, costSources } from "./lib/projectCosts";
 /**
  * Projects (#87), their links to assets, invoices, tickets and stock (#88),
  * tasks (#89), and cost roll-up with budget (#94). Every function needs the
@@ -9,7 +10,6 @@ import {
   cleanExtraFields,
   costCenterKey,
   costTotals,
-  entryCounts,
   isDay,
   normalizeCostCenter,
   normalizeProjectCode,
@@ -28,7 +28,8 @@ import {
 } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation } from "./lib/costMutations";
 import { holderLabel } from "./lib/assignees";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
@@ -505,6 +506,7 @@ export const create = mutation({
     const fields = await cleanProject(ctx, access, args, null);
     const now = Date.now();
     const projectId = await ctx.db.insert("projects", {
+      costLines: [],
       tenantId: access.company._id,
       ...fields,
       ownerUserId: fields.ownerUserId ?? access.user._id,
@@ -536,6 +538,8 @@ export const update = mutation({
     const closing = (fields.status === "done" || fields.status === "cancelled") && projectIsOpen(project.status);
     const reopening = projectIsOpen(fields.status) && !projectIsOpen(project.status);
     await ctx.db.replace(project._id, {
+      costLines: project.costLines,
+      costRevision: project.costRevision,
       tenantId: project.tenantId,
       ...stripUndefined(fields),
       isArchived: project.isArchived,
@@ -994,73 +998,20 @@ export const removeTask = mutation({
  * A row with no recorded amount is counted as missing, never guessed.
  */
 export async function projectCostLines(ctx: Reader, project: Doc<"projects">, modules: CompanyModules) {
-  const tenantId = project.tenantId;
-  const lines = new Map<string, CostLine>();
-  const add = (source: CostLine["source"], currency: string | null | undefined, amount: number | null | undefined) => {
-    if (amount === null || amount === undefined || !currency) {
-      const key = `${source}|`;
-      const line = lines.get(key) ?? { source, currency: "", amountMinor: 0, count: 0, missing: 0 };
-      line.missing += 1;
-      lines.set(key, line);
-      return;
-    }
-    const key = `${source}|${currency}`;
-    const line = lines.get(key) ?? { source, currency, amountMinor: 0, count: 0, missing: 0 };
-    line.amountMinor += amount;
-    line.count += 1;
-    lines.set(key, line);
-  };
-
-  const invoiceIds = new Set<string>();
-  for (const link of await linkRows(ctx, project._id, "invoice")) {
-    const invoice = await ctx.db.get(link.targetId as Id<"invoices">);
-    if (!invoice || invoice.tenantId !== tenantId) continue;
-    invoiceIds.add(invoice._id);
-    add("invoices", invoice.currency, invoice.amountMinor);
-  }
-  for (const link of await linkRows(ctx, project._id, "asset")) {
-    if (link.assetRole === "replaced" || link.assetRole === "loaned") continue;
-    const asset = await ctx.db.get(link.targetId as Id<"assets">);
-    if (!asset || asset.tenantId !== tenantId) continue;
-    const boughtOn = await ctx.db
-      .query("invoiceAssetLinks")
-      .withIndex("by_company_and_asset", (q) => q.eq("tenantId", tenantId).eq("assetId", asset._id))
-      .take(10);
-    if (boughtOn.some((row) => invoiceIds.has(row.invoiceId))) continue;
-    add("assets", asset.purchaseCurrency, asset.purchaseCostMinor);
-  }
-  const movements = await ctx.db
-    .query("stockMovements")
-    .withIndex("by_project", (q) => q.eq("projectId", project._id))
-    .take(2000);
-  for (const movement of movements) {
-    if (movement.tenantId !== tenantId || movement.movementType !== "issue") continue;
-    const item = await ctx.db.get(movement.stockItemId);
-    if (!item || item.tenantId !== tenantId) continue;
-    add("stock", item.unitCurrency, item.unitCostMinor === undefined ? undefined : item.unitCostMinor * Math.abs(movement.quantity));
-  }
-  if (hasFeature(modules, "mileage")) {
-    const trips = await ctx.db
-      .query("mileageTrips")
-      .withIndex("by_project_and_day", (q) => q.eq("projectId", project._id))
-      .take(2000);
-    for (const trip of trips) {
-      if (trip.tenantId !== tenantId || !entryCounts(trip.status)) continue;
-      add("mileage", trip.currency, trip.reimbursementMinor);
-      if (trip.expenseMinor) add("expenses", trip.expenseCurrency ?? trip.currency, trip.expenseMinor);
+  const lines: CostLine[] = project.costLines ?? [];
+  // Legacy projects remain readable while the scheduled migration runs.
+  if (!project.costLines) {
+    for (const source of costSources(ctx, project._id)) {
+      for await (const row of source) {
+        if (row.tenantId === project.tenantId) await applyCharge(ctx, lines, row, 1);
+      }
     }
   }
-  if (hasFeature(modules, "timeLog")) {
-    const entries = await ctx.db
-      .query("timeEntries")
-      .withIndex("by_project_and_day", (q) => q.eq("projectId", project._id))
-      .take(2000);
-    for (const entry of entries) {
-      if (entry.tenantId !== tenantId || !entryCounts(entry.status)) continue;
-      add("labor", entry.currency, entry.costMinor);
-    }
-  }
-  return [...lines.values()];
+  return lines.filter(({ source }) => {
+    if (source === "labor") return hasFeature(modules, "timeLog");
+    if (source === "mileage" || source === "expenses") return hasFeature(modules, "mileage");
+    return true;
+  });
 }
 
 export const costs = query({
@@ -1095,12 +1046,11 @@ export const overBudget = query({
   handler: async (ctx) => {
     const access = await requireFeature(ctx, "projects", "projects.read").catch(() => null);
     if (!access || !hasFeature(access.modules, "projectCosts")) return { projects: [], enabled: false };
-    const rows = await ctx.db
+    const rows = ctx.db
       .query("projects")
-      .withIndex("by_company_and_archived", (q) => q.eq("tenantId", access.company._id).eq("isArchived", false))
-      .take(200);
+      .withIndex("by_company_archived_budget", (q) => q.eq("tenantId", access.company._id).eq("isArchived", false).gt("budgetMinor", undefined));
     const over = [];
-    for (const project of rows) {
+    for await (const project of rows) {
       if (!projectIsOpen(project.status) || !projectInScope(access.scope, project)) continue;
       if (project.budgetMinor === undefined || !project.budgetCurrency) continue;
       const lines = await projectCostLines(ctx, project, access.modules);

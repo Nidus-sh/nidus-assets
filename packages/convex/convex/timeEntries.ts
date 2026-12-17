@@ -6,7 +6,8 @@
 import { entryCounts, isDay, laborCostMinor, NOTES_MAX, TIME_ENTRY_MAX_MINUTES } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation } from "./lib/costMutations";
 import { writeAudit } from "./lib/audit";
 import {
   applyDecision,

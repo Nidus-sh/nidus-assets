@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { DEFAULT_FEATURES, formatMinutes, parseDuration, rateOn, reimbursementMinor, tripDistance, effectiveFeatures, vehicleServiceDue } from "@itam/shared";
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import { ROUTE_LIMITS } from "./mileageRoute";
 import schema from "./schema";
@@ -290,7 +290,7 @@ describe("projects (#87, #88, #89, #94)", () => {
   });
 
   test("costs: invoice, assets, stock, approved mileage and labor; replaced assets skipped", async () => {
-    const { admin, manager } = await boot();
+    const { t, admin, manager } = await boot();
     await enable(admin);
     await admin.mutation(api.mileage.addRate, { unit: "mi", currency: "USD", rateMinor: 70, effectiveFrom: "2026-01-01" });
     const { projectId } = await admin.mutation(api.projects.create, {
@@ -328,6 +328,14 @@ describe("projects (#87, #88, #89, #94)", () => {
     // 100 mi round trip at 70c = 7000; 2h at 60.00 = 12000.
     expect(costs.totals).toEqual([{ currency: "USD", amountMinor: 120000 + 30000 + 7000 + 12000 }]);
     expect(costs.remainingMinor).toBe(200000 - 169000);
+    vi.useFakeTimers();
+    try {
+      await admin.mutation(api.stock.setUnitCost, { stockItemId: item.stockItemId, unitCostMinor: 18000, unitCurrency: "USD" });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect((await admin.query(api.projects.costs, { projectId })).remainingMinor).toBe(25000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -488,4 +496,82 @@ describe("mileage and approvals (#90, #91, #93)", () => {
     const { jobId } = await admin.mutation(api.dataExports.start, { kind: "mileage", period: "2026-03" });
     expect(jobId).toBeTruthy();
   });
+});
+
+test("budget dashboard includes the 201st project and its 2001st labor charge", async () => {
+  const { admin, t, companyA, viewerId } = await boot();
+  await enable(admin);
+  const projectId = await t.run(async (ctx) => {
+    const now = Date.now();
+    const base = { tenantId: companyA, name: "Refresh", status: "active" as const, isArchived: false,
+      members: [], locationIds: [], searchText: "refresh",
+      createdByUserId: viewerId, createdAt: now, updatedAt: now };
+    for (let i = 0; i < 200; i++) await ctx.db.insert("projects", base);
+    const id = await ctx.db.insert("projects", { ...base, budgetMinor: 2000, budgetCurrency: "USD" });
+    for (let i = 0; i < 2001; i++) {
+      await ctx.db.insert("timeEntries", {
+        tenantId: companyA, projectId: id, day: "2026-03-02", personName: "Tech", minutes: 1,
+        billable: true, currency: "USD", costMinor: 1, status: "approved",
+        createdByUserId: viewerId, createdAt: now, updatedAt: now,
+      });
+    }
+    return id;
+  });
+  vi.useFakeTimers();
+  try {
+    await t.mutation(internal.rollups.costs, { id: projectId });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await t.run(ctx => ctx.db.get(projectId)))?.costLines).toMatchObject([{ count: 2001, amountMinor: 2001 }]);
+  } finally {
+    vi.useRealTimers();
+  }
+  expect((await admin.query(api.projects.costs, { projectId })).remainingMinor).toBe(-1);
+  expect((await admin.query(api.projects.overBudget, {})).projects).toMatchObject([{ id: projectId, spentMinor: 2001 }]);
+});
+
+test("reconciliation restarts after edits and publishes only complete cost totals", async () => {
+  const { t, admin, manager } = await boot();
+  await enable(admin);
+  const { projectId } = await admin.mutation(api.projects.create, {
+    name: "Rebuild", status: "active", members: [], locationIds: [],
+  });
+  const entry = await manager.mutation(api.timeEntries.create, {
+    day: "2026-03-02", minutes: 60, billable: true, projectId, submit: true,
+  });
+  vi.useFakeTimers();
+  try {
+    await t.mutation(internal.rollups.costs, { id: projectId });
+    await admin.mutation(api.timeEntries.decide, { entryIds: [entry.entryId], decision: "approve" });
+    const read = () => t.run(async ctx => (await ctx.db.get(projectId))?.costLines);
+    expect(await read()).toMatchObject([{ source: "labor", amountMinor: 6000 }]);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await read()).toMatchObject([{ source: "labor", amountMinor: 6000 }]);
+    await t.run(ctx => ctx.db.patch(projectId, { costLines: [] }));
+    await t.mutation(internal.rollups.sweep, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await read()).toMatchObject([{ source: "labor", amountMinor: 6000 }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("unlink during a pending price refresh cannot leave a phantom asset cost", async () => {
+  const { t, admin } = await boot();
+  await enable(admin);
+  const { projectId } = await admin.mutation(api.projects.create, {
+    name: "Refresh race", status: "active", members: [], locationIds: [],
+  });
+  const assetId = await makeAsset(admin, { assetTag: "PRICE-1", purchaseCostMinor: 10000 });
+  const { linkId } = await admin.mutation(api.projects.link, { projectId, kind: "asset", targetId: assetId });
+  vi.useFakeTimers();
+  try {
+    // The source price has committed, but the related-project lookup has not run yet.
+    await t.run(ctx => ctx.db.patch(assetId, { purchaseCostMinor: 16000 }));
+    await admin.mutation(api.projects.unlink, { linkId });
+    expect((await admin.query(api.projects.costs, { projectId })).totals).toEqual([]);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await t.run(ctx => ctx.db.get(projectId)))?.costLines).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

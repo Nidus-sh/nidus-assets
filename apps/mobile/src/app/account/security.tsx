@@ -6,12 +6,10 @@ import { useSession } from "~/lib/session";
 import { ActionRow, FormScreen, InfoRow, Loading, Message, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { useLive, useMutation, useRun } from "~/lib/data";
 import { formatDate, formatDateTime, readableAction, relativeTime, whole } from "~/lib/format";
-import { useTheme } from "~/lib/theme";
 
 /** Password, email confirmation, two-step verification, passkeys, sessions and recent sign-in activity. */
 export default function SecurityScreen() {
   const router = useRouter();
-  const theme = useTheme();
   const { access } = useSession();
   const { run } = useRun();
   const security = useLive(api.account.getMySecurity, {});

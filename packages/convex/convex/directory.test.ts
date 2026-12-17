@@ -402,8 +402,8 @@ describe("manager fallback (#71)", () => {
         const url = String(input);
         const isManagerBatch = String(init?.body ?? "").includes("/manager");
         if (url.startsWith("https://login.microsoftonline.com/")) return json({ access_token: "t" });
-        if (url === `${G}/\$batch` && batchFails && isManagerBatch) return json({ error: { code: "Authorization_RequestDenied" } }, 403);
-        if (url === `${G}/\$batch`) return json({ responses: [] });
+        if (url === `${G}/$batch` && batchFails && isManagerBatch) return json({ error: { code: "Authorization_RequestDenied" } }, 403);
+        if (url === `${G}/$batch`) return json({ responses: [] });
         if (url === initialDeltaUrl()) return json({ value: [user(oid(5))], "@odata.deltaLink": DELTA });
         return json({ error: { code: "NotFound" } }, 404);
       }),

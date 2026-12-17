@@ -93,12 +93,21 @@ function assertWindow(startAt: number, endAt: number, now: number) {
 }
 
 async function assertFree(ctx: Reader, assetId: Id<"assets">, startAt: number, endAt: number, ignore?: Id<"loans">) {
-  for (const loan of await activeLoans(ctx, assetId)) {
-    if (loan._id === ignore) continue;
-    // A checked-out loan blocks until it actually comes back, even past its end.
-    const end = loan.status === "checked_out" ? Math.max(loan.endAt, Date.now()) : loan.endAt;
-    if (windowsOverlap(startAt, endAt, loan.startAt, end)) {
-      throw itamError("BAD_REQUEST", `That time overlaps a ${loan.status === "checked_out" ? "loan" : "reservation"} for ${loan.borrowerName}.`);
+  const out = await ctx.db.query("loans")
+    .withIndex("by_asset_and_status", (q) => q.eq("assetId", assetId).eq("status", "checked_out"))
+    .first();
+  if (out && startAt <= Date.now()) {
+    throw itamError("BAD_REQUEST", "That loaner is still checked out to someone else.");
+  }
+  if (out && windowsOverlap(startAt, endAt, out.startAt, out.endAt)) {
+    throw itamError("BAD_REQUEST", `That time overlaps a loan for ${out.borrowerName}.`);
+  }
+  // Expired reservations must not crowd out a later conflict.
+  const reservations = ctx.db.query("loans")
+    .withIndex("by_asset_status_end", (q) => q.eq("assetId", assetId).eq("status", "reserved").gt("endAt", startAt));
+  for await (const loan of reservations) {
+    if (loan._id !== ignore && loan.startAt < endAt) {
+      throw itamError("BAD_REQUEST", `That time overlaps a reservation for ${loan.borrowerName}.`);
     }
   }
 }
@@ -334,9 +343,9 @@ export const checkOut = mutation({
       if (!found || found.tenantId !== tenantId) throw itamError("NOT_FOUND", "Reservation was not found.");
       await loanerAsset(ctx, tenantId, access.scope, found.assetId);
       if (found.status !== "reserved") throw itamError("BAD_REQUEST", "That reservation is not waiting to be picked up.");
-      if ((await activeLoans(ctx, found.assetId)).some((row) => row.status === "checked_out")) {
-        throw itamError("BAD_REQUEST", "That loaner is still checked out to someone else.");
-      }
+      if (found.endAt <= now) throw itamError("BAD_REQUEST", "That reservation has expired.");
+      assertWindow(Math.min(now, found.startAt), found.endAt, now);
+      await assertFree(ctx, found.assetId, now, found.endAt, found._id);
       loan = found;
     } else {
       if (!args.assetId || !args.endAt || (!args.userId && !args.personId)) {

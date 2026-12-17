@@ -38,7 +38,8 @@ import {
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { mutation, query } from "./_generated/server";
+import { query } from "./_generated/server";
+import { mutation } from "./lib/costMutations";
 import { loadFields, replaceSerials } from "./assets";
 import { requirePermission } from "./lib/access";
 import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScope";

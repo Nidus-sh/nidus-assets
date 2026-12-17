@@ -17,7 +17,8 @@ import {
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { mutation, query } from "./_generated/server";
+import { query } from "./_generated/server";
+import { mutation } from "./lib/costMutations";
 import { requirePermission } from "./lib/access";
 import { holderLabel, resolveHolder } from "./lib/assignees";
 import {
@@ -273,7 +274,7 @@ export const create = mutation({
       ...(reorderPoint !== undefined ? { reorderPoint } : {}),
       ...(args.condition ? { condition: args.condition } : {}),
       ...(extra.length > 0 ? { extraFields: extra } : {}),
-      ...(unitCost ?? {}),
+      ...unitCost,
     });
     await writeAudit(ctx, {
       tenantId: access.company._id,
