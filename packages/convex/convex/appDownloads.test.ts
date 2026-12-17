@@ -135,25 +135,25 @@ describe("installers", () => {
 
 describe("GitHub release links", () => {
   test("only https GitHub release files are accepted", () => {
-    const asset = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v0.1.1/nidus-desktop-0.1.1-linux-x86_64.tar.gz";
+    const asset = "https://github.com/Nidus-sh/nidus-assets/releases/download/desktop-v0.1.1/nidus-desktop-0.1.1-linux-x86_64.tar.gz";
     expect(cleanReleaseUrl(` ${asset} `)).toBe(asset);
-    expect(cleanReleaseUrl("http://github.com/Nidus-sh/Nidus/releases/download/v1/app.zip")).toBeNull();
-    expect(cleanReleaseUrl("https://github.com.evil.example/Nidus-sh/Nidus/releases/download/v1/app.zip")).toBeNull();
-    expect(cleanReleaseUrl("https://github.com/Nidus-sh/Nidus")).toBeNull();
+    expect(cleanReleaseUrl("http://github.com/Nidus-sh/nidus-assets/releases/download/v1/app.zip")).toBeNull();
+    expect(cleanReleaseUrl("https://github.com.evil.example/Nidus-sh/nidus-assets/releases/download/v1/app.zip")).toBeNull();
+    expect(cleanReleaseUrl("https://github.com/Nidus-sh/nidus-assets")).toBeNull();
     expect(cleanReleaseUrl("https://example.com/releases/download/v1/app.zip")).toBeNull();
   });
 
   test("the file name comes from the link", () => {
-    expect(releaseFileName("https://github.com/Nidus-sh/Nidus/releases/download/desktop-v0.1.1/nidus%20app.tar.gz?x=1")).toBe("nidus app.tar.gz");
+    expect(releaseFileName("https://github.com/Nidus-sh/nidus-assets/releases/download/desktop-v0.1.1/nidus%20app.tar.gz?x=1")).toBe("nidus app.tar.gz");
   });
 
   test("GitHub release redirect paths round-trip for Nidus desktop tags only", () => {
-    const asset = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.1.0/nidus-desktop-2.1.0-mac-arm64.dmg";
+    const asset = "https://github.com/Nidus-sh/nidus-assets/releases/download/desktop-v2.1.0/nidus-desktop-2.1.0-mac-arm64.dmg";
     const path = githubReleaseRedirectPath(asset);
     expect(path).toBe("/files/github-release/desktop-v2.1.0/nidus-desktop-2.1.0-mac-arm64.dmg");
     expect(githubReleaseFromRedirectPath(path!)).toBe(asset);
     expect(githubReleaseRedirectPath("https://github.com/other/repo/releases/download/desktop-v2.1.0/a.dmg")).toBeNull();
-    expect(githubReleaseRedirectPath("https://github.com/Nidus-sh/Nidus/releases/download/v1.0.0/a.dmg")).toBeNull();
+    expect(githubReleaseRedirectPath("https://github.com/Nidus-sh/nidus-assets/releases/download/v1.0.0/a.dmg")).toBeNull();
     expect(githubReleaseFromRedirectPath("/files/github-release/v1.0.0/a.dmg")).toBeNull();
     expect(githubReleaseFromRedirectPath("/files/github-release/desktop-v2.1.0/..")).toBeNull();
   });
@@ -212,7 +212,7 @@ describe("old installer cleanup", () => {
       await operator.mutation(api.appDownloads.publishLink, {
         platform: "windows",
         version: "2.0.1",
-        url: "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.0.1/nidus-desktop-2.0.1-win-x64.exe",
+        url: "https://github.com/Nidus-sh/nidus-assets/releases/download/desktop-v2.0.1/nidus-desktop-2.0.1-win-x64.exe",
       });
 
       const afterLink = await t.run(async (ctx) => ({
@@ -301,7 +301,7 @@ describe("GitHub desktop release sync", () => {
   });
 
   test("picks the primary installer per platform and architecture from GitHub release assets", () => {
-    const base = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.1.0";
+    const base = "https://github.com/Nidus-sh/nidus-assets/releases/download/desktop-v2.1.0";
     const assets = [
       { name: "nidus-desktop-2.1.0-mac-arm64.zip", browser_download_url: `${base}/nidus-desktop-2.1.0-mac-arm64.zip`, size: 100 },
       { name: "nidus-desktop-2.1.0-mac-arm64.dmg", browser_download_url: `${base}/nidus-desktop-2.1.0-mac-arm64.dmg`, size: 110 },
@@ -339,11 +339,11 @@ describe("GitHub desktop release sync", () => {
       const winArm64Hash = "4".repeat(64);
       const linuxX64Hash = "3".repeat(64);
       const linuxArm64Hash = "5".repeat(64);
-      const base = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.1.0";
+      const base = "https://github.com/Nidus-sh/nidus-assets/releases/download/desktop-v2.1.0";
       const originalFetch = globalThis.fetch;
       globalThis.fetch = (async (input: string | URL | Request) => {
         const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-        if (url.startsWith("https://api.github.com/repos/Nidus-sh/Nidus/releases")) {
+        if (url.startsWith("https://api.github.com/repos/Nidus-sh/nidus-assets/releases")) {
           return new Response(
             JSON.stringify([
               {
@@ -447,9 +447,9 @@ describe("public downloads", () => {
   test("unauthenticated visitors see enabled platforms and can resolve links", async () => {
     await withOperatorEnv(async () => {
       const { t, operator } = await setupOperator();
-      const macUrl = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.0.3/nidus-desktop-2.0.3-mac-arm64.dmg";
-      const winUrl = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.0.3/nidus-desktop-2.0.3-win-x64.exe";
-      const apkUrl = "https://github.com/Nidus-sh/Nidus/releases/download/android-v2.1.2/nidus-2.1.2.apk";
+      const macUrl = "https://github.com/Nidus-sh/nidus-assets/releases/download/desktop-v2.0.3/nidus-desktop-2.0.3-mac-arm64.dmg";
+      const winUrl = "https://github.com/Nidus-sh/nidus-assets/releases/download/desktop-v2.0.3/nidus-desktop-2.0.3-win-x64.exe";
+      const apkUrl = "https://github.com/Nidus-sh/nidus-assets/releases/download/android-v2.1.2/nidus-2.1.2.apk";
 
       await operator.mutation(api.appDownloads.setAppStoreUrl, { url: "https://apps.apple.com/app/nidus/id1234567890" });
       await operator.mutation(api.appDownloads.publishLink, { platform: "mac", version: "2.0.3", url: macUrl });

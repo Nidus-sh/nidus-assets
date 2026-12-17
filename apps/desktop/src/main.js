@@ -495,9 +495,14 @@ function isNidusFile(url) {
   return !!DEV_FILES && url.startsWith(`${DEV_FILES.replace(/\/+$/, "")}/files/`);
 }
 
-/** Allowed update sources: Nidus GitHub Releases or signed Nidus file links. @param {string} url */
+/**
+ * Allowed update sources: on Windows, only verified Nidus GitHub Releases URLs
+ * (so arbitrary `/files/*` URLs cannot reach the Windows updater); on Mac and
+ * Linux, verified GitHub Releases or dedicated installer-only Nidus file URLs.
+ * @param {string} url
+ */
 function isUpdateUrl(url) {
-  return urls.isGitHubReleaseUrl(url) || isNidusFile(url);
+  return isWindows ? urls.isGitHubReleaseUrl(url) : urls.isUpdateUrl(url, DEV_URL, DEV_FILES);
 }
 
 let updating = false;

@@ -11,7 +11,7 @@ const DISMISS_KEY = "nidus.desktopUpdateLater";
 
 /**
  * In the desktop app only: offers the newest build for this OS (synced from
- * GitHub Releases on Nidus-sh/Nidus, or published on Platform console → Apps).
+ * GitHub Releases on Nidus-sh/nidus-assets, or published on Platform console → Apps).
  * The app downloads it, checks it against the published SHA-256, installs it
  * and relaunches (apps/desktop/src/updater.js). "Later" hides that version
  * until the next launch.
@@ -50,7 +50,7 @@ export function DesktopUpdateBanner() {
     const stop = updates.onProgress((fraction) => setProgress(fraction));
     try {
       const link = await downloadLink({ platform, arch });
-      const redirectPath = githubReleaseRedirectPath(link.url);
+      const redirectPath = platform === "windows" ? null : githubReleaseRedirectPath(link.url);
       const url = redirectPath ? new URL(redirectPath, window.location.origin).toString() : link.url;
       const outcome = await updates.install({ url, fileName: link.fileName, sha256: release.sha256!, size: release.size! });
       if (!outcome.ok) toast.error(outcome.message ?? "The update could not be installed.");

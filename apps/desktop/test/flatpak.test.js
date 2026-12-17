@@ -48,7 +48,7 @@ test("AppStream metainfo XML has complete metadata for GNOME Software", () => {
     const { width, height } = pngSize(file);
     assert.match(
       xml,
-      new RegExp(`<image type="source" width="${width}" height="${height}">https://raw\\.githubusercontent\\.com/Nidus-sh/Nidus/main/apps/desktop/build/flatpak/screenshots/${name}</image>`),
+      new RegExp(`<image type="source" width="${width}" height="${height}">https://raw\\.githubusercontent\\.com/Nidus-sh/nidus-assets/main/apps/desktop/build/flatpak/screenshots/${name}</image>`),
     );
   }
   assert.match(xml, /<url type="homepage">https:\/\/nidus\.sh<\/url>/);

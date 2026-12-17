@@ -1,7 +1,9 @@
 /// <reference types="vite/client" />
 import betterAuthTest from "@convex-dev/better-auth/test";
+import { bytesToBase64Url } from "@itam/shared";
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { GOOGLE_OAUTH_JWKS_URL, resetPlayPubSubJwksCache } from "./lib/playBilling";
 import schema from "./schema";
 
 const httpModules = import.meta.glob([
@@ -73,5 +75,94 @@ describe("HTTP routing (http.ts)", () => {
     });
     expect(stripeRes.status).toBeGreaterThanOrEqual(400);
     expect(stripeRes.status).toBeLessThan(600);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetPlayPubSubJwksCache();
+    delete process.env.GOOGLE_PLAY_CLIENT_EMAIL;
+    delete process.env.GOOGLE_PLAY_PRIVATE_KEY;
+    delete process.env.GOOGLE_PLAY_PUBSUB_SERVICE_ACCOUNT_EMAIL;
+    delete process.env.GOOGLE_PLAY_PUBSUB_AUDIENCE;
+  });
+
+  test("authenticates POST /play/notifications with Google Cloud Pub/Sub OIDC JWT", async () => {
+    const t = bootHttp();
+    const audience = "https://test.convex.site/play/notifications";
+    const serviceAccountEmail = "play-pubsub@nidus-prod.iam.gserviceaccount.com";
+    process.env.GOOGLE_PLAY_CLIENT_EMAIL = "play-api@nidus-prod.iam.gserviceaccount.com";
+    process.env.GOOGLE_PLAY_PRIVATE_KEY = "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----";
+    process.env.GOOGLE_PLAY_PUBSUB_SERVICE_ACCOUNT_EMAIL = serviceAccountEmail;
+    process.env.GOOGLE_PLAY_PUBSUB_AUDIENCE = audience;
+
+    const keyPair = await crypto.subtle.generateKey(
+      {
+        name: "RSASSA-PKCS1-v1_5",
+        modulusLength: 2048,
+        publicExponent: new Uint8Array([1, 0, 1]),
+        hash: "SHA-256",
+      },
+      true,
+      ["sign", "verify"],
+    );
+    const jwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
+    const fetchCalls: string[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      fetchCalls.push(url);
+      if (url === GOOGLE_OAUTH_JWKS_URL) {
+        return new Response(
+          JSON.stringify({ keys: [{ kty: jwk.kty, n: jwk.n, e: jwk.e, kid: "http-kid", alg: "RS256", use: "sig" }] }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const payloadBody = JSON.stringify({
+      message: { data: btoa(JSON.stringify({ testNotification: { version: "1.0" } })) },
+    });
+
+    // Missing Authorization header -> 401
+    const missingAuth = await t.fetch("/play/notifications", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: payloadBody,
+    });
+    expect(missingAuth.status).toBe(401);
+
+    // Invalid bearer token -> 401
+    const badAuth = await t.fetch("/play/notifications", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer invalid.token.here" },
+      body: payloadBody,
+    });
+    expect(badAuth.status).toBe(401);
+    expect(fetchCalls).toEqual([]);
+
+    // Valid Pub/Sub OIDC bearer token -> 200
+    const now = Math.floor(Date.now() / 1000);
+    const encode = (value: unknown) => bytesToBase64Url(new TextEncoder().encode(JSON.stringify(value)));
+    const signingInput = `${encode({ alg: "RS256", typ: "JWT", kid: "http-kid" })}.${encode({
+      iss: "https://accounts.google.com",
+      aud: audience,
+      email: serviceAccountEmail,
+      email_verified: true,
+      iat: now - 5,
+      exp: now + 300,
+    })}`;
+    const sig = new Uint8Array(
+      await crypto.subtle.sign("RSASSA-PKCS1-v1_5", keyPair.privateKey, new TextEncoder().encode(signingInput)),
+    );
+    const validJwt = `${signingInput}.${bytesToBase64Url(sig)}`;
+
+    const validAuth = await t.fetch("/play/notifications", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${validJwt}` },
+      body: payloadBody,
+    });
+    expect(validAuth.status).toBe(200);
+    expect(await validAuth.json()).toEqual({ message: "ignored" });
+    expect(fetchCalls).toEqual([GOOGLE_OAUTH_JWKS_URL]);
   });
 });

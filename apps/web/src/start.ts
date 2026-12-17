@@ -1,5 +1,13 @@
 import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
+import { httpsRedirectResponse } from "~/lib/https-redirect";
 import { createCspNonce, withSecurityHeaders } from "~/lib/security-headers";
+
+/** Redirect plain HTTP traffic on non-loopback hosts to HTTPS before any route or cookie handling. */
+const httpsRedirect = createMiddleware().server(async ({ next, request }) => {
+  const redirect = httpsRedirectResponse(request);
+  if (redirect) return redirect;
+  return next();
+});
 
 /** Server functions only accept same-origin calls (Start's default, kept now that this file exists). */
 const csrf = createCsrfMiddleware({ filter: (ctx) => ctx.handlerType === "serverFn" });
@@ -22,5 +30,5 @@ const securityHeaders = createMiddleware().server(async ({ next, request, pathna
 });
 
 export const startInstance = createStart(() => ({
-  requestMiddleware: [csrf, securityHeaders],
+  requestMiddleware: [httpsRedirect, csrf, securityHeaders],
 }));

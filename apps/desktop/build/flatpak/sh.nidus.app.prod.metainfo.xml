@@ -31,23 +31,23 @@
   <screenshots>
     <screenshot type="default">
       <caption>Dashboard with active asset counts, approvals, and book value</caption>
-      <image type="source" width="1024" height="640">https://raw.githubusercontent.com/Nidus-sh/Nidus/main/apps/desktop/build/flatpak/screenshots/dashboard.png</image>
+      <image type="source" width="1024" height="640">https://raw.githubusercontent.com/Nidus-sh/nidus-assets/main/apps/desktop/build/flatpak/screenshots/dashboard.png</image>
     </screenshot>
     <screenshot>
       <caption>Assets directory with status, assignee, and location tracking</caption>
-      <image type="source" width="1024" height="739">https://raw.githubusercontent.com/Nidus-sh/Nidus/main/apps/desktop/build/flatpak/screenshots/assets.png</image>
+      <image type="source" width="1024" height="739">https://raw.githubusercontent.com/Nidus-sh/nidus-assets/main/apps/desktop/build/flatpak/screenshots/assets.png</image>
     </screenshot>
     <screenshot>
       <caption>Stock inventory with per-location counts and low-stock alerts</caption>
-      <image type="source" width="1024" height="739">https://raw.githubusercontent.com/Nidus-sh/Nidus/main/apps/desktop/build/flatpak/screenshots/inventory.png</image>
+      <image type="source" width="1024" height="739">https://raw.githubusercontent.com/Nidus-sh/nidus-assets/main/apps/desktop/build/flatpak/screenshots/inventory.png</image>
     </screenshot>
   </screenshots>
 
   <url type="homepage">https://nidus.sh</url>
   <url type="help">https://nidus.sh/doc</url>
-  <url type="bugtracker">https://github.com/Nidus-sh/Nidus/issues</url>
+  <url type="bugtracker">https://github.com/Nidus-sh/nidus-assets/issues</url>
   <url type="contact">https://nidus.sh/contact</url>
-  <url type="vcs-browser">https://github.com/Nidus-sh/Nidus</url>
+  <url type="vcs-browser">https://github.com/Nidus-sh/nidus-assets</url>
 
   <categories>
     <category>Office</category>

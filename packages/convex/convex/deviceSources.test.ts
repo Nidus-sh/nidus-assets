@@ -65,8 +65,14 @@ describe("device source parsing", () => {
     expect(publicHttpsOrigin("https://contoso.jamfcloud.com/")).toBe("https://contoso.jamfcloud.com");
     expect(publicHttpsOrigin("http://contoso.jamfcloud.com")).toBeNull();
     expect(publicHttpsOrigin("https://10.0.0.5")).toBeNull();
+    expect(publicHttpsOrigin("https://169.254.169.254")).toBeNull();
+    expect(publicHttpsOrigin("https://[::1]")).toBeNull();
     expect(publicHttpsOrigin("https://localhost")).toBeNull();
+    expect(publicHttpsOrigin("https://foo.localhost")).toBeNull();
+    expect(publicHttpsOrigin("https://foo.localhost.")).toBeNull();
     expect(publicHttpsOrigin("https://jamf.corp.internal")).toBeNull();
+    expect(publicHttpsOrigin("https://jamf.localdomain")).toBeNull();
+    expect(publicHttpsOrigin("https://router.home.arpa")).toBeNull();
     expect(publicHttpsOrigin("https://user:pw@contoso.jamfcloud.com")).toBeNull();
     expect(kandjiApiOrigin("https://contoso.api.kandji.io")).toBe("https://contoso.api.kandji.io");
     expect(kandjiApiOrigin("https://contoso.api.eu.kandji.io")).toBe("https://contoso.api.eu.kandji.io");

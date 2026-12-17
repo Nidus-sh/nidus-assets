@@ -629,7 +629,7 @@ const syncedReleaseValidator = v.object({
 });
 
 /**
- * Records desktop releases synced from GitHub (`Nidus-sh/Nidus`). Skips any
+ * Records desktop releases synced from GitHub (`Nidus-sh/nidus-assets`). Skips any
  * platform/arch slot that is already on the same release or a newer version.
  */
 export const applyGitHubReleases = internalMutation({

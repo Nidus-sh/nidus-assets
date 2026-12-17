@@ -82,3 +82,14 @@ test("uploaded files keep their own headers so our pages can frame PDFs", () => 
   assert.equal(pdf.headers.get("Content-Security-Policy"), null);
   assert.match(pdf.headers.get("Strict-Transport-Security")!, /max-age=/);
 });
+
+test("publishes a valid RFC 9116 security.txt", () => {
+  const file = readFileSync(new URL("../../public/.well-known/security.txt", import.meta.url), "utf8");
+  assert.match(file, /^Contact: mailto:hello@nidus\.sh$/m);
+  assert.match(file, /^Canonical: https:\/\/nidus\.sh\/\.well-known\/security\.txt$/m);
+  assert.match(file, /^Policy: https:\/\/nidus\.sh\/security$/m);
+  const expiresMatch = /^Expires: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)$/m.exec(file);
+  assert.ok(expiresMatch, "Expires must be an ISO 8601 UTC timestamp");
+  const expiresAt = Date.parse(expiresMatch[1]!);
+  assert.ok(Number.isFinite(expiresAt));
+});

@@ -19,8 +19,10 @@
 # GitHub release. The release job is the only one with write access.
 #
 # Nothing here deploys to Convex or Cloudflare. Pushing a desktop-v* tag
-# publishes a public GitHub release with SHA256SUMS.txt, which Nidus syncs
-# automatically for the Get apps page and the desktop app's updater.
+# publishes a public GitHub release with SHA256SUMS.txt (and SHA256SUMS.txt.sig
+# signed with Ed25519 private key secret DESKTOP_UPDATE_SIGNING_KEY for the
+# Windows auto-updater), which Nidus syncs automatically for the Get apps page
+# and the desktop app's updater.
 #
 # Windows signing (Azure Trusted Signing). Unsigned installers get Windows
 # SmartScreen's "Windows protected your PC" warning, so the Windows build signs
@@ -302,6 +304,16 @@ jobs:
             apps/desktop/dist/*.exe
             apps/desktop/dist/*.zip
           if-no-files-found: error
+      - name: Build Microsoft Store package (appx)
+        shell: pwsh
+        run: |
+          npm run dist:win:store -- --x64 --arm64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: microsoft-store-appx-${{ needs.plan.outputs.build_key }}
+          path: apps/desktop/dist/*.appx
+          if-no-files-found: error
 
   mac:
     name: Mac (Apple silicon)
@@ -420,6 +432,9 @@ jobs:
       contents: write
       actions: read
     steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
       - name: Download reused artifacts
         if: needs.plan.outputs.reused == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -433,12 +448,35 @@ jobs:
         if: needs.plan.outputs.reused != 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          pattern: nidus-desktop-*-${{ needs.plan.outputs.build_key }}
           path: downloads
           merge-multiple: true
       - name: Generate SHA-256 checksums
         run: |
           cd downloads
           sha256sum * > SHA256SUMS.txt
+      - name: Sign SHA-256 checksums
+        env:
+          SIGNING_KEY: ${{ secrets.DESKTOP_UPDATE_SIGNING_KEY }}
+          IS_TAG_RELEASE: ${{ startsWith(github.ref, 'refs/tags/desktop-v') }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SIGNING_KEY" ]; then
+            if [ "$IS_TAG_RELEASE" = "true" ]; then
+              echo "::error::DESKTOP_UPDATE_SIGNING_KEY is not set; tagged desktop releases require a signed SHA256SUMS.txt.sig."
+              exit 1
+            fi
+            echo "::warning::DESKTOP_UPDATE_SIGNING_KEY is not set; skipping SHA256SUMS.txt.sig on this non-release run."
+            exit 0
+          fi
+          node -e '
+            const crypto = require("node:crypto");
+            const fs = require("node:fs");
+            const key = process.env.SIGNING_KEY.replace(/\\n/g, "\n").trim();
+            const sums = fs.readFileSync("downloads/SHA256SUMS.txt");
+            const sig = crypto.sign(null, sums, key);
+            fs.writeFileSync("downloads/SHA256SUMS.txt.sig", `${sig.toString("base64")}\n`);
+          '
       - name: Create or update release
         env:
           GH_TOKEN: ${{ github.token }}

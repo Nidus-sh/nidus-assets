@@ -67,11 +67,40 @@ test("a dev server on an IP or workers.dev is a single host", () => {
   assert.ok(!urls.isAppUrl("https://evil.workers.dev/", preview));
 });
 
-test("only Nidus-sh/Nidus GitHub release asset links are allowed for updates", () => {
-  assert.ok(urls.isGitHubReleaseUrl("https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.0.1/nidus-desktop-2.0.1-mac-arm64.dmg"));
-  assert.ok(!urls.isGitHubReleaseUrl("http://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.0.1/app.dmg"));
+test("only Nidus-sh/nidus-assets GitHub release asset links are allowed for updates", () => {
+  assert.equal(urls.GITHUB_REPO, "Nidus-sh/nidus-assets");
+  assert.ok(urls.isGitHubReleaseUrl("https://github.com/Nidus-sh/nidus-assets/releases/download/desktop-v2.0.1/nidus-desktop-2.0.1-mac-arm64.dmg"));
+  assert.ok(!urls.isGitHubReleaseUrl("https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.0.1/nidus-desktop-2.0.1-mac-arm64.dmg"), "old repo name must be rejected");
+  assert.ok(!urls.isGitHubReleaseUrl("http://github.com/Nidus-sh/nidus-assets/releases/download/desktop-v2.0.1/app.dmg"));
   assert.ok(!urls.isGitHubReleaseUrl("https://github.com/other/repo/releases/download/v1.0.0/app.dmg"));
-  assert.ok(!urls.isGitHubReleaseUrl("https://github.com/Nidus-sh/Nidus/releases/tag/desktop-v2.0.1"));
-  assert.ok(!urls.isGitHubReleaseUrl("https://github.com/Nidus-sh/Nidus/releases/download/../../other/repo/releases/download/v1/app.dmg"));
-  assert.ok(!urls.isGitHubReleaseUrl("https://github.com.evil.example/Nidus-sh/Nidus/releases/download/desktop-v2.0.1/app.dmg"));
+  assert.ok(!urls.isGitHubReleaseUrl("https://github.com/Nidus-sh/nidus-assets/releases/tag/desktop-v2.0.1"));
+  assert.ok(!urls.isGitHubReleaseUrl("https://github.com/Nidus-sh/nidus-assets/releases/download/../../other/repo/releases/download/v1/app.dmg"));
+  assert.ok(!urls.isGitHubReleaseUrl("https://github.com.evil.example/Nidus-sh/nidus-assets/releases/download/desktop-v2.0.1/app.dmg"));
+});
+
+test("isUpdateUrl accepts only verified GitHub releases and installer-only /files/ prefixes", () => {
+  // Allowed: GitHub Releases for Nidus-sh/nidus-assets
+  assert.ok(urls.isUpdateUrl("https://github.com/Nidus-sh/nidus-assets/releases/download/desktop-v2.0.3/nidus-desktop-2.0.3-win-x64.exe"));
+  // Allowed: dedicated installer prefixes on Nidus origins
+  assert.ok(urls.isUpdateUrl("https://nidus.sh/files/app/nidus-desktop-2.0.3-win-x64.exe?sig=abc"));
+  assert.ok(urls.isUpdateUrl("https://nidus.sh/files/t/platform/app/12345678-1234-1234-1234-1234567890ab?exp=123&sig=abc"));
+  assert.ok(urls.isUpdateUrl("https://acme.nidus.sh/files/github-release/desktop-v2.0.3/nidus-desktop-2.0.3-win-x64.exe"));
+  // Allowed in dev with DEV_FILES origin
+  const preview = "https://preview-nidus-assets.dev-4ba.workers.dev";
+  assert.ok(urls.isUpdateUrl(`${preview}/files/t/platform/app/12345678-1234-1234-1234-1234567890ab?sig=abc`, "http://127.0.0.1:43123", preview));
+  assert.ok(urls.isUpdateUrl(`${preview}/files/app/nidus.exe`, "http://127.0.0.1:43123", preview));
+
+  // Rejected: arbitrary /files/* URLs including tenant uploads
+  assert.ok(!urls.isUpdateUrl("https://nidus.sh/files/t/k17abc123/photo/12345678-1234-1234-1234-1234567890ab?sig=abc"));
+  assert.ok(!urls.isUpdateUrl("https://nidus.sh/files/t/k17abc123/invoice/12345678-1234-1234-1234-1234567890ab?sig=abc"));
+  assert.ok(!urls.isUpdateUrl("https://nidus.sh/files/t/k17abc123/branding/12345678-1234-1234-1234-1234567890ab?sig=abc"));
+  assert.ok(!urls.isUpdateUrl("https://nidus.sh/files/t/k17abc123/export/12345678-1234-1234-1234-1234567890ab?sig=abc"));
+  assert.ok(!urls.isUpdateUrl("https://nidus.sh/files/t/k17abc123/app/12345678-1234-1234-1234-1234567890ab?sig=abc"));
+  assert.ok(!urls.isUpdateUrl("https://acme.nidus.sh/files/anything.exe"));
+  assert.ok(!urls.isUpdateUrl("https://nidus.sh/files/app/../t/k17abc123/photo/12345678-1234-1234-1234-1234567890ab"));
+  assert.ok(!urls.isUpdateUrl("https://nidus.sh/files/app/..%2ft%2fk17abc123%2fphoto%2f12345678"));
+  assert.ok(!urls.isUpdateUrl("https://nidus.sh/files/github-release/v1.0.0/evil.exe"));
+  assert.ok(!urls.isUpdateUrl(`${preview}/files/t/k17abc123/invoice/12345678-1234-1234-1234-1234567890ab`, "http://127.0.0.1:43123", preview));
+  assert.ok(!urls.isUpdateUrl("https://evil.example/files/app/nidus.exe"));
+  assert.ok(!urls.isUpdateUrl("http://nidus.sh/files/app/nidus.exe"));
 });

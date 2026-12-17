@@ -17,6 +17,7 @@
     "dist:mac": "sh scripts/dist-mac.sh",
     "dist:linux": "node scripts/dist-linux.mjs",
     "dist:win": "electron-builder --win --publish never",
+    "dist:win:store": "electron-builder --win appx --publish never",
     "icon": "xcrun swift scripts/make-icon-layers.swift && xcrun swift scripts/make-icon.swift",
     "prestart": "node scripts/dev-bundle.mjs",
     "predev:local": "node scripts/dev-bundle.mjs"
@@ -57,6 +58,16 @@
       "oneClick": true,
       "perMachine": false,
       "shortcutName": "Nidus for IT"
+    },
+    "appx": {
+      "applicationId": "NidusForIT",
+      "identityName": "NidusAssets.NidusforIT",
+      "publisher": "CN=DFBDBEE3-36EB-4D33-AA9D-22B598FBB940",
+      "publisherDisplayName": "Nidus Assets",
+      "backgroundColor": "transparent",
+      "languages": [
+        "en-US"
+      ]
     },
     "linux": {
       "target": [
