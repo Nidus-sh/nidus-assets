@@ -1,3 +1,4 @@
+import { RecordFields } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import {
@@ -226,6 +227,7 @@ function StockItemPage() {
                           ),
                         ],
                         ["Description", detail.description],
+                        ...extraFieldRows(detail.fieldRows),
                         ...extraFieldRows(detail.extraFields),
                       ]}
                     />
@@ -402,6 +404,7 @@ function StockItemPage() {
         onRemoved={() => void navigate({ to: "/inventory" })}
         onRestored={(id) => void navigate({ to: "/inventory/$itemId", params: { itemId: id } })}
       />
+      <RecordFields key={itemId} kind="stockItems" id={itemId} />
     </Page>
   );
 }

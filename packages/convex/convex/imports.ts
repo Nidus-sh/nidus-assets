@@ -10,6 +10,7 @@
  */
 import {
   CSV_IMPORT_MAX_ISSUES,
+  RECORD_FIELD_COLUMN_PREFIX,
   assetSearchText,
   stockSearchText,
   canonicalAssetTag,
@@ -48,6 +49,7 @@ import { writeAudit } from "./lib/audit";
 import { noteAssetsCreated } from "./lib/billing";
 import { loadTenets } from "./lib/tenets";
 import { assertModuleOn } from "./lib/features";
+import { activeDefinitions } from "./recordFields";
 import { applyStockMovement } from "./stock";
 
 type Reader = QueryCtx | MutationCtx;
@@ -79,14 +81,14 @@ export type ImportPreview = {
 
 // ---------------------------------------------------------------- queries
 
-/** Custom field columns the asset template offers, from active asset categories. */
+/** Category columns in the selected import template. */
 export const assetTemplateFields = query({
-  args: {},
-  handler: async (ctx) => {
-    const access = await requirePermission(ctx, "assets.write");
+  args: { kind: v.optional(v.union(v.literal("stock"), v.literal("assets"))) },
+  handler: async (ctx, { kind }) => {
+    const access = await requirePermission(ctx, kind === "stock" ? "inventory.write" : "assets.write");
     await assertModuleOn(ctx, access.company._id, "imports");
     const categories = (await loadCategories(ctx, access.company._id)).filter(
-      (category) => !category.isArchived && category.kind !== "stock",
+      (category) => !category.isArchived && (kind === "stock" ? category.kind === "stock" : category.kind !== "stock"),
     );
     const byKey = new Map<string, { key: string; label: string; fieldType: string; categories: string[] }>();
     for (const category of categories) {
@@ -276,11 +278,19 @@ export const commitStock = mutation({
           sku: item.sku,
           name: fields.name,
           unit: fields.unit,
-          searchText: stockSearchText({ sku: item.sku, name: fields.name, description: fields.description }),
+          searchText: stockSearchText({
+            sku: item.sku,
+            name: fields.name,
+            description: fields.description,
+            customFields: fields.customFields,
+            recordFields: fields.recordFields,
+          }),
           isArchived: false,
           createdAt: now,
           updatedAt: now,
           ...(fields.description ? { description: fields.description } : {}),
+          ...(fields.customFields?.length ? { customFields: fields.customFields } : {}),
+          ...(fields.recordFields?.length ? { recordFields: fields.recordFields } : {}),
           ...(fields.categoryId ? { categoryId: fields.categoryId } : {}),
           ...(fields.reorderPoint !== undefined ? { reorderPoint: fields.reorderPoint } : {}),
         });
@@ -856,20 +866,20 @@ async function planAssets(ctx: Reader, tenantId: TenantId, csv: string) {
   return { issues, results, steps, rowCount: table.rows.length };
 }
 
-/** Cell text to a custom field draft, by the field's type. Null when a cell was rejected. */
-function customDrafts(
+function fieldDrafts(
   specs: FieldSpec[],
   cells: Array<[string, string]>,
-  category: Doc<"categories">,
+  columnPrefix: string,
+  unknownMessage: (key: string) => string,
   flag: (column: string | null, message: string) => void,
 ): CustomFieldDraft[] | null {
   const drafts: CustomFieldDraft[] = [];
   let ok = true;
   for (const [key, raw] of cells) {
-    const column = `field:${key}`;
+    const column = `${columnPrefix}${key}`;
     const spec = specs.find((candidate) => candidate.key === key && !candidate.isArchived);
     if (!spec) {
-      flag(column, `Category ${category.name} has no field ${key}.`);
+      flag(column, unknownMessage(key));
       ok = false;
       continue;
     }
@@ -896,6 +906,16 @@ function customDrafts(
   return ok ? drafts : null;
 }
 
+/** Cell text to a custom field draft, by the field's type. Null when a cell was rejected. */
+function customDrafts(
+  specs: FieldSpec[],
+  cells: Array<[string, string]>,
+  category: Doc<"categories">,
+  flag: (column: string | null, message: string) => void,
+): CustomFieldDraft[] | null {
+  return fieldDrafts(specs, cells, "field:", (key) => `Category ${category.name} has no field ${key}.`, flag);
+}
+
 function sameCustomFields(a: CustomFieldDraft[], b: CustomFieldDraft[]) {
   if (a.length !== b.length) {
     return false;
@@ -910,8 +930,8 @@ type StockItemPlan = {
   sku: string;
   firstRow: number;
   existing: Doc<"stockItems"> | null;
-  create: { name: string; unit: string; description?: string; categoryId?: Id<"categories">; reorderPoint?: number } | null;
-  patch: Partial<Pick<Doc<"stockItems">, "name" | "unit" | "description" | "categoryId" | "reorderPoint">>;
+  create: { customFields?: CustomFieldDraft[]; recordFields?: CustomFieldDraft[]; name: string; unit: string; description?: string; categoryId?: Id<"categories">; reorderPoint?: number } | null;
+  patch: Partial<Pick<Doc<"stockItems">, "name" | "unit" | "description" | "categoryId" | "reorderPoint" | "customFields" | "recordFields">>;
   balances: Array<{ row: number; location: Doc<"locations">; from: number; to: number }>;
 };
 
@@ -923,13 +943,23 @@ async function planStock(ctx: Reader, tenantId: TenantId, csv: string) {
   if (!table.ok) {
     return { issues: table.issues, results, items, rowCount: 0 };
   }
-  const resolveCategory = categoryResolver(await loadCategories(ctx, tenantId), "stock");
+  const categories = await loadCategories(ctx, tenantId);
+  const resolveCategory = categoryResolver(categories, "stock");
+  const specsByCategory = new Map<string, FieldSpec[]>();
+  const stockRecordSpecs: FieldSpec[] = (await activeDefinitions(ctx, tenantId, "stockItems")).map((field) => ({
+    key: field.key,
+    label: field.label,
+    fieldType: field.fieldType,
+    required: field.required,
+    allowedValues: field.allowedValues,
+    isArchived: false,
+  }));
   const resolveLocation = locationResolver(await loadLocations(ctx, tenantId));
 
   // First pass: check each row, and group rows by SKU.
   /** `reorderPoint: null` is the literal `default`: clear the item's own value. */
   type Fields = { name?: string; unit?: string; description?: string; category?: Doc<"categories">; reorderPoint?: number | null };
-  type Group = { sku: string; rows: number[]; fields: Fields; fieldRows: Partial<Record<keyof Fields, number>>; balances: Array<{ row: number; location: Doc<"locations">; quantity: number }> };
+  type Group = { custom: Map<string, string>; recordCustom: Map<string, string>; sku: string; rows: number[]; fields: Fields; fieldRows: Partial<Record<keyof Fields, number>>; balances: Array<{ row: number; location: Doc<"locations">; quantity: number }> };
   const groups = new Map<string, Group>();
   const balanceRows = new Map<string, number>();
   const badSkus = new Set<string>();
@@ -997,9 +1027,23 @@ async function planStock(ctx: Reader, tenantId: TenantId, csv: string) {
     }
 
     if (sku) {
-      const group = groups.get(sku) ?? { sku, rows: [], fields: {}, fieldRows: {}, balances: [] };
+      const group = groups.get(sku) ?? { custom: new Map<string, string>(), recordCustom: new Map<string, string>(), sku, rows: [], fields: {}, fieldRows: {}, balances: [] };
       groups.set(sku, group);
       group.rows.push(row.row);
+      for (const [key, value] of Object.entries(row.custom)) {
+        const trimmed = value.trim();
+        if (!trimmed) continue;
+        if (group.custom.has(key) && group.custom.get(key) !== trimmed) flag("field:" + key, "Conflicting values for " + sku);
+        group.custom.set(key, trimmed);
+      }
+      for (const [key, value] of Object.entries(row.recordCustom ?? {})) {
+        const trimmed = value.trim();
+        if (!trimmed) continue;
+        if (group.recordCustom.has(key) && group.recordCustom.get(key) !== trimmed) {
+          flag(`${RECORD_FIELD_COLUMN_PREFIX}${key}`, `Conflicting values for ${sku}`);
+        }
+        group.recordCustom.set(key, trimmed);
+      }
       for (const key of ["name", "unit", "description", "category", "reorderPoint"] as const) {
         const value = fields[key];
         if (value === undefined) continue;
@@ -1067,6 +1111,59 @@ async function planStock(ctx: Reader, tenantId: TenantId, csv: string) {
         ...(group.fields.category ? { categoryId: group.fields.category._id } : {}),
         ...(typeof group.fields.reorderPoint === "number" ? { reorderPoint: group.fields.reorderPoint } : {}),
       };
+    }
+    if (!existing || plan.patch.categoryId || group.custom.size) {
+      const category = group.fields.category ?? categories.find(c => c._id === existing?.categoryId);
+      if (category?.kind === "stock") {
+        let specs = specsByCategory.get(category._id);
+        if (!specs) {
+          specs = await loadFields(ctx, category);
+          specsByCategory.set(category._id, specs);
+        }
+        const drafts = customDrafts(specs, [...group.custom], category, (column, message) =>
+          issues.push({ row: firstRow, column, message }));
+        if (!drafts) continue;
+        const kept = (existing?.categoryId === category._id ? existing.customFields ?? [] : [])
+          .filter(f => !group.custom.has(f.key) && specs.some(spec => !spec.isArchived && spec.key === f.key));
+        const checked = validateCustomFields(specs, [...kept, ...drafts]);
+        if (!checked.ok) {
+          issues.push({ row: firstRow, column: null, message: checked.error });
+          continue;
+        }
+        if (plan.create) plan.create.customFields = checked.values;
+        else if (!sameCustomFields(existing?.customFields ?? [], checked.values)) {
+          plan.patch.customFields = checked.values;
+          itemChanges.push("custom fields");
+        }
+      } else if (group.custom.size) {
+        issues.push({ row: firstRow, column: "category", message: "Choose a stock category for category fields." });
+        continue;
+      } else if (plan.patch.categoryId) {
+        plan.patch.customFields = undefined;
+      }
+    }
+    if (group.recordCustom.size > 0) {
+      const drafts = fieldDrafts(
+        stockRecordSpecs,
+        [...group.recordCustom],
+        RECORD_FIELD_COLUMN_PREFIX,
+        (key) => `Stock items have no custom field ${key}.`,
+        (column, message) => issues.push({ row: firstRow, column, message }),
+      );
+      if (!drafts) continue;
+      const kept = (existing?.recordFields ?? []).filter(
+        (f) => !group.recordCustom.has(f.key) && stockRecordSpecs.some((spec) => !spec.isArchived && spec.key === f.key),
+      );
+      const checked = validateCustomFields(stockRecordSpecs, [...kept, ...drafts]);
+      if (!checked.ok) {
+        issues.push({ row: firstRow, column: null, message: checked.error });
+        continue;
+      }
+      if (plan.create) plan.create.recordFields = checked.values;
+      else if (!sameCustomFields(existing?.recordFields ?? [], checked.values)) {
+        plan.patch.recordFields = checked.values;
+        itemChanges.push("record fields");
+      }
     }
     const balanceChanges = new Map<number, string>();
     for (const balance of group.balances) {

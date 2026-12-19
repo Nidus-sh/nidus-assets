@@ -11,7 +11,9 @@
  * changed while the export runs can appear as it was before or after.
  */
 
+import { exportFieldEntries } from "./recordFields";
 import {
+  RECORD_FIELD_COLUMN_PREFIX,
   canExport,
   customFieldCell,
   EXPORT_COLUMNS,
@@ -364,8 +366,11 @@ export const build = internalAction({
       if (job.kind === "locations" || job.kind === "categories" || job.kind === "projects") {
         rows.sort((left, right) => left.sort.localeCompare(right.sort));
       }
-      const customKeys = [...new Set(rows.flatMap((row) => row.custom.map((item) => item.key)))].sort();
-      const headers = [...EXPORT_COLUMNS[job.kind], ...customKeys.map((key) => `${CUSTOM_PREFIX}${key}`)];
+      const customHeader = (key: string) => (key.startsWith(RECORD_FIELD_COLUMN_PREFIX) ? key : `${CUSTOM_PREFIX}${key}`);
+      const customKeys = [...new Set(rows.flatMap((row) => row.custom.map((item) => item.key)))].sort((left, right) =>
+        customHeader(left).localeCompare(customHeader(right)),
+      );
+      const headers = [...EXPORT_COLUMNS[job.kind], ...customKeys.map(customHeader)];
       const body = rows.map((row) => {
         const custom = new Map(row.custom.map((item) => [item.key, item.value]));
         return [...row.cells, ...customKeys.map((key) => custom.get(key) ?? "")];
@@ -613,6 +618,8 @@ const assetsPage: PageBuilder = async (ctx, job, opts, lookup) => {
 };
 
 const stockPage: PageBuilder = async (ctx, job, opts, lookup) => {
+  const recordEntries = await exportFieldEntries(ctx, job.tenantId, "stockItems", RECORD_FIELD_COLUMN_PREFIX);
+  const categoryKeys = new Map<Id<"categories">, Set<string>>();
   const result = await ctx.db
     .query("stockItems")
     .withIndex("by_company_and_sku", (q) => q.eq("tenantId", job.tenantId))
@@ -621,6 +628,25 @@ const stockPage: PageBuilder = async (ctx, job, opts, lookup) => {
   for (const item of result.page) {
     if (!job.includeArchived && item.isArchived) {
       continue;
+    }
+    const custom = recordEntries(item.recordFields);
+    if (item.categoryId && item.customFields?.length) {
+      let keys = categoryKeys.get(item.categoryId);
+      if (!keys) {
+        const categoryDoc = await ctx.db.get(item.categoryId);
+        const specs =
+          categoryDoc?.tenantId === job.tenantId && categoryDoc.kind === "stock" && !categoryDoc.isArchived
+            ? await ctx.db
+                .query("categoryFields")
+                .withIndex("by_category", (q) => q.eq("categoryId", categoryDoc._id))
+                .take(40)
+            : [];
+        keys = new Set(specs.filter((f) => !f.isArchived && f.tenantId === job.tenantId).map((f) => f.key));
+        categoryKeys.set(item.categoryId, keys);
+      }
+      for (const field of item.customFields) {
+        if (keys.has(field.key)) custom.push({ key: field.key, value: customFieldCell(field.valueJson) });
+      }
     }
     const category = await lookup.categoryName(item.categoryId);
     const base = (location: string, quantity: string, updatedAt: number) => [
@@ -648,12 +674,12 @@ const stockPage: PageBuilder = async (ctx, job, opts, lookup) => {
     }
     lines.sort((left, right) => left.location.localeCompare(right.location));
     if (lines.length === 0) {
-      rows.push({ cells: base("", "", item.updatedAt), custom: [], sort: item.sku });
+      rows.push({ cells: base("", "", item.updatedAt), custom, sort: item.sku });
     }
     for (const line of lines) {
       rows.push({
         cells: base(line.location, String(line.balance.quantity), Math.max(item.updatedAt, line.balance.updatedAt)),
-        custom: [],
+        custom,
         sort: item.sku,
       });
     }
@@ -700,6 +726,7 @@ const ticketsPage: PageBuilder = async (ctx, job, opts, lookup) => {
 };
 
 const locationsPage: PageBuilder = async (ctx, job, opts, lookup) => {
+  const recordEntries = await exportFieldEntries(ctx, job.tenantId, "locations");
   const result = await ctx.db
     .query("locations")
     .withIndex("by_company_and_archived", (q) => q.eq("tenantId", job.tenantId))
@@ -709,6 +736,7 @@ const locationsPage: PageBuilder = async (ctx, job, opts, lookup) => {
     if (!job.includeArchived && location.isArchived) {
       continue;
     }
+    const custom = recordEntries(location.recordFields);
     rows.push({
       cells: [
         location.name,
@@ -720,7 +748,7 @@ const locationsPage: PageBuilder = async (ctx, job, opts, lookup) => {
         stamp(location.createdAt),
         stamp(location.updatedAt),
       ],
-      custom: [],
+      custom,
       sort: location.path,
     });
   }
@@ -728,6 +756,7 @@ const locationsPage: PageBuilder = async (ctx, job, opts, lookup) => {
 };
 
 const categoriesPage: PageBuilder = async (ctx, job, opts) => {
+  const recordEntries = await exportFieldEntries(ctx, job.tenantId, "categories");
   const result = await ctx.db
     .query("categories")
     .withIndex("by_company_and_archived", (q) => q.eq("tenantId", job.tenantId))
@@ -745,6 +774,7 @@ const categoriesPage: PageBuilder = async (ctx, job, opts) => {
       .filter((field) => field.tenantId === job.tenantId && !field.isArchived)
       .sort((left, right) => left.sortOrder - right.sortOrder)
       .map((field) => field.key);
+    const custom = recordEntries(category.recordFields);
     rows.push({
       cells: [
         category.name,
@@ -756,7 +786,7 @@ const categoriesPage: PageBuilder = async (ctx, job, opts) => {
         stamp(category.createdAt),
         stamp(category.updatedAt),
       ],
-      custom: [],
+      custom,
       sort: `${category.kind}\u0000${category.name.toLowerCase()}`,
     });
   }

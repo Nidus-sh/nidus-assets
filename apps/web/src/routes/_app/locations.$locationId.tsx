@@ -1,3 +1,4 @@
+import { RecordFields } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import { LOCATION_KIND_LABELS, locationLabelPayload } from "@itam/shared";
@@ -197,6 +198,7 @@ function LocationPage() {
           </div>
         </Section>
       </div>
+      <RecordFields key={locationId} kind="locations" id={locationId} />
     </Page>
   );
 }

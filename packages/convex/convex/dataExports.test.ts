@@ -334,6 +334,41 @@ describe("export jobs", () => {
     await expect(admin.mutation(api.dataExports.start, { kind: "locations" })).rejects.toThrow(/already have/);
   });
 
+  test("stock export uses field: for category fields, record_field: for record fields, and formats booleans as yes/no", async () => {
+    const { t, admin } = await boot();
+    const cables = (await admin.query(api.categories.list, {})).categories.find((c) => c.name === "Cables")!;
+    await admin.mutation(api.categories.createField, {
+      categoryId: cables.id,
+      key: "shielded",
+      label: "Shielded",
+      fieldType: "boolean",
+      required: false,
+    });
+    await admin.mutation(api.recordFields.define, {
+      kind: "stockItems",
+      key: "hazmat",
+      label: "Hazmat",
+      fieldType: "boolean",
+      required: false,
+      allowedValues: [],
+    });
+    const { stockItemId } = await admin.mutation(api.stock.create, {
+      sku: "CBL-1",
+      name: "Patch cable",
+      categoryId: cables.id,
+      customFields: [{ key: "shielded", valueJson: "true" }],
+    });
+    await admin.mutation(api.recordFields.save, {
+      kind: "stockItems",
+      rows: [{ id: stockItemId, values: [{ key: "hazmat", valueJson: "false" }] }],
+    });
+    const { header, rows } = await finished(t, (await admin.mutation(api.dataExports.start, { kind: "stock" })).jobId);
+    expect(header).toEqual([...EXPORT_COLUMNS.stock, "field:shielded", "record_field:hazmat"]);
+    const row = Object.fromEntries(header.map((name, index) => [name, rows[0]![index]]));
+    expect(row["field:shielded"]).toBe("yes");
+    expect(row["record_field:hazmat"]).toBe("no");
+  });
+
   test("expired files and jobs are deleted", async () => {
     const { t, admin } = await boot();
     const { jobId } = await admin.mutation(api.dataExports.start, { kind: "categories" });

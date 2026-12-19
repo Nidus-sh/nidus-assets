@@ -216,3 +216,14 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof membershipSource>, MembershipSource>>,
   Expect<Equal<Infer<typeof exportKind>, ExportKind>>,
 ];
+
+export const recordKind = v.union(
+  v.literal("assetModels"),
+  v.literal("softwareLicenses"),
+  v.literal("contracts"),
+  v.literal("users"),
+  v.literal("directoryPeople"),
+  v.literal("locations"),
+  v.literal("categories"),
+  v.literal("stockItems"),
+);

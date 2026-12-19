@@ -386,6 +386,18 @@ describe("asset import", () => {
 });
 
 describe("stock import", () => {
+  test("validates stock category columns and merges repeated SKUs", async () => {
+    const { admin } = await boot();
+    const { categoryId } = await admin.mutation(api.categories.create, { name: "Rolls", kind: "stock" });
+    await admin.mutation(api.categories.createField, { categoryId, key: "size", label: "Size", fieldType: "number", required: true });
+    const header = "sku,name,category,field:size";
+    const file = csv(header, "TEST,Test,Rolls,12");
+    expect(await admin.mutation(api.imports.commitStock, { csv: file })).toMatchObject({ ok: true });
+    expect(await admin.query(api.imports.previewStock, { csv: file })).toMatchObject({ unchanged: 1 });
+    expect(await admin.query(api.imports.previewStock, { csv: csv(header, "TEST,,,bad") })).toMatchObject({ ok: false });
+    expect(await admin.query(api.imports.previewStock, { csv: csv(header, "TEST,,,1", "TEST,,,2") })).toMatchObject({ ok: false });
+  });
+
   test("creates items and sets on-hand per location through the ledger", async () => {
     const { t, admin, hq, shelf } = await boot();
     const file = csv(

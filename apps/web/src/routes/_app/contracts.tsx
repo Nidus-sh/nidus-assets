@@ -1,3 +1,4 @@
+import { FieldReports } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import { CONTRACT_KIND_LABELS, type ContractState } from "@itam/shared";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -130,6 +131,7 @@ function ContractList() {
           ) : null}
         </DialogContent>
       </Dialog>
+      <FieldReports kind="contracts" />
     </Page>
   );
 }

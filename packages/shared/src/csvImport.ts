@@ -22,8 +22,10 @@ export const CSV_IMPORT_MAX_ROWS = 500;
 export const CSV_IMPORT_MAX_CHARS = 1_000_000;
 /** Most issues a preview or failed commit returns. */
 export const CSV_IMPORT_MAX_ISSUES = 200;
-/** Header prefix for an asset category custom field, e.g. `field:ram_gb`. */
+/** Header prefix for an asset or stock category custom field, e.g. `field:ram_gb`. */
 export const CUSTOM_FIELD_COLUMN_PREFIX = "field:";
+/** Header prefix for a stock record-type custom field, e.g. `record_field:supplier_code`. */
+export const RECORD_FIELD_COLUMN_PREFIX = "record_field:";
 
 export type ImportColumn = {
   key: string;
@@ -102,10 +104,8 @@ export function importColumns(kind: ImportKind) {
 /** Header row for a template. Custom field keys become `field:<key>` columns (assets only). */
 export function importTemplateCsv(kind: ImportKind, customFieldKeys: readonly string[] = []) {
   const headers = importColumns(kind).map((column) => column.key);
-  if (kind === "assets") {
-    for (const key of [...new Set(customFieldKeys)].sort()) {
-      headers.push(`${CUSTOM_FIELD_COLUMN_PREFIX}${key}`);
-    }
+  for (const key of [...new Set(customFieldKeys)].sort()) {
+    headers.push(`${CUSTOM_FIELD_COLUMN_PREFIX}${key}`);
   }
   return `${headers.map(csvField).join(",")}\r\n`;
 }
@@ -206,6 +206,8 @@ export type ImportRow = {
   values: Record<string, string>;
   /** `field:<key>` columns by key, trimmed. */
   custom: Record<string, string>;
+  /** `record_field:<key>` columns by key, trimmed (stock imports). */
+  recordCustom?: Record<string, string>;
 };
 
 export type ImportTable =
@@ -247,10 +249,16 @@ export function readImportTable(kind: ImportKind, text: string): ImportTable {
     }
     seen.add(name);
     if (name.startsWith(CUSTOM_FIELD_COLUMN_PREFIX)) {
-      if (kind !== "assets") {
-        issues.push({ row: 1, column: name, message: "Stock imports have no custom field columns." });
-      } else if (!/^[a-z][a-z0-9_]{0,40}$/.test(name.slice(CUSTOM_FIELD_COLUMN_PREFIX.length))) {
+      if (!/^[a-z][a-z0-9_]{0,40}$/.test(name.slice(CUSTOM_FIELD_COLUMN_PREFIX.length))) {
         issues.push({ row: 1, column: name, message: `${name} is not a valid custom field column.` });
+      }
+      return;
+    }
+    if (name.startsWith(RECORD_FIELD_COLUMN_PREFIX)) {
+      if (kind !== "stock") {
+        issues.push({ row: 1, column: name, message: "Asset imports do not use record_field: columns." });
+      } else if (!/^[a-z][a-z0-9_]{0,40}$/.test(name.slice(RECORD_FIELD_COLUMN_PREFIX.length))) {
+        issues.push({ row: 1, column: name, message: `${name} is not a valid record field column.` });
       }
       return;
     }
@@ -279,15 +287,20 @@ export function readImportTable(kind: ImportKind, text: string): ImportTable {
     }
     const values: Record<string, string> = {};
     const custom: Record<string, string> = {};
+    const recordCustom: Record<string, string> = {};
+    let hasRecordCustom = false;
     columns.forEach((name, column) => {
       const value = (cells[column] ?? "").trim();
       if (name.startsWith(CUSTOM_FIELD_COLUMN_PREFIX)) {
         custom[name.slice(CUSTOM_FIELD_COLUMN_PREFIX.length)] = value;
+      } else if (name.startsWith(RECORD_FIELD_COLUMN_PREFIX)) {
+        recordCustom[name.slice(RECORD_FIELD_COLUMN_PREFIX.length)] = value;
+        hasRecordCustom = true;
       } else {
         values[name] = value;
       }
     });
-    rows.push({ row, values, custom });
+    rows.push({ row, values, custom, ...(hasRecordCustom ? { recordCustom } : {}) });
   });
   if (rows.length === 0 && issues.length === 0) {
     return fileIssue("The file has a header but no rows to import.");

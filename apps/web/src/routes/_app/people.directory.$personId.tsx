@@ -1,3 +1,4 @@
+import { RecordFields } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -175,6 +176,7 @@ function DirectoryPersonPage() {
           </TabsContent>
         ) : null}
       </Tabs>
+      <RecordFields key={personId} kind="directoryPeople" id={personId} />
     </Page>
   );
 }

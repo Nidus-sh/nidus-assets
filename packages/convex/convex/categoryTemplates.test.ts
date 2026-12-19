@@ -26,8 +26,7 @@ describe("built-in templates", () => {
   test("checkTemplate and template files", () => {
     expect(checkTemplate({ name: "X", kind: "asset", fields: [] })).toMatchObject({ ok: false });
     expect(checkTemplate({ name: "Toner", kind: "stock", fields: [{ key: "a", label: "A", fieldType: "text" }] })).toMatchObject({
-      ok: false,
-      error: expect.stringMatching(/Stock categories/),
+      ok: true,
     });
     expect(
       checkTemplate({ name: "Dup", kind: "asset", fields: [{ key: "a", label: "A", fieldType: "text" }, { key: "a", label: "B", fieldType: "text" }] }),

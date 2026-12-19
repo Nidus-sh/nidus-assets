@@ -1,3 +1,5 @@
+import { RecordFields } from "~/components/record-fields";
+import { useMyAccess } from "~/components/access-gate";
 import { api } from "@itam/convex/api";
 import {
   CATEGORY_KINDS,
@@ -81,6 +83,7 @@ function CategoryPage() {
           <CustomFields category={category} fields={fields} />
         </div>
       </div>
+      <RecordFields key={categoryId} kind="categories" id={categoryId} />
     </Page>
   );
 }
@@ -194,10 +197,17 @@ function DeleteCategory({ category }: { category: Category }) {
 }
 
 function CustomFields({ category, fields }: { category: Category; fields: CategoryField[] }) {
+  const access = useMyAccess();
+  const permissions = access?.permissions ?? [];
+  const canEditFields =
+    category.kind === "stock"
+      ? permissions.includes("assets.write") || permissions.includes("inventory.write")
+      : permissions.includes("assets.write");
   const createField = useMutation(api.categories.createField);
   const [key, setKey] = useState("");
   const [label, setLabel] = useState("");
   const [fieldType, setFieldType] = useState<(typeof FIELD_TYPES)[number]>("text");
+  const [choices, setChoices] = useState("");
   const [required, setRequired] = useState(false);
   return (
     <>
@@ -216,28 +226,35 @@ function CustomFields({ category, fields }: { category: Category; fields: Catego
                 <div className="flex shrink-0 items-center gap-1">
                   <ToneBadge>{FIELD_TYPE_LABELS[field.fieldType]}</ToneBadge>
                   {field.required ? <ToneBadge tone="warn">Required</ToneBadge> : null}
-                  <RemoveField field={field} />
+                  {canEditFields ? <RemoveField field={field} /> : null}
                 </div>
               </li>
             ))}
           </ul>
         )}
-        <p className="text-xs text-muted-foreground">Removed field values are dropped the next time an asset is edited.</p>
+        <p className="text-xs text-muted-foreground">Removed field values are dropped the next time a record is edited.</p>
       </section>
-      {category.kind === "stock" ? (
-        <p className="text-sm text-muted-foreground">Custom fields belong on asset categories. Change “Used for” to add them.</p>
-      ) : (
+      {canEditFields ? (
         <section className="flex flex-col gap-3">
           <h2 className="text-sm font-medium">Add a field</h2>
           <form
             className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2"
             onSubmit={(event) => {
               event.preventDefault();
-              void createField({ categoryId: category.id, key, label, fieldType, required })
+              void createField({
+                categoryId: category.id,
+                key,
+                label,
+                fieldType,
+                required,
+                ...(fieldType === "select" ? { allowedValues: choices.split(",").map((v) => v.trim()).filter(Boolean) } : {}),
+              })
                 .then(() => {
                   setKey("");
                   setLabel("");
+                  setFieldType("text");
                   setRequired(false);
+                  setChoices("");
                   toast.success("Field added");
                 })
                 .catch((error: unknown) => toast.error(readConvexError(error, "Could not add the field.")));
@@ -260,6 +277,12 @@ function CustomFields({ category, fields }: { category: Category; fields: Catego
                 options={FIELD_TYPES.map((value) => ({ value, label: FIELD_TYPE_LABELS[value] }))}
               />
             </Field>
+            {fieldType === "select" && (
+              <Field>
+                <FieldLabel htmlFor="field-choices">Options (comma separated)</FieldLabel>
+                <Input id="field-choices" value={choices} onChange={(event) => setChoices(event.target.value)} required />
+              </Field>
+            )}
             <div className="flex items-end">
               <CheckField id="field-required" label="Required" checked={required} onCheckedChange={setRequired} />
             </div>
@@ -268,7 +291,7 @@ function CustomFields({ category, fields }: { category: Category; fields: Catego
             </div>
           </form>
         </section>
-      )}
+      ) : null}
     </>
   );
 }
@@ -287,7 +310,7 @@ function RemoveField({ field }: { field: CategoryField }) {
         <AlertDialogHeader>
           <AlertDialogTitle>Remove “{field.label}”?</AlertDialogTitle>
           <AlertDialogDescription>
-            New assets stop asking for this field. Values already saved on assets are dropped the next time an asset is
+            Existing values are dropped the next time a record is
             edited.
           </AlertDialogDescription>
         </AlertDialogHeader>

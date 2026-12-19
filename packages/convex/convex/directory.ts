@@ -4,6 +4,7 @@
  * saved after each page, a lease against concurrent runs, deltaLink for
  * incremental runs. Nothing here is on the sign-in path.
  */
+import { customFieldCell } from "@itam/shared";
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -42,6 +43,7 @@ import { loadEntraAuthMaterialForCompany } from "./lib/entraSettings";
 import { itamError } from "./lib/errors";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { outboundFetch } from "./lib/outbound";
+import { activeDefinitions } from "./recordFields";
 
 const LEASE_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS_PER_RUN = 20;
@@ -1001,13 +1003,31 @@ export const exportPeople = query({
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
     const settings = await loadDirectorySettings(ctx, access.company._id);
+    const customFields = await activeDefinitions(ctx, access.company._id, "directoryPeople");
+    const customKeys = new Set(customFields.map((field) => field.key));
     const rows = await peopleQuery(ctx, access.company._id, args, settings).take(5001);
     const out = [];
     for (const person of rows.slice(0, 5000)) {
       const manager = await managerSummary(ctx, person);
-      out.push({ ...row(person, settings.syncCostCenter), manager: manager?.displayName ?? null, employeeId: person.employeeId ?? null });
+      const fieldValues: Record<string, string> = {};
+      for (const value of person.recordFields ?? []) {
+        if (customKeys.has(value.key)) {
+          fieldValues[value.key] = customFieldCell(value.valueJson);
+        }
+      }
+      out.push({
+        ...row(person, settings.syncCostCenter),
+        manager: manager?.displayName ?? null,
+        employeeId: person.employeeId ?? null,
+        customFields: fieldValues,
+      });
     }
-    return { rows: out, capped: rows.length > 5000, costCenter: settings.syncCostCenter };
+    return {
+      rows: out,
+      capped: rows.length > 5000,
+      costCenter: settings.syncCostCenter,
+      customFields: customFields.map((field) => ({ key: field.key, label: field.label })),
+    };
   },
 });
 

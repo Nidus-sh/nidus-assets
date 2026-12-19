@@ -4,6 +4,7 @@ import {
   MAX_REORDER_POINT,
   canonicalSku,
   cleanExtraFields,
+  validateCustomFields,
   stockSearchText,
   effectiveReorderPoint,
   validateMoney,
@@ -36,9 +37,9 @@ import { requireCompanyDoc } from "./lib/company";
 import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
 import { itamError } from "./lib/errors";
 import { assertFeature, loadModules } from "./lib/features";
-import { assetCondition, extraField, stockMovementType } from "./validators";
+import { customFieldValue, assetCondition, extraField, stockMovementType } from "./validators";
 import { findAssetByTag, nextFreeAssetTags } from "./lib/assetTags";
-import { createAssetAs } from "./assets";
+import { createAssetAs, loadFields } from "./assets";
 import { assignAsset } from "./custody";
 import { autoLinkSerialMatches } from "./discovery";
 import { itemBalances } from "./lib/stockBalances";
@@ -210,6 +211,18 @@ export const get = query({
     const category = item.categoryId ? await ctx.db.get(item.categoryId) : null;
     return {
       ...summarizeItem(item, access.company),
+      fieldRows: category?.tenantId === item.tenantId && category.kind === "stock"
+        ? (await ctx.db
+            .query("categoryFields")
+            .withIndex("by_category", (q) => q.eq("categoryId", category._id))
+            .take(40))
+            .filter((field) => field.tenantId === category.tenantId && !field.isArchived)
+            .sort((left, right) => left.sortOrder - right.sortOrder)
+            .flatMap((field) => {
+              const stored = item.customFields?.find((row) => row.key === field.key);
+              return stored ? [{ label: field.label, value: formatStockFieldValue(stored.valueJson) }] : [];
+            })
+        : [],
       /** Its category is "both", so an issue can also make assets (`move` with `asAssets`). */
       tracksAsAssets: Boolean(
         category && category.tenantId === access.company._id && !category.isArchived && category.kind === "both",
@@ -226,6 +239,36 @@ export const get = query({
   },
 });
 
+function formatStockFieldValue(valueJson: string) {
+  try {
+    const parsed = JSON.parse(valueJson) as unknown;
+    if (typeof parsed === "boolean") return parsed ? "Yes" : "No";
+    if (parsed === null || parsed === undefined) return "";
+    return String(parsed);
+  } catch {
+    return valueJson;
+  }
+}
+
+async function stockFields(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  categoryId: Id<"categories"> | undefined,
+  values: NonNullable<Doc<"stockItems">["customFields"]>,
+  unchanged = false,
+) {
+  const category = categoryId
+    ? unchanged
+      ? await requireCompanyDoc(await ctx.db.get(categoryId), tenantId, "Category was not found.")
+      : await requireStockCategory(ctx, tenantId, categoryId)
+    : null;
+  // Mixed categories define fields for individual assets at issue time.
+  const fields = category?.kind === "stock" ? await loadFields(ctx, category) : [];
+  const result = validateCustomFields(fields, values);
+  if (!result.ok) throw itamError("BAD_REQUEST", result.error);
+  return result.values.length ? result.values : undefined;
+}
+
 export const create = mutation({
   args: {
     sku: v.string(),
@@ -233,6 +276,7 @@ export const create = mutation({
     unit: v.optional(v.string()),
     description: v.optional(v.string()),
     categoryId: v.optional(v.id("categories")),
+    customFields: v.optional(v.array(customFieldValue)),
     reorderPoint: v.optional(v.number()),
     condition: v.optional(assetCondition),
     extraFields: v.optional(v.array(extraField)),
@@ -256,20 +300,19 @@ export const create = mutation({
     if (duplicate) {
       throw itamError("BAD_REQUEST", "That SKU is already used in this company.");
     }
-    if (args.categoryId) {
-      await requireStockCategory(ctx, access.company._id, args.categoryId);
-    }
+    const customFields = await stockFields(ctx, access.company._id, args.categoryId, args.customFields ?? []);
     const now = Date.now();
     const stockItemId = await ctx.db.insert("stockItems", {
       tenantId: access.company._id,
       sku,
       name,
       unit: cleanUnit(args.unit),
-      searchText: stockSearchText({ sku, name, description: args.description, extraFields: extra }),
+      searchText: stockSearchText({ sku, name, description: args.description, extraFields: extra, customFields }),
       isArchived: false,
       createdAt: now,
       updatedAt: now,
       ...(args.description?.trim() ? { description: args.description.trim().slice(0, 400) } : {}),
+      customFields,
       ...(args.categoryId ? { categoryId: args.categoryId } : {}),
       ...(reorderPoint !== undefined ? { reorderPoint } : {}),
       ...(args.condition ? { condition: args.condition } : {}),
@@ -301,6 +344,7 @@ export const update = mutation({
     unit: v.optional(v.string()),
     description: v.optional(v.string()),
     categoryId: v.optional(v.id("categories")),
+    customFields: v.optional(v.array(customFieldValue)),
     /** Omit to clear the condition. */
     condition: v.optional(assetCondition),
     extraFields: v.array(extraField),
@@ -320,17 +364,26 @@ export const update = mutation({
     const unit = cleanUnit(args.unit);
     const description = args.description?.trim().slice(0, 400) || undefined;
     const extra = requireExtraFields(args.extraFields);
-    if (args.categoryId && args.categoryId !== item.categoryId) {
-      await requireStockCategory(ctx, access.company._id, args.categoryId);
-    }
+    const unchanged = args.categoryId === item.categoryId;
+    const customFields = unchanged && args.customFields === undefined
+      ? item.customFields
+      : await stockFields(ctx, item.tenantId, args.categoryId, args.customFields ?? [], unchanged);
     await ctx.db.patch(item._id, {
+      customFields,
       name,
       unit,
       description,
       categoryId: args.categoryId,
       condition: args.condition,
       extraFields: extra.length > 0 ? extra : undefined,
-      searchText: stockSearchText({ sku: item.sku, name, description, extraFields: extra }),
+      searchText: stockSearchText({
+        sku: item.sku,
+        name,
+        description,
+        extraFields: extra,
+        customFields,
+        recordFields: item.recordFields,
+      }),
       updatedAt: Date.now(),
     });
     await writeAudit(ctx, {
@@ -1327,6 +1380,7 @@ function summarizeItem(item: Doc<"stockItems">, company: Pick<Doc<"tenants">, "d
     categoryId: item.categoryId ?? null,
     condition: item.condition ?? null,
     conditionLabel: item.condition ? ASSET_CONDITION_LABELS[item.condition] : null,
+    customFields: item.customFields ?? [],
     extraFields: item.extraFields ?? [],
     isArchived: item.isArchived,
     /** The item's own reorder point, or null when it follows the company default. */

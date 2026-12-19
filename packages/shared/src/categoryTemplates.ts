@@ -309,7 +309,7 @@ export const BUILTIN_TEMPLATES: readonly CategoryTemplate[] = [
     kind: "asset",
     fields: [ip, text("doors", "Doors"), text("system", "System")],
   },
-  // Stock (stock categories carry no custom fields)
+  // Stock
   { key: "builtin:toner", name: "Toner and ink", description: "Printer supplies counted by quantity.", group: "stock", kind: "stock", fields: [] },
   { key: "builtin:cables", name: "Cables and adapters", description: "Patch cables, chargers and adapters.", group: "stock", kind: "stock", fields: [] },
   { key: "builtin:peripherals", name: "Peripherals", description: "Keyboards, mice and webcams.", group: "stock", kind: "stock", fields: [] },
@@ -349,9 +349,6 @@ export function checkTemplate(draft: TemplateDraft): { ok: true; value: Template
   }
   if (!Array.isArray(draft.fields)) {
     return { ok: false, error: "Fields must be a list." };
-  }
-  if (draft.kind === "stock" && draft.fields.length > 0) {
-    return { ok: false, error: "Stock categories have no custom fields. Use asset or both." };
   }
   if (draft.fields.length > TEMPLATE_FIELDS_MAX) {
     return { ok: false, error: `A template can have at most ${TEMPLATE_FIELDS_MAX} fields.` };

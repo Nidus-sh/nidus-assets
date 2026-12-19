@@ -189,15 +189,16 @@ export const createField = mutation({
     validationJson: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.write");
+    const existing = await ctx.db.get(args.categoryId);
+    if (!existing) {
+      throw itamError("NOT_FOUND", "Category was not found.");
+    }
+    const access = await requireCategoryWrite(ctx, existing.kind);
     const category = await requireCompanyDoc(
-      await ctx.db.get(args.categoryId),
+      existing,
       access.company._id,
       "Category was not found.",
     );
-    if (category.kind === "stock") {
-      throw itamError("BAD_REQUEST", "Custom fields belong on asset categories.");
-    }
     const key = args.key.trim();
     if (!validateFieldKey(key)) {
       throw itamError("BAD_REQUEST", "Field keys use lowercase letters, numbers, and underscores.");
@@ -215,13 +216,17 @@ export const createField = mutation({
     if (duplicate) {
       throw itamError("BAD_REQUEST", "That field key already exists on this category.");
     }
-    if (args.fieldType === "select" && (args.allowedValues?.length ?? 0) < 1) {
+    const allowedValues = args.fieldType === "select" ? cleanAllowed(args.allowedValues ?? []) : undefined;
+    if (args.fieldType === "select" && (!allowedValues || allowedValues.length < 1)) {
       throw itamError("BAD_REQUEST", "Select fields need at least one allowed value.");
     }
     const siblings = await ctx.db
       .query("categoryFields")
       .withIndex("by_category", (q) => q.eq("categoryId", category._id))
-      .take(40);
+      .take(41);
+    if (siblings.length >= 40) {
+      throw itamError("BAD_REQUEST", "This category has reached its 40-field limit.");
+    }
     const fieldId = await ctx.db.insert("categoryFields", {
       tenantId: category.tenantId,
       categoryId: category._id,
@@ -229,7 +234,7 @@ export const createField = mutation({
       label,
       fieldType: args.fieldType,
       required: args.required,
-      ...(args.allowedValues ? { allowedValues: cleanAllowed(args.allowedValues) } : {}),
+      ...(allowedValues ? { allowedValues } : {}),
       ...(args.defaultJson?.trim() ? { defaultJson: args.defaultJson.trim() } : {}),
       ...(args.validationJson?.trim() ? { validationJson: args.validationJson.trim() } : {}),
       sortOrder: siblings.length,
@@ -250,9 +255,14 @@ export const createField = mutation({
 export const archiveField = mutation({
   args: { fieldId: v.id("categoryFields") },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.write");
+    const existingField = await ctx.db.get(args.fieldId);
+    if (!existingField) {
+      throw itamError("NOT_FOUND", "Field was not found.");
+    }
+    const category = await ctx.db.get(existingField.categoryId);
+    const access = await requireCategoryWrite(ctx, category?.kind ?? "asset");
     const field = await requireCompanyDoc(
-      await ctx.db.get(args.fieldId),
+      existingField,
       access.company._id,
       "Field was not found.",
     );

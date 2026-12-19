@@ -139,9 +139,7 @@ function TemplateEditor({
       kind: draft.kind,
       depreciationMonths: months ? Number(months) : null,
       fields:
-        draft.kind === "stock"
-          ? []
-          : draft.fields.map((field) => ({
+          draft.fields.map((field) => ({
               key: field.key,
               label: field.label,
               fieldType: field.fieldType,
@@ -245,9 +243,6 @@ function TemplateEditor({
           </Field>
         </fieldset>
 
-        {draft.kind === "stock" ? (
-          <p className="text-sm text-muted-foreground">Stock categories have no custom fields. Use Tagged assets or Both to add fields.</p>
-        ) : (
           <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-medium">
@@ -367,7 +362,6 @@ function TemplateEditor({
               </ol>
             )}
           </section>
-        )}
 
         {canEdit ? (
           <div className="flex flex-wrap justify-between gap-2 border-t pt-4">

@@ -705,6 +705,15 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "Categories group assets and stock (Laptops, Monitors, Cables). Each category can add **custom fields**, such as RAM or screen size, which then appear on its assets and as `field:` columns in CSV import and export. A category can also set its own depreciation life. Open a category to change its name, description, or **Used for** (Asset, Stock, or Both), add or remove custom fields, or **Delete category**. Deleting hides the category and its fields; move or archive its assets and stock items first, because a category that still has them cannot be deleted.",
           ),
+          p(
+            "Admins can open **Categories → Custom fields by record type** to add fields for licenses, contracts, stock items, locations, categories, asset models, user accounts, and directory people. Open a record to edit its fields. Required fields are checked when you save the field set. User accounts and directory profiles have separate values.",
+          ),
+          p(
+            "On an asset with a model name, **Shared model fields** apply to every asset in the same category with the same make and model, ignoring case. The model appears in reports after its first save. Stock-only categories can define additional fields for inventory. For categories used by both assets and stock, category fields apply to the tagged assets.",
+          ),
+          p(
+            "Expand **Custom fields** below a list or open **Reports → Custom field report**. Export a page, edit the field columns, then import up to 100 rows at a time. Keep the IDs and headers unchanged. Blank cells clear optional values. To change stock category fields, select the category first or use the stock import template.",
+          ),
         ],
       },
       {
@@ -1343,7 +1352,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           ),
           list(
             "`GET /api/v1/assets` and `/api/v1/assets/{tag}`: assets with status, holder, serials, cost and warranty.",
-            "`GET /api/v1/people`, `/stock`, `/licenses`, `/contracts`.",
+            "`GET /api/v1/people`, `/users`, `/stock`, `/licenses`, `/contracts`, `/categories`, `/models`, and `/locations` return active values in `customFields`. Stock also returns `categoryFields`. User accounts use the people read scope. Categories, models, and locations use the assets read scope.",
             "Lists take `?limit=` (up to 200) and return `nextCursor`; pass it back as `?cursor=`. `?archived=true` lists archived records.",
             "With **Create and update assets**, `POST /api/v1/assets` creates an asset (`assetTag`, `name`, `category` by name, optional `serials`, `location`, `status`, `purchaseDate`, `warrantyExpires`, `ownership` (`owned`, `leased`, `rented` or `vendor_managed`), `customFields`) and `PATCH /api/v1/assets/{tag}` changes only the fields you send. The same rules as the app apply, and changes are logged as the admin who created the key.",
             "Keys are limited to 120 requests a minute. Revoke a key at any time.",

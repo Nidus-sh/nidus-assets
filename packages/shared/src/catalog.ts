@@ -347,17 +347,37 @@ function searchableValue(valueJson: string) {
   }
 }
 
+function customFieldSearchValues(values?: readonly CustomFieldDraft[]) {
+  if (!values?.length) return [];
+  const out: string[] = [];
+  for (const field of values) {
+    try {
+      const parsed = JSON.parse(field.valueJson) as unknown;
+      if (typeof parsed === "string" || typeof parsed === "number") {
+        out.push(String(parsed));
+      }
+    } catch {
+      // Ignore malformed stored JSON in search text generation.
+    }
+  }
+  return out;
+}
+
 /** The text the stock search index matches: SKU, name, description, then custom field values. */
 export function stockSearchText(fields: {
   sku: string;
   name: string;
   description?: string | null;
   extraFields?: ExtraField[];
+  customFields?: CustomFieldDraft[];
+  recordFields?: CustomFieldDraft[];
 }) {
   return buildSearchText([
     fields.sku,
     fields.name,
     fields.description,
     ...(fields.extraFields ?? []).map((field) => field.value),
+    ...customFieldSearchValues(fields.customFields),
+    ...customFieldSearchValues(fields.recordFields),
   ]);
 }

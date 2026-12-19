@@ -199,9 +199,7 @@ export const apply = mutation({
     if (args.mergeIntoCategoryId) {
       category = await requireCompanyDoc(await ctx.db.get(args.mergeIntoCategoryId), tenantId, "Category was not found.");
       if (category.isArchived) throw itamError("BAD_REQUEST", "Restore the category before adding fields to it.");
-      if (category.kind === "stock" && draft.fields.length > 0) {
-        throw itamError("BAD_REQUEST", "Stock categories have no custom fields. Change it to Both first.");
-      }
+      if (category.kind !== "stock") await requirePermission(ctx, "assets.write");
     } else {
       const name = (args.name?.trim() || draft.name).slice(0, 80);
       if (name.length < 2) throw itamError("BAD_REQUEST", "Category name must be 2–80 characters.");

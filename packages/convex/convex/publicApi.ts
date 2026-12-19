@@ -11,6 +11,7 @@
  *   Failed deliveries retry with backoff; 50 failures in a row turn the
  *   endpoint off.
  */
+import { apiFields, parseFieldValue } from "./recordFields";
 import {
   API_KEYS_MAX,
   API_KEY_PREFIX,
@@ -197,6 +198,10 @@ export const authorize = internalMutation({
 const RESOURCE_SCOPE: Record<string, ApiScope> = {
   assets: "assets.read",
   people: "people.read",
+  users: "people.read",
+  models: "assets.read",
+  categories: "assets.read",
+  locations: "assets.read",
   stock: "inventory.read",
   licenses: "licenses.read",
   contracts: "contracts.read",
@@ -281,7 +286,113 @@ export const read = internalQuery({
       for (const asset of page.page) data.push(await presentAsset(ctx, asset));
       return { status: 200, body: { data, nextCursor: page.isDone ? null : page.continueCursor } };
     }
+    if (args.resource === "categories") {
+      const fields = await apiFields(ctx, tenantId, "categories");
+      const page = await ctx.db
+        .query("categories")
+        .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", args.archived ?? false))
+        .paginate(paginationOpts);
+      return {
+        status: 200,
+        body: {
+          data: page.page.map((row) => ({
+            id: row._id,
+            name: row.name,
+            slug: row.slug,
+            kind: row.kind,
+            description: row.description ?? null,
+            archived: row.isArchived,
+            updatedAt: new Date(row.updatedAt).toISOString(),
+            customFields: fields(row.recordFields),
+          })),
+          nextCursor: page.isDone ? null : page.continueCursor,
+        },
+      };
+    }
+    if (args.resource === "locations") {
+      const fields = await apiFields(ctx, tenantId, "locations");
+      const page = await ctx.db
+        .query("locations")
+        .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", args.archived ?? false))
+        .paginate(paginationOpts);
+      return {
+        status: 200,
+        body: {
+          data: page.page.map((row) => ({
+            id: row._id,
+            name: row.name,
+            code: row.code ?? null,
+            kind: row.kind,
+            path: row.path,
+            parentId: row.parentId ?? null,
+            address: row.address ?? null,
+            archived: row.isArchived,
+            updatedAt: new Date(row.updatedAt).toISOString(),
+            customFields: fields(row.recordFields),
+          })),
+          nextCursor: page.isDone ? null : page.continueCursor,
+        },
+      };
+    }
+    if (args.resource === "models") {
+      const fields = await apiFields(ctx, tenantId, "assetModels");
+      const page = await ctx.db
+        .query("assetModels")
+        .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", args.archived ?? false))
+        .paginate(paginationOpts);
+      const categoryNames = new Map<Id<"categories">, string | null>();
+      const data = [];
+      for (const row of page.page) {
+        if (!categoryNames.has(row.categoryId)) {
+          const category = await ctx.db.get(row.categoryId);
+          categoryNames.set(row.categoryId, category && category.tenantId === tenantId ? category.name : null);
+        }
+        data.push({
+          id: row._id,
+          name: row.name,
+          categoryId: row.categoryId,
+          category: categoryNames.get(row.categoryId) ?? null,
+          archived: row.isArchived,
+          customFields: fields(row.recordFields),
+        });
+      }
+      return {
+        status: 200,
+        body: {
+          data,
+          nextCursor: page.isDone ? null : page.continueCursor,
+        },
+      };
+    }
+    if (args.resource === "users") {
+      const fields = await apiFields(ctx, tenantId, "users");
+      const page = await ctx.db
+        .query("users")
+        .withIndex("by_tenant_archived_and_lifecycle", (q) =>
+          q.eq("tenantId", tenantId).eq("isArchived", args.archived ?? false),
+        )
+        .paginate(paginationOpts);
+      return {
+        status: 200,
+        body: {
+          data: page.page.map((row) => ({
+            id: row._id,
+            displayName: row.displayName,
+            email: row.email ?? null,
+            userPrincipalName: row.userPrincipalName ?? null,
+            department: row.department ?? null,
+            jobTitle: row.jobTitle ?? null,
+            lifecycle: row.lifecycle,
+            archived: row.isArchived,
+            updatedAt: new Date(row.updatedAt).toISOString(),
+            customFields: fields(row.recordFields),
+          })),
+          nextCursor: page.isDone ? null : page.continueCursor,
+        },
+      };
+    }
     if (args.resource === "people") {
+      const fields = await apiFields(ctx, tenantId, "directoryPeople");
       const page = await ctx.db
         .query("directoryPeople")
         .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
@@ -293,6 +404,7 @@ export const read = internalQuery({
             .filter((row) => !row.excluded)
             .map((row) => ({
               id: row._id,
+              customFields: fields(row.recordFields),
               displayName: row.displayName,
               email: row.mail ?? null,
               userPrincipalName: row.userPrincipalName ?? null,
@@ -305,6 +417,8 @@ export const read = internalQuery({
       };
     }
     if (args.resource === "stock") {
+      const fields = await apiFields(ctx, tenantId, "stockItems");
+      const categoryKeys = new Map<Id<"categories">, Set<string>>();
       const page = await ctx.db
         .query("stockItems")
         .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", args.archived ?? false))
@@ -315,8 +429,20 @@ export const read = internalQuery({
           .query("stockBalances")
           .withIndex("by_item_and_location", (q) => q.eq("stockItemId", item._id))
           .take(200);
+        if (item.categoryId && !categoryKeys.has(item.categoryId)) {
+          const category = await ctx.db.get(item.categoryId);
+          const specs = category?.tenantId === tenantId && category.kind === "stock" && !category.isArchived
+            ? await ctx.db.query("categoryFields").withIndex("by_category", q => q.eq("categoryId", category._id)).take(40)
+            : [];
+          categoryKeys.set(item.categoryId, new Set(specs.filter(f => f.tenantId === tenantId && !f.isArchived).map(f => f.key)));
+        }
+        const keys = item.categoryId && categoryKeys.get(item.categoryId);
         data.push({
           id: item._id,
+          customFields: fields(item.recordFields),
+          categoryFields: Object.fromEntries(
+            (item.customFields ?? []).filter((f) => keys?.has(f.key)).map((f) => [f.key, parseFieldValue(f.valueJson)]),
+          ),
           sku: item.sku,
           name: item.name,
           unit: item.unit ?? null,
@@ -327,6 +453,7 @@ export const read = internalQuery({
       return { status: 200, body: { data, nextCursor: page.isDone ? null : page.continueCursor } };
     }
     if (args.resource === "licenses") {
+      const fields = await apiFields(ctx, tenantId, "softwareLicenses");
       const page = await ctx.db
         .query("softwareLicenses")
         .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", args.archived ?? false))
@@ -335,6 +462,7 @@ export const read = internalQuery({
       for (const license of page.page) {
         data.push({
           id: license._id,
+          customFields: fields(license.recordFields),
           name: license.name,
           vendor: license.vendor ?? null,
           kind: license.kind,
@@ -349,6 +477,7 @@ export const read = internalQuery({
       }
       return { status: 200, body: { data, nextCursor: page.isDone ? null : page.continueCursor } };
     }
+    const fields = await apiFields(ctx, tenantId, "contracts");
     const page = await ctx.db
       .query("contracts")
       .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", args.archived ?? false))
@@ -358,6 +487,7 @@ export const read = internalQuery({
       body: {
         data: page.page.map((contract) => ({
           id: contract._id,
+          customFields: fields(contract.recordFields),
           name: contract.name,
           vendor: contract.vendor ?? null,
           kind: contract.kind,

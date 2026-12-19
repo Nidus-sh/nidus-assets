@@ -1,3 +1,5 @@
+import { FieldReports } from "~/components/record-fields";
+import { useStockFields } from "~/components/stock-fields";
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import { readConvexError, stockLevel } from "@itam/shared";
@@ -218,6 +220,7 @@ function InventoryPage() {
           {items && locations ? <StockTransferForm embedded items={items.items} locations={locations.locations} /> : null}
         </DialogContent>
       </Dialog>
+      <FieldReports kind="stockItems" />
     </div>
   );
 }
@@ -474,6 +477,7 @@ function CreateStockForm({
   const categories = useQuery(api.categories.list, {});
   const stockCategories = (categories?.categories ?? []).filter((row) => !row.isArchived && row.kind !== "asset");
   const [categoryId, setCategoryId] = useState("");
+  const custom = useStockFields(categoryId);
   const [sku, setSku] = useState("");
   const [name, setName] = useState("");
   const [unit, setUnit] = useState("each");
@@ -493,8 +497,14 @@ function CreateStockForm({
           toast.error(cost.error);
           return;
         }
+        const result = custom.read();
+        if (!result.ok) {
+          toast.error(result.error);
+          return;
+        }
         setBusy(true);
         void create({
+          customFields: result.values,
           sku,
           name,
           ...(unit.trim() ? { unit: unit.trim() } : {}),
@@ -532,6 +542,7 @@ function CreateStockForm({
           categories={stockCategories}
         />
       </Field>
+      {custom.controls}
       <div className="grid gap-4 sm:grid-cols-[10rem_10rem]">
         <Field>
           <FieldLabel htmlFor="stock-unit">Unit</FieldLabel>
