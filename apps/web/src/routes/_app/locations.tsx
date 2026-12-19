@@ -1,3 +1,4 @@
+import { FieldReports } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import { LOCATION_KINDS, LOCATION_KIND_LABELS, locationLabelPayload, type LocationKind } from "@itam/shared";
 import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
@@ -144,6 +145,7 @@ function LocationsPage() {
           <LocationForm locations={tree} onSaved={() => setCreating(false)} />
         </DialogContent>
       </Dialog>
+      <FieldReports kind="locations" />
     </Page>
   );
 }

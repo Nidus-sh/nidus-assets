@@ -1,3 +1,4 @@
+import { useStockFields } from "~/components/stock-fields";
 import { api } from "@itam/convex/api";
 import {
   ASSET_CONDITIONS,
@@ -29,6 +30,7 @@ export function StockEditForm({ item, onDone }: { item: StockDetail; onDone: () 
   const [unit, setUnit] = useState(item.unit);
   const [description, setDescription] = useState(item.description ?? "");
   const [categoryId, setCategoryId] = useState<string>(item.categoryId ?? "");
+  const custom = useStockFields(categoryId, item);
   const [condition, setCondition] = useState<AssetCondition | "">(item.condition ?? "");
   const [extra, setExtra] = useState<ExtraField[]>(item.extraFields);
   const [busy, setBusy] = useState(false);
@@ -47,8 +49,14 @@ export function StockEditForm({ item, onDone }: { item: StockDetail; onDone: () 
           toast.error(extraFields.error);
           return;
         }
+        const result = custom.read();
+        if (!result.ok) {
+          toast.error(result.error);
+          return;
+        }
         setBusy(true);
         void update({
+          customFields: result.values,
           stockItemId: item.id,
           name,
           unit,
@@ -104,6 +112,7 @@ export function StockEditForm({ item, onDone }: { item: StockDetail; onDone: () 
             categories={stockCategories}
           />
         </Field>
+      {custom.controls}
         <Field className="md:col-span-2">
           <FieldLabel htmlFor="stock-edit-description">Description</FieldLabel>
           <Textarea

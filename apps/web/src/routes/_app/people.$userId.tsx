@@ -1,3 +1,4 @@
+import { RecordFields } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
@@ -59,6 +60,7 @@ function PersonPage() {
       <PersonAssets current={profile.currentAssets} history={profile.history} />
       <IssuedStock rows={profile.stockIssued} />
       <PersonReceipts userId={person.id} />
+      <RecordFields key={userId} kind="users" id={userId} />
     </Page>
   );
 }

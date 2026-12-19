@@ -281,7 +281,7 @@ function ApplyTemplate({ card, canEdit, onDone }: { card: Card; canEdit: boolean
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">Stock categories have no custom fields.</p>
+        <p className="text-sm text-muted-foreground">This template has no custom fields.</p>
       )}
 
       {canEdit ? (

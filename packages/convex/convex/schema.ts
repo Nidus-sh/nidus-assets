@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
+  recordKind,
   addonKey,
   billingInterval,
   billingStatus,
@@ -188,6 +189,7 @@ export default defineSchema({
     .index("by_tenant", ["tenantId"]),
 
   users: defineTable({
+    recordFields: v.optional(v.array(customFieldValue)),
     tenantId: v.id("tenants"),
     betterAuthUserId: v.string(),
     entraObjectId: v.optional(v.string()),
@@ -316,6 +318,7 @@ export default defineSchema({
     .index("by_company_and_location", ["tenantId", "locationId"]),
 
   categories: defineTable({
+    recordFields: v.optional(v.array(customFieldValue)),
     tenantId: v.id("tenants"),
     name: v.string(),
     slug: v.string(),
@@ -358,6 +361,28 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_company_and_archived", ["tenantId", "isArchived"]),
 
+  assetModels: defineTable({
+    tenantId: v.id("tenants"),
+    categoryId: v.id("categories"),
+    name: v.string(),
+    modelKey: v.string(),
+    isArchived: v.boolean(),
+    recordFields: v.optional(v.array(customFieldValue)),
+  })
+    .index("by_company_and_archived", ["tenantId", "isArchived"])
+    .index("by_company_category_model", ["tenantId", "categoryId", "modelKey"]),
+
+  recordFieldDefinitions: defineTable({
+    tenantId: v.id("tenants"),
+    kind: recordKind,
+    key: v.string(),
+    label: v.string(),
+    fieldType,
+    required: v.boolean(),
+    allowedValues: v.array(v.string()),
+    isArchived: v.boolean(),
+  }).index("by_company_kind", ["tenantId", "kind"]),
+
   categoryFields: defineTable({
     tenantId: v.id("tenants"),
     categoryId: v.id("categories"),
@@ -376,6 +401,7 @@ export default defineSchema({
     .index("by_company_category_key", ["tenantId", "categoryId", "key"]),
 
   locations: defineTable({
+    recordFields: v.optional(v.array(customFieldValue)),
     tenantId: v.id("tenants"),
     name: v.string(),
     code: v.optional(v.string()),
@@ -546,6 +572,8 @@ export default defineSchema({
     .index("by_asset", ["assetId"]),
 
   stockItems: defineTable({
+    recordFields: v.optional(v.array(customFieldValue)),
+    customFields: v.optional(v.array(customFieldValue)),
     tenantId: v.id("tenants"),
     sku: v.string(),
     name: v.string(),
@@ -570,6 +598,7 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   })
+    .index("by_company_category_archived", ["tenantId", "categoryId", "isArchived"])
     .index("by_sku", ["sku"])
     .index("by_company_and_sku", ["tenantId", "sku"])
     .index("by_company_and_archived", ["tenantId", "isArchived"])
@@ -1917,6 +1946,7 @@ export default defineSchema({
    * `directoryValues` always holds the last value Graph reported.
    */
   directoryPeople: defineTable({
+    recordFields: v.optional(v.array(customFieldValue)),
     tenantId: v.id("tenants"),
     entraObjectId: v.string(),
     displayName: v.string(),
@@ -2149,6 +2179,7 @@ export default defineSchema({
    * absent means unlimited. Cost is minor units per `billing` period.
    */
   softwareLicenses: defineTable({
+    recordFields: v.optional(v.array(customFieldValue)),
     tenantId: v.id("tenants"),
     name: v.string(),
     vendor: v.optional(v.string()),
@@ -2179,6 +2210,7 @@ export default defineSchema({
    * decision is due, which the `renewals_due` alert rule uses.
    */
   contracts: defineTable({
+    recordFields: v.optional(v.array(customFieldValue)),
     tenantId: v.id("tenants"),
     name: v.string(),
     vendor: v.optional(v.string()),

@@ -1,3 +1,4 @@
+import { FieldReports } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import { LICENSE_KIND_LABELS, formatMinor, type RenewalState } from "@itam/shared";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -139,6 +140,7 @@ function LicenseList() {
           ) : null}
         </DialogContent>
       </Dialog>
+      <FieldReports kind="softwareLicenses" />
     </Page>
   );
 }

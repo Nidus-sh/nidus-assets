@@ -1,3 +1,4 @@
+import { RecordFields } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { CONTRACT_KIND_LABELS, LICENSE_BILLING_LABELS, formatMinor, readConvexError } from "@itam/shared";
@@ -179,6 +180,7 @@ function ContractDetail() {
           {editing ? <ContractForm contractId={id} initial={draft} onDone={() => setEditing(false)} /> : null}
         </DialogContent>
       </Dialog>
+      <RecordFields key={contractId} kind="contracts" id={contractId} />
     </Page>
   );
 }

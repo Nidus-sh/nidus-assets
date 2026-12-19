@@ -211,6 +211,26 @@ describe("search by details", () => {
     expect((await booted.t.mutation(internal.assets.backfillSearchText, {})).updated).toBe(0);
   });
 
+  test("stock category fields enforce required values and types and survive legacy edits", async () => {
+    const { admin } = await boot();
+    const { categoryId } = await admin.mutation(api.categories.create, { name: "Spools", kind: "stock" });
+    await admin.mutation(api.categories.createField, {
+      categoryId, key: "length", label: "Length", fieldType: "number", required: true,
+    });
+    const input = { categoryId, sku: "SPOOL", name: "Cable" };
+    await expect(admin.mutation(api.stock.create, input)).rejects.toThrow(/Length/);
+    const customFields = [{ key: "length", valueJson: "25" }];
+    const { stockItemId } = await admin.mutation(api.stock.create, { ...input, customFields });
+    const edit = { stockItemId, categoryId, name: "Wire", unit: "each", extraFields: [] };
+    await expect(admin.mutation(api.stock.update, {
+      ...edit, customFields: [{ key: "length", valueJson: '"bad"' }],
+    })).rejects.toThrow(/Length/);
+    await admin.mutation(api.stock.update, edit);
+    expect(await admin.query(api.stock.get, { stockItemId })).toMatchObject({
+      customFields, fieldRows: [{ label: "Length", value: "25" }],
+    });
+  });
+
   test("finds stock by a custom field value", async () => {
     const booted = await boot();
     const { stockItemId } = await booted.admin.mutation(api.stock.create, {

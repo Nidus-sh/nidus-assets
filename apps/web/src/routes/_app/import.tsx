@@ -109,7 +109,7 @@ function ImportPageGated() {
 
 function Importer({ kind }: { kind: ImportKind }) {
   const convex = useConvex();
-  const templateFields = useQuery(api.imports.assetTemplateFields, kind === "assets" ? {} : "skip");
+  const templateFields = useQuery(api.imports.assetTemplateFields, { kind });
   const recent = useQuery(api.imports.recent, { kind });
   const commitAssets = useMutation(api.imports.commitAssets);
   const commitStock = useMutation(api.imports.commitStock);
@@ -200,7 +200,7 @@ function Importer({ kind }: { kind: ImportKind }) {
             : "One row per SKU and location. A quantity sets on-hand there with an adjustment movement. Blank cells leave the current value alone."
         }
         actions={
-          <Button type="button" variant="outline" onClick={downloadTemplate} disabled={kind === "assets" && templateFields === undefined}>
+          <Button type="button" variant="outline" onClick={downloadTemplate} disabled={templateFields === undefined}>
             <Download />
             Download template
           </Button>

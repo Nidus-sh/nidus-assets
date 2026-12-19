@@ -1,3 +1,4 @@
+import { FieldReports } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import {
@@ -235,6 +236,7 @@ function ReportsPage() {
           )}
         </aside>
       </div>
+      <FieldReports />
     </Page>
   );
 }

@@ -1,3 +1,4 @@
+import { RecordFields } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import {
@@ -869,6 +870,7 @@ function AssetDetailPage() {
           }}
         />
       ) : null}
+      {asset.model && <RecordFields key={JSON.stringify([asset.id, asset.categoryId, asset.make, asset.model])} kind="assetModels" id={asset.id} />}
     </Page>
   );
 }

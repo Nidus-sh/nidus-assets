@@ -1,3 +1,4 @@
+import { FieldReports, FieldAdmin } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import {
   CATEGORY_KINDS,
@@ -60,7 +61,7 @@ function CategoriesPage() {
     <Page>
       <PageHeader
         title="Categories"
-        description="How assets and stock are grouped, and the custom fields each asset category asks for."
+        description="How assets and stock are grouped, and the custom fields each category asks for."
         actions={
           <>
             <Button asChild variant="outline">
@@ -141,11 +142,14 @@ function CategoriesPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>New category</DialogTitle>
-            <DialogDescription>Asset categories can have custom fields. Stock categories group consumables.</DialogDescription>
+            <DialogDescription>Asset and stock categories can define custom fields. Both-kind categories apply category fields to tagged assets.</DialogDescription>
           </DialogHeader>
           <CreateCategoryForm onCreated={() => setCreating(false)} />
         </DialogContent>
       </Dialog>
+      <FieldReports kind="categories" />
+      <FieldReports kind="assetModels" />
+      <FieldAdmin />
     </Page>
   );
 }

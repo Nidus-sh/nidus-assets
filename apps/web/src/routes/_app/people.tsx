@@ -1,3 +1,4 @@
+import { FieldReports } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { usePaginatedQuery, useQuery } from "convex/react";
@@ -166,6 +167,8 @@ function PeopleList() {
           <InlineLoading>Loading more…</InlineLoading>
         ) : null}
       </div>
+      <FieldReports kind="users" />
+      <FieldReports kind="directoryPeople" />
     </Page>
   );
 }

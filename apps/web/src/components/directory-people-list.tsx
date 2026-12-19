@@ -1,3 +1,4 @@
+import { FieldReports } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import type { FunctionReturnType } from "convex/server";
@@ -91,11 +92,42 @@ export function DirectoryPeopleList({ facets }: { facets: Facets }) {
   const onExport = async () => {
     try {
       const data = await convex.query(api.directory.exportPeople, filters);
-      const header = ["Name", "Email", "UPN", "Job title", "Department", ...(data.costCenter ? ["Cost center"] : []), "Office", "Manager", "Employee ID", "Type", "Licensed", "Status", "Edited in Nidus"];
+      const customFields = data.customFields ?? [];
+      const header = [
+        "Name",
+        "Email",
+        "UPN",
+        "Job title",
+        "Department",
+        ...(data.costCenter ? ["Cost center"] : []),
+        "Office",
+        "Manager",
+        "Employee ID",
+        "Type",
+        "Licensed",
+        "Status",
+        "Edited in Nidus",
+        ...customFields.map((field) => field.label),
+      ];
       const lines = [header.map(csvCell).join(",")];
       for (const r of data.rows) {
         lines.push(
-          [r.displayName, r.mail, r.userPrincipalName, r.jobTitle, r.department, ...(data.costCenter ? [r.costCenter] : []), r.officeLocation, r.manager, r.employeeId, r.userType, r.unlicensed ? "no" : "yes", r.status, r.edited ? "yes" : ""]
+          [
+            r.displayName,
+            r.mail,
+            r.userPrincipalName,
+            r.jobTitle,
+            r.department,
+            ...(data.costCenter ? [r.costCenter] : []),
+            r.officeLocation,
+            r.manager,
+            r.employeeId,
+            r.userType,
+            r.unlicensed ? "no" : "yes",
+            r.status,
+            r.edited ? "yes" : "",
+            ...customFields.map((field) => r.customFields?.[field.key] ?? ""),
+          ]
             .map(csvCell)
             .join(","),
         );
@@ -279,6 +311,8 @@ export function DirectoryPeopleList({ facets }: { facets: Facets }) {
           <InlineLoading>Loading more…</InlineLoading>
         ) : null}
       </div>
+      <FieldReports kind="directoryPeople" />
+      <FieldReports kind="users" />
     </Page>
   );
 }

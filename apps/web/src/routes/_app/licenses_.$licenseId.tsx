@@ -1,3 +1,4 @@
+import { RecordFields } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { LICENSE_BILLING_LABELS, LICENSE_KIND_LABELS, formatMinor, readConvexError } from "@itam/shared";
@@ -196,6 +197,7 @@ function LicenseDetail() {
           ) : null}
         </DialogContent>
       </Dialog>
+      <RecordFields key={licenseId} kind="softwareLicenses" id={licenseId} />
     </Page>
   );
 }
