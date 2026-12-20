@@ -10,6 +10,7 @@ const h = (target: unknown) => target as Href;
 
 export const routes = {
   asset: (id: string) => h(`/asset/${id}`),
+  myEquipment: h("/my-equipment"),
   newAsset: (params?: { stockItemId?: string; tag?: string; serial?: string }) =>
     h({ pathname: "/asset-form", params: params ?? {} }),
   stock: (id: string) => h(`/stock/${id}`),
@@ -74,6 +75,8 @@ export function linkTarget(href: string | null | undefined): LinkTarget | null {
     case undefined:
     case "dashboard":
       return { kind: "tab", tab: "home" };
+    case "my-equipment":
+      return route(routes.myEquipment);
     case "asset":
     case "assets":
       return id && id !== "new" ? route(routes.asset(id)) : { kind: "tab", tab: "assets" };

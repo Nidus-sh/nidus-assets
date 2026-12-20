@@ -39,6 +39,14 @@ import {
   SYNC_STATUSES,
   TICKET_CLASSIFICATIONS,
   TICKET_LINK_SOURCES,
+  EQUIPMENT_REQUEST_KINDS,
+  EQUIPMENT_REQUEST_STATUSES,
+  EQUIPMENT_REQUEST_URGENCIES,
+  PROBLEM_REPORT_CHANNELS,
+  type EquipmentRequestKind,
+  type EquipmentRequestStatus,
+  type EquipmentRequestUrgency,
+  type ProblemReportChannel,
   TICKET_ORIGINS,
   WARRANTY_PROVIDERS,
   WARRANTY_SOURCES,
@@ -149,6 +157,10 @@ export const locationScope = literals(LOCATION_SCOPES);
 export const membershipSource = literals(MEMBERSHIP_SOURCES);
 export const warrantyProvider = literals(WARRANTY_PROVIDERS);
 export const warrantySource = literals(WARRANTY_SOURCES);
+export const equipmentRequestKind = literals(EQUIPMENT_REQUEST_KINDS);
+export const equipmentRequestStatus = literals(EQUIPMENT_REQUEST_STATUSES);
+export const equipmentRequestUrgency = literals(EQUIPMENT_REQUEST_URGENCIES);
+export const problemReportChannel = literals(PROBLEM_REPORT_CHANNELS);
 
 export const exportKind = literals(EXPORT_KINDS);
 export const companyFeature = literals(COMPANY_FEATURES);
@@ -222,6 +234,10 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof membershipSource>, MembershipSource>>,
   Expect<Equal<Infer<typeof warrantyProvider>, WarrantyProvider>>,
   Expect<Equal<Infer<typeof warrantySource>, WarrantySource>>,
+  Expect<Equal<Infer<typeof equipmentRequestKind>, EquipmentRequestKind>>,
+  Expect<Equal<Infer<typeof equipmentRequestStatus>, EquipmentRequestStatus>>,
+  Expect<Equal<Infer<typeof equipmentRequestUrgency>, EquipmentRequestUrgency>>,
+  Expect<Equal<Infer<typeof problemReportChannel>, ProblemReportChannel>>,
   Expect<Equal<Infer<typeof exportKind>, ExportKind>>,
 ];
 

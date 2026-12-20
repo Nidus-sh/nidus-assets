@@ -10,6 +10,9 @@ import {
   companyFeature,
   distanceUnit,
   entryStatus,
+  equipmentRequestKind,
+  equipmentRequestStatus,
+  equipmentRequestUrgency,
   projectAssetRole,
   projectLinkKind,
   projectStatus,
@@ -2644,6 +2647,34 @@ export default defineSchema({
     .index("by_company_person_day", ["tenantId", "personId", "day"])
     .index("by_company_status_day", ["tenantId", "status", "day"])
     .index("by_project_and_day", ["projectId", "day"]),
+
+  /**
+   * Staff self-service hardware requests (#144): new hardware, replacements,
+   * and accessories requested by any signed-in staff member. Requests land in
+   * Approvals for IT to approve, decline, or mark fulfilled.
+   */
+  equipmentRequests: defineTable({
+    tenantId: v.id("tenants"),
+    requesterUserId: v.id("users"),
+    kind: equipmentRequestKind,
+    title: v.string(),
+    details: v.optional(v.string()),
+    urgency: equipmentRequestUrgency,
+    /** Asset being replaced when kind is "replacement". */
+    assetId: v.optional(v.id("assets")),
+    /** Optional category requested. */
+    categoryId: v.optional(v.id("categories")),
+    status: equipmentRequestStatus,
+    decidedByUserId: v.optional(v.id("users")),
+    decidedAt: v.optional(v.number()),
+    decisionNote: v.optional(v.string()),
+    fulfilledByUserId: v.optional(v.id("users")),
+    fulfilledAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_and_status", ["tenantId", "status", "createdAt"])
+    .index("by_company_and_requester", ["tenantId", "requesterUserId", "createdAt"]),
 
   /**
    * Fixed-window counters for rate limits (lib/rateLimit.ts). One row per

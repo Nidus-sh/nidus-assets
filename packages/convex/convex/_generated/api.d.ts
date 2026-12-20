@@ -200,6 +200,7 @@ import type * as rollups from "../rollups.js";
 import type * as scan from "../scan.js";
 import type * as scim from "../scim.js";
 import type * as secrets from "../secrets.js";
+import type * as selfService from "../selfService.js";
 import type * as signup from "../signup.js";
 import type * as stock from "../stock.js";
 import type * as stripe from "../stripe.js";
@@ -411,6 +412,7 @@ declare const fullApi: ApiFromModules<{
   scan: typeof scan;
   scim: typeof scim;
   secrets: typeof secrets;
+  selfService: typeof selfService;
   signup: typeof signup;
   stock: typeof stock;
   stripe: typeof stripe;

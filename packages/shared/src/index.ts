@@ -728,3 +728,17 @@ export {
   type WarrantyProvider,
   type WarrantySource,
 } from "./warranty";
+export {
+  EQUIPMENT_REQUEST_KINDS,
+  EQUIPMENT_REQUEST_KIND_LABELS,
+  EQUIPMENT_REQUEST_STATUSES,
+  EQUIPMENT_REQUEST_STATUS_LABELS,
+  EQUIPMENT_REQUEST_URGENCIES,
+  EQUIPMENT_REQUEST_URGENCY_LABELS,
+  PROBLEM_REPORT_CHANNELS,
+  PROBLEM_REPORT_CHANNEL_LABELS,
+  type EquipmentRequestKind,
+  type EquipmentRequestStatus,
+  type EquipmentRequestUrgency,
+  type ProblemReportChannel,
+} from "./selfService";

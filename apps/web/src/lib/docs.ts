@@ -1259,7 +1259,10 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Approvals",
         blocks: [
           p(
-            "With **Approvals** on, trips and time go draft → submitted → approved or rejected → paid. Managers and admins work through **Approvals**. Rejected entries come back with a reason to fix and resubmit. With approvals off, entries are approved when saved.",
+            "**Approvals** is where IT reviews staff hardware requests submitted from **My equipment** (new hardware, replacements, and accessories), approving, declining with a note, or marking them fulfilled. Staff can also view their assigned assets, issued stock, and loaners, report a problem on a held device (opening a repair or a Freshdesk ticket), and accept or decline pending handoffs from **My equipment** on web or the mobile app.",
+          ),
+          p(
+            "With **Mileage and time approvals** on, trips and time also appear here: draft → submitted → approved or rejected → paid. Rejected entries come back with a reason to fix and resubmit.",
           ),
         ],
       },

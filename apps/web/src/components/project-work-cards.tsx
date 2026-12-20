@@ -3,6 +3,7 @@ import { formatMinor } from "@itam/shared";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { BadgeCheck } from "lucide-react";
+import { useMyAccess } from "~/components/access-gate";
 import { Section } from "~/components/page-kit";
 import { formatDay, todayDay } from "~/components/projects-kit";
 import { Button } from "~/components/ui/button";
@@ -14,27 +15,38 @@ import { useCompanyModules } from "~/lib/features";
  * only while its module is on and it has something to show.
  */
 export function ProjectWorkCards() {
+  const access = useMyAccess();
   const modules = useCompanyModules();
   const features = modules?.features ?? [];
   const tasksOn = features.includes("projects") && features.includes("projectTasks");
+  const canApproveHardware = access?.permissions.includes("assets.assign") ?? false;
   const myTasks = useQuery(api.projects.myTasks, tasksOn ? {} : "skip");
-  const waiting = useQuery(api.approvals.waiting, features.includes("approvals") ? {} : "skip");
+  const waiting = useQuery(
+    api.approvals.waiting,
+    features.includes("approvals") || canApproveHardware ? {} : "skip",
+  );
   const over = useQuery(api.projects.overBudget, features.includes("projectCosts") ? {} : "skip");
   const today = todayDay();
   const tasks = myTasks?.tasks ?? [];
   const overBudget = over?.projects ?? [];
   const waitingCount = waiting?.count ?? 0;
+  const hardwareWaiting = waiting?.hardwareCount ?? 0;
+  const timesheetWaiting = waiting?.timesheetCount ?? 0;
   if (tasks.length === 0 && overBudget.length === 0 && waitingCount === 0) return null;
+
+  const waitingSummary =
+    hardwareWaiting > 0 && timesheetWaiting > 0
+      ? `${hardwareWaiting} hardware request${hardwareWaiting === 1 ? "" : "s"} and ${timesheetWaiting} trip or time entr${timesheetWaiting === 1 ? "y" : "ies"} waiting.`
+      : hardwareWaiting > 0
+        ? `${hardwareWaiting} hardware request${hardwareWaiting === 1 ? "" : "s"} waiting for IT.`
+        : `${waitingCount}${waitingCount >= 100 ? "+" : ""} trip or time entr${waitingCount === 1 ? "y" : "ies"} submitted.`;
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       {waitingCount > 0 ? (
         <Section title="Waiting for your approval">
           <div className="flex items-center justify-between gap-3 rounded-lg border p-4">
-            <span className="text-sm">
-              {waitingCount}
-              {waitingCount >= 100 ? "+" : ""} trip or time entr{waitingCount === 1 ? "y" : "ies"} submitted.
-            </span>
+            <span className="text-sm">{waitingSummary}</span>
             <Button asChild size="sm">
               <Link to="/approvals">
                 <BadgeCheck />
