@@ -78,6 +78,15 @@ export function WideShell({ badge, children }: { badge?: string; children: React
           visible: true,
         },
         {
+          id: "my-equipment",
+          listRoute: "my-equipment",
+          title: "My equipment",
+          icon: "personSquare",
+          href: routes.myEquipment,
+          match: (p) => p.endsWith("/my-equipment"),
+          visible: true,
+        },
+        {
           id: "search",
           listRoute: "search",
           title: "Search",

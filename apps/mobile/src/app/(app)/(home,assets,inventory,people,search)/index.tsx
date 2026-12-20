@@ -148,6 +148,7 @@ export default function HomeScreen() {
             </DashboardCard>
           ) : null}
           <DashboardCard title="Quick actions" icon="bolt">
+            <DashboardRow title="My equipment" icon="personSquare" onPress={() => router.push(routes.myEquipment)} />
             <DashboardRow title="Scan a label" icon="scan" onPress={() => router.push(routes.scan)} />
             {can("notifications.read") ? (
               <DashboardRow title="Inbox" icon="inbox" value={unread > 0 ? whole(unread) : undefined} onPress={() => router.push(routes.inbox)} />
@@ -283,6 +284,7 @@ export default function HomeScreen() {
         ) : null}
 
         <Section title="Work">
+          <NavRow icon="personSquare" title="My equipment" onPress={() => router.push(routes.myEquipment)} />
           {can("notifications.read") ? (
             <NavRow icon="inbox" title="Inbox" value={unread > 0 ? whole(unread) : undefined} onPress={() => router.push(routes.inbox)} />
           ) : null}

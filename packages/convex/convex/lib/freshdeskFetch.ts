@@ -141,3 +141,63 @@ export async function checkFreshdeskConnection(
     return { ok: true, agentName: null };
   }
 }
+
+export type FreshdeskCreateResult =
+  | { ok: true; ticket: ParsedFreshdeskTicket }
+  | { ok: false; message: string };
+
+/**
+ * Opens a Freshdesk ticket from the staff self-service portal (#144).
+ * Includes the asset tag in the subject and optional custom field so Freshdesk
+ * links it back to the asset.
+ */
+export async function createFreshdeskTicket(
+  config: Pick<FreshdeskRuntime, "domain" | "apiKey" | "assetTagField">,
+  input: {
+    subject: string;
+    description: string;
+    requesterEmail: string;
+    requesterName: string;
+    assetTag: string;
+  },
+  fetchImpl: typeof fetch = outboundFetch,
+): Promise<FreshdeskCreateResult> {
+  const payload: Record<string, unknown> = {
+    subject: input.subject.slice(0, 200),
+    description: input.description,
+    email: input.requesterEmail,
+    name: input.requesterName.slice(0, 120),
+    status: 2,
+    priority: 2,
+    ...(config.assetTagField ? { custom_fields: { [config.assetTagField]: input.assetTag } } : {}),
+  };
+  let response: Response;
+  try {
+    response = await fetchImpl(`https://${config.domain}/api/v2/tickets`, {
+      method: "POST",
+      headers: { ...headers(config.apiKey), "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    return { ok: false, message: `${config.domain} did not answer. Try again shortly.` };
+  }
+  if (response.status === 401 || response.status === 403) {
+    return { ok: false, message: `Freshdesk rejected the API key (${response.status}). Ask IT to check Integrations.` };
+  }
+  if (response.status === 429) {
+    return { ok: false, message: "Freshdesk is rate limiting requests. Try again in a minute." };
+  }
+  if (!response.ok) {
+    return { ok: false, message: `Freshdesk could not open the ticket (${response.status}).` };
+  }
+  try {
+    const body = await response.json();
+    const ticket = parseFreshdeskTicket(body, config.assetTagField);
+    if (!ticket) {
+      return { ok: false, message: "Freshdesk created the ticket, but returned an unexpected response." };
+    }
+    return { ok: true, ticket };
+  } catch {
+    return { ok: false, message: "Freshdesk returned an unreadable response." };
+  }
+}

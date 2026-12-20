@@ -234,3 +234,9 @@ test("core module switches hide their pages; no features list means the defaults
   assert.ok(!without.includes("/reports") && !without.includes("/budgets"));
   assert.ok(without.includes("/inventory") && without.includes("/assets"));
 });
+
+test("My equipment is visible to every signed-in person and Approvals shows for assets.assign", () => {
+  assert.ok(visibleNavItems([], false).some((item) => item.to === "/my-equipment"));
+  assert.ok(visibleNavItems(["assets.assign"], false, false, []).some((item) => item.to === "/approvals"));
+  assert.equal(activeNavLabel("/my-equipment", visibleNavItems([], false)), "My equipment");
+});

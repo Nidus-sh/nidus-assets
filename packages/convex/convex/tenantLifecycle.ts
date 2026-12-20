@@ -340,6 +340,7 @@ const STEPS: Step[] = [
   { table: "costCenterBudgets", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("costCenterBudgets").withIndex("by_company_year", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "aiSettings", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("aiSettings").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "bugReports", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("bugReports").withIndex("by_tenant_and_created", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "equipmentRequests", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("equipmentRequests").withIndex("by_company_and_status", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "clientErrors", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("clientErrors").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "reportSchedules", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("reportSchedules").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   {
