@@ -34,6 +34,7 @@ export async function ingestSourceDevices(
     source: DiscoveryProvider;
     devices: SourceDevice[];
     seenAt: number;
+    seenAssetIds?: Set<Id<"assets">>;
   },
 ): Promise<IngestStats> {
   const company = await ctx.db.get(args.tenantId);
@@ -65,6 +66,7 @@ export async function ingestSourceDevices(
     }
     if (outcome.assetId) {
       touchedAssets.add(outcome.assetId);
+      args.seenAssetIds?.add(outcome.assetId);
     }
   }
 

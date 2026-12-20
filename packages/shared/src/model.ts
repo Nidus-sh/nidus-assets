@@ -243,6 +243,9 @@ export const INTEGRATION_PROVIDERS = [
   "freshdesk",
   "teams",
   "email",
+  "warranty_dell",
+  "warranty_lenovo",
+  "warranty_hp",
 ] as const;
 export type IntegrationProvider = (typeof INTEGRATION_PROVIDERS)[number];
 

@@ -13,6 +13,10 @@ export type InvoiceExtractionLine = {
   serialNumbers: string[];
   /** One of the company's category names, or null when none fits. */
   categoryName: string | null;
+  /** Optional warranty length in whole months stated on the invoice (e.g. 12, 36). */
+  warrantyMonths?: number | null;
+  /** Optional explicit warranty end date (UTC midnight) stated on the invoice. */
+  warrantyExpires?: number | null;
 };
 
 export type InvoiceExtraction = {
@@ -67,8 +71,16 @@ export type RawInvoiceRead = {
     partNumber: string | null;
     serialNumbers: string[];
     categoryName: string | null;
+    warrantyMonths?: number | null;
+    warrantyExpires?: string | null;
   }>;
 };
+
+function cleanWarrantyMonths(value: number | null | undefined) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value);
+  return rounded >= 1 && rounded <= 120 ? rounded : null;
+}
 
 function cleanText(value: string | null | undefined, max: number) {
   const text = value?.trim().replace(/\s+/g, " ");
@@ -100,6 +112,8 @@ export function normalizeInvoiceRead(parsed: RawInvoiceRead): InvoiceExtraction 
         ...new Set(line.serialNumbers.map((serial) => serial.trim()).filter((serial) => serial.length > 0 && serial.length <= 80)),
       ].slice(0, 200),
       categoryName: cleanText(line.categoryName, 80),
+      warrantyMonths: cleanWarrantyMonths(line.warrantyMonths),
+      warrantyExpires: isoDateToUtc(line.warrantyExpires),
     })),
   };
 }

@@ -26,7 +26,6 @@ import type * as authz from "../authz.js";
 import type * as billing from "../billing.js";
 import type * as billingTax from "../billingTax.js";
 import type * as bugReports from "../bugReports.js";
-import type * as recordFields from "../recordFields.js";
 import type * as categories from "../categories.js";
 import type * as categoryTemplates from "../categoryTemplates.js";
 import type * as clientErrors from "../clientErrors.js";
@@ -78,6 +77,7 @@ import type * as lib_clientIp from "../lib/clientIp.js";
 import type * as lib_company from "../lib/company.js";
 import type * as lib_companyRequest from "../lib/companyRequest.js";
 import type * as lib_companySignInPlugin from "../lib/companySignInPlugin.js";
+import type * as lib_costMutations from "../lib/costMutations.js";
 import type * as lib_demoSeed from "../lib/demoSeed.js";
 import type * as lib_demoSeedModules from "../lib/demoSeedModules.js";
 import type * as lib_demoSignInPlugin from "../lib/demoSignInPlugin.js";
@@ -138,6 +138,7 @@ import type * as lib_password from "../lib/password.js";
 import type * as lib_photos from "../lib/photos.js";
 import type * as lib_platformAuth from "../lib/platformAuth.js";
 import type * as lib_playBilling from "../lib/playBilling.js";
+import type * as lib_projectCosts from "../lib/projectCosts.js";
 import type * as lib_projects from "../lib/projects.js";
 import type * as lib_provisionCompany from "../lib/provisionCompany.js";
 import type * as lib_rateLimit from "../lib/rateLimit.js";
@@ -159,6 +160,8 @@ import type * as lib_tempPassword from "../lib/tempPassword.js";
 import type * as lib_tempPasswordEmail from "../lib/tempPasswordEmail.js";
 import type * as lib_tenets from "../lib/tenets.js";
 import type * as lib_totp from "../lib/totp.js";
+import type * as lib_warrantyFetch from "../lib/warrantyFetch.js";
+import type * as lib_warrantySettings from "../lib/warrantySettings.js";
 import type * as lib_webauthn from "../lib/webauthn.js";
 import type * as lib_webhooks from "../lib/webhooks.js";
 import type * as licenses from "../licenses.js";
@@ -185,14 +188,15 @@ import type * as platformConsole from "../platformConsole.js";
 import type * as platformNotice from "../platformNotice.js";
 import type * as playBilling from "../playBilling.js";
 import type * as profile from "../profile.js";
-import type * as rollups from "../rollups.js";
 import type * as projects from "../projects.js";
 import type * as publicApi from "../publicApi.js";
 import type * as push from "../push.js";
 import type * as pushNode from "../pushNode.js";
 import type * as receipts from "../receipts.js";
+import type * as recordFields from "../recordFields.js";
 import type * as reportSchedules from "../reportSchedules.js";
 import type * as reporting from "../reporting.js";
+import type * as rollups from "../rollups.js";
 import type * as scan from "../scan.js";
 import type * as scim from "../scim.js";
 import type * as secrets from "../secrets.js";
@@ -206,6 +210,7 @@ import type * as tenants from "../tenants.js";
 import type * as timeEntries from "../timeEntries.js";
 import type * as validators from "../validators.js";
 import type * as vehicles from "../vehicles.js";
+import type * as warranty from "../warranty.js";
 
 import type {
   ApiFromModules,
@@ -232,7 +237,6 @@ declare const fullApi: ApiFromModules<{
   billing: typeof billing;
   billingTax: typeof billingTax;
   bugReports: typeof bugReports;
-  recordFields: typeof recordFields;
   categories: typeof categories;
   categoryTemplates: typeof categoryTemplates;
   clientErrors: typeof clientErrors;
@@ -284,6 +288,7 @@ declare const fullApi: ApiFromModules<{
   "lib/company": typeof lib_company;
   "lib/companyRequest": typeof lib_companyRequest;
   "lib/companySignInPlugin": typeof lib_companySignInPlugin;
+  "lib/costMutations": typeof lib_costMutations;
   "lib/demoSeed": typeof lib_demoSeed;
   "lib/demoSeedModules": typeof lib_demoSeedModules;
   "lib/demoSignInPlugin": typeof lib_demoSignInPlugin;
@@ -344,6 +349,7 @@ declare const fullApi: ApiFromModules<{
   "lib/photos": typeof lib_photos;
   "lib/platformAuth": typeof lib_platformAuth;
   "lib/playBilling": typeof lib_playBilling;
+  "lib/projectCosts": typeof lib_projectCosts;
   "lib/projects": typeof lib_projects;
   "lib/provisionCompany": typeof lib_provisionCompany;
   "lib/rateLimit": typeof lib_rateLimit;
@@ -365,6 +371,8 @@ declare const fullApi: ApiFromModules<{
   "lib/tempPasswordEmail": typeof lib_tempPasswordEmail;
   "lib/tenets": typeof lib_tenets;
   "lib/totp": typeof lib_totp;
+  "lib/warrantyFetch": typeof lib_warrantyFetch;
+  "lib/warrantySettings": typeof lib_warrantySettings;
   "lib/webauthn": typeof lib_webauthn;
   "lib/webhooks": typeof lib_webhooks;
   licenses: typeof licenses;
@@ -391,14 +399,15 @@ declare const fullApi: ApiFromModules<{
   platformNotice: typeof platformNotice;
   playBilling: typeof playBilling;
   profile: typeof profile;
-  rollups: typeof rollups;
   projects: typeof projects;
   publicApi: typeof publicApi;
   push: typeof push;
   pushNode: typeof pushNode;
   receipts: typeof receipts;
+  recordFields: typeof recordFields;
   reportSchedules: typeof reportSchedules;
   reporting: typeof reporting;
+  rollups: typeof rollups;
   scan: typeof scan;
   scim: typeof scim;
   secrets: typeof secrets;
@@ -412,6 +421,7 @@ declare const fullApi: ApiFromModules<{
   timeEntries: typeof timeEntries;
   validators: typeof validators;
   vehicles: typeof vehicles;
+  warranty: typeof warranty;
 }>;
 
 /**

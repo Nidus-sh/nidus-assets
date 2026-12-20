@@ -12,11 +12,12 @@ import {
   RELIABILITY_STATUS_LABELS,
   RELIABILITY_WINDOW_DAYS,
   TICKET_CLASSIFICATION_LABELS,
+  WARRANTY_SOURCE_LABELS,
   formatMinor,
   readConvexError,
 } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -47,7 +48,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog";
-import { Archive, ArchiveRestore, ChevronRight, ExternalLink, MoreHorizontal, Package, Pencil, Tag, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronRight, ExternalLink, MoreHorizontal, Package, Pencil, ShieldCheck, Tag, Trash2 } from "lucide-react";
 import { Initials } from "~/components/initials";
 import {
   DetailList,
@@ -140,6 +141,9 @@ function AssetDetailPage() {
   const intuneLink = useQuery(api.discovery.intuneDeviceLink, assetArgs);
   const dattoLink = useQuery(api.discovery.dattoDeviceLink, assetArgs);
   const dattoRemote = useQuery(api.discovery.dattoWebRemoteLink, assetArgs);
+  const warrantyCapability = useQuery(api.warranty.assetCapability, assetArgs);
+  const checkWarranty = useAction(api.warranty.checkAsset);
+  const [checkingWarranty, setCheckingWarranty] = useState(false);
   const pending = useQuery(
     api.custody.pendingAcknowledgments,
     access?.permissions.includes("acknowledgments.respond") ? {} : "skip",
@@ -266,6 +270,56 @@ function AssetDetailPage() {
             <DeviceLinkButton link={intuneLink} label="Open in Intune" />
             <DeviceLinkButton link={dattoLink} label="Open in Datto RMM" />
             <DeviceLinkButton link={dattoRemote} label="Datto Web Remote" />
+            {!asset.isArchived && warrantyCapability ? (
+              canTransfer && warrantyCapability.state === "ready" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={checkingWarranty}
+                  onClick={() => {
+                    setCheckingWarranty(true);
+                    void checkWarranty({ assetId: asset.id })
+                      .then((result) => {
+                        if (!result.ok) {
+                          toast.error(result.message);
+                        } else if (result.found) {
+                          toast.success(result.message);
+                        } else {
+                          toast.info(result.message);
+                        }
+                      })
+                      .catch((caught: unknown) => toast.error(readConvexError(caught, "Warranty check failed.")))
+                      .finally(() => setCheckingWarranty(false));
+                  }}
+                >
+                  <ShieldCheck />
+                  {checkingWarranty ? "Checking…" : "Check warranty"}
+                </Button>
+              ) : warrantyCapability.lookupUrl && warrantyCapability.lookupLabel ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  asChild
+                  title={warrantyCapability.reason ?? undefined}
+                >
+                  <a href={warrantyCapability.lookupUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink />
+                    {warrantyCapability.lookupLabel}
+                  </a>
+                </Button>
+              ) : canTransfer && warrantyCapability.state === "unavailable" ? (
+                <span
+                  title={warrantyCapability.reason ?? undefined}
+                  tabIndex={0}
+                  aria-label={`Check warranty unavailable: ${warrantyCapability.reason ?? ""}`}
+                >
+                  <Button type="button" variant="outline" disabled tabIndex={-1}>
+                    <ShieldCheck />
+                    Check warranty
+                  </Button>
+                </span>
+              ) : null
+            ) : null}
             {canDelete && !asset.isArchived ? (
               <Button
                 type="button"
@@ -354,7 +408,16 @@ function AssetDetailPage() {
             </span>
           }
           tone={warrantyDays !== null && warrantyDays < 0 ? "bad" : warrantyDays !== null && warrantyDays <= 60 ? "warn" : undefined}
-          hint={asset.warrantyExpiresAt ? `Ends ${formatUtcDate(asset.warrantyExpiresAt)}` : undefined}
+          hint={
+            asset.warrantyExpiresAt
+              ? [
+                  `Ends ${formatUtcDate(asset.warrantyExpiresAt)}`,
+                  asset.warrantyCoverage ?? null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : asset.warrantyCheckError ?? undefined
+          }
         />
       </StatGrid>
 
@@ -456,7 +519,32 @@ function AssetDetailPage() {
                           </span>
                         ) : null,
                       ],
-                      ["Warranty ends", asset.warrantyExpiresAt ? formatUtcDate(asset.warrantyExpiresAt) : null],
+                      [
+                        "Warranty ends",
+                        asset.warrantyExpiresAt ? (
+                          <span>
+                            {formatUtcDate(asset.warrantyExpiresAt)}
+                            {asset.warrantySource ? (
+                              <span className="text-muted-foreground">
+                                {" "}
+                                · {WARRANTY_SOURCE_LABELS[asset.warrantySource]}
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : null,
+                      ],
+                      ["Warranty coverage", asset.warrantyCoverage],
+                      [
+                        "Warranty checked",
+                        asset.warrantyCheckedAt ? (
+                          <span>
+                            {formatDate(asset.warrantyCheckedAt)}
+                            {asset.warrantyCheckError ? (
+                              <span className="text-muted-foreground"> · {asset.warrantyCheckError}</span>
+                            ) : null}
+                          </span>
+                        ) : null,
+                      ],
                       ...asset.customFields.map(
                         (field): [string, string] => [
                           assetCategory?.fields.find((spec) => spec.key === field.key)?.label ?? field.key,

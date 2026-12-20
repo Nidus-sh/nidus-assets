@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { formatMinor, readConvexError, type InvoiceExtraction, type InvoiceExtractionLine } from "@itam/shared";
+import { formatMinor, isoDateToUtc, readConvexError, type InvoiceExtraction, type InvoiceExtractionLine } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
 import { CheckCircle2, ListPlus, Plus, RotateCw, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -9,6 +9,7 @@ import { OptionSelect } from "~/components/option-select";
 import { CategoryPicker, LocationPicker } from "~/components/catalog-pickers";
 import { ItemSearchPicker } from "~/components/item-search-picker";
 import { Section, formatDate } from "~/components/page-kit";
+import { WarrantyPresetButtons } from "~/components/warranty-presets";
 import { ToneBadge } from "~/components/status-badges";
 import { SwitchField } from "~/components/switch-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -373,6 +374,7 @@ function ReviewForm({
       if (finished[`line:${rowKey}`] || draft.action === "skip") continue;
       try {
         if (draft.action === "create_assets") {
+          const warrantyExpiresAt = draft.warrantyExpires ? isoDateToUtc(draft.warrantyExpires) : null;
           for (const [unitIndex, unit] of draft.units.entries()) {
             const key = `unit:${rowKey}:${unitIndex}`;
             if (finished[key]) continue;
@@ -388,6 +390,7 @@ function ReviewForm({
               ...(line.model ? { model: line.model } : {}),
               ...(locationId ? { locationId: locationId as Id<"locations"> } : {}),
               ...(result.invoiceDate !== null ? { purchaseDate: result.invoiceDate } : {}),
+              ...(warrantyExpiresAt !== null ? { warrantyExpiresAt, warrantySource: "invoice" as const } : {}),
               ...(line.unitPriceMinor !== null && currency ? { purchaseCostMinor: line.unitPriceMinor, purchaseCurrency: currency } : {}),
               ...(result.vendor ? { vendor: result.vendor } : {}),
             });
@@ -542,6 +545,7 @@ function ReviewForm({
             key={row.key}
             row={row}
             currency={result.currency}
+            invoiceDate={result.invoiceDate ?? invoice.invoiceDate}
             done={Boolean(done[`line:${row.key}`])}
             error={errors[row.key] ?? null}
             assetCategories={assetCategories}
@@ -589,6 +593,7 @@ const ACTION_LABELS: Record<LineAction, string> = {
 function LineCard({
   row,
   currency,
+  invoiceDate,
   done,
   error,
   assetCategories,
@@ -600,6 +605,7 @@ function LineCard({
 }: {
   row: Row;
   currency: string | null;
+  invoiceDate: number | null;
   done: boolean;
   error: string | null;
   assetCategories: Array<{ id: string; name: string }>;
@@ -765,6 +771,19 @@ function LineCard({
               />
             </Field>
           </div>
+          <Field>
+            <FieldLabel>Warranty ends (optional)</FieldLabel>
+            <Input
+              type="date"
+              value={draft.warrantyExpires}
+              onChange={(event) => onChange({ warrantyExpires: event.target.value })}
+            />
+            <WarrantyPresetButtons
+              baseDate={invoiceDate}
+              label="From invoice date:"
+              onPick={(value) => onChange({ warrantyExpires: value })}
+            />
+          </Field>
           <div className="flex flex-col gap-2">
             {draft.units.map((unit, unitIndex) => (
               <div key={unitIndex} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">

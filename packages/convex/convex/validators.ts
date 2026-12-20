@@ -40,6 +40,8 @@ import {
   TICKET_CLASSIFICATIONS,
   TICKET_LINK_SOURCES,
   TICKET_ORIGINS,
+  WARRANTY_PROVIDERS,
+  WARRANTY_SOURCES,
   type AcknowledgmentStatus,
   type ReceiptStatus,
   type ReceiptSignedVia,
@@ -72,6 +74,8 @@ import {
   type TicketClassification,
   type TicketLinkSource,
   type TicketOrigin,
+  type WarrantyProvider,
+  type WarrantySource,
 } from "@itam/shared";
 import {
   COMPANY_FEATURES,
@@ -143,6 +147,8 @@ export const reliabilityStatus = literals(RELIABILITY_STATUSES);
 export const attachmentKind = literals(ATTACHMENT_KINDS);
 export const locationScope = literals(LOCATION_SCOPES);
 export const membershipSource = literals(MEMBERSHIP_SOURCES);
+export const warrantyProvider = literals(WARRANTY_PROVIDERS);
+export const warrantySource = literals(WARRANTY_SOURCES);
 
 export const exportKind = literals(EXPORT_KINDS);
 export const companyFeature = literals(COMPANY_FEATURES);
@@ -214,6 +220,8 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof attachmentKind>, AttachmentKind>>,
   Expect<Equal<Infer<typeof locationScope>, LocationScope>>,
   Expect<Equal<Infer<typeof membershipSource>, MembershipSource>>,
+  Expect<Equal<Infer<typeof warrantyProvider>, WarrantyProvider>>,
+  Expect<Equal<Infer<typeof warrantySource>, WarrantySource>>,
   Expect<Equal<Infer<typeof exportKind>, ExportKind>>,
 ];
 

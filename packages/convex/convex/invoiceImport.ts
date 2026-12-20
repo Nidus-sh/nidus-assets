@@ -88,6 +88,8 @@ export const saveDeviceRead = mutation({
           partNumber: nullableString,
           serialNumbers: v.array(v.string()),
           categoryName: nullableString,
+          warrantyMonths: v.optional(nullableNumber),
+          warrantyExpires: v.optional(nullableString),
         }),
       ),
     }),

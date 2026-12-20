@@ -21,6 +21,7 @@ import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile,
 import { BlockSkeleton, PageSkeleton } from "~/components/loading";
 import { buildCustomFields, CustomFieldControl, minorUnits, shownValue, utcDateMs } from "~/components/category-fields";
 import { ExtraFieldsEditor } from "~/components/extra-fields-editor";
+import { WarrantyPresetButtons } from "~/components/warranty-presets";
 import { costLabel, OwnershipField } from "~/components/asset-edit-form";
 import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
 import { track } from "~/lib/analytics";
@@ -747,6 +748,7 @@ function NewAssetPage() {
                   <Field>
                     <FieldLabel htmlFor="new-warranty">Warranty ends</FieldLabel>
                     <Input id="new-warranty" type="date" value={warranty} onChange={(event) => setWarranty(event.target.value)} />
+                    <WarrantyPresetButtons baseDate={purchaseDate} onPick={setWarranty} />
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="new-cost">{costLabel(ownership)}</FieldLabel>

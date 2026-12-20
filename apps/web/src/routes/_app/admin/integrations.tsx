@@ -7,6 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
 import { MdmSourceForm } from "~/components/mdm-source-form";
+import { WarrantyProviderForm } from "~/components/warranty-provider-form";
 import { OptionSelect } from "~/components/option-select";
 import { SwitchField } from "~/components/switch-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -27,6 +28,7 @@ function IntegrationsPage() {
   const settings = useQuery(api.discovery.getSettings, allowed ? {} : "skip");
   const freshdesk = useQuery(api.support.getSettings, allowed ? {} : "skip");
   const sources = useQuery(api.deviceSources.getSettings, allowed ? {} : "skip");
+  const warranty = useQuery(api.warranty.getSettings, allowed ? {} : "skip");
 
   if (access === undefined || (allowed && (settings === undefined || freshdesk === undefined))) {
     return <PageSkeleton variant="settings" label="Loading integrations…" />;
@@ -44,7 +46,7 @@ function IntegrationsPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Integrations"
-        description={<>Each company stores its own Intune, Datto, Jamf, Kandji, Google Workspace and Freshdesk connection. Secrets are write-only. Hourly discovery writes source devices only. Freshdesk imports new tickets and links them by asset tag. A person still approves every official asset.</>}
+        description={<>Each company stores its own Intune, Datto, Jamf, Kandji, Google Workspace, Freshdesk and manufacturer warranty connections. Secrets are write-only. Hourly discovery writes source devices only. Freshdesk imports new tickets and links them by asset tag. A person still approves every official asset.</>}
       />
       <IntuneForm
         key={`intune:${settings.intune.updatedAt ?? "none"}:${settings.intune.clientSecretLast4 ?? "none"}`}
@@ -61,6 +63,12 @@ function IntegrationsPage() {
         key={`freshdesk:${freshdesk.updatedAt ?? "none"}:${freshdesk.apiKeyLast4 ?? "none"}:${freshdesk.webhookSecretLast4 ?? "none"}`}
         settings={freshdesk}
       />
+      {(warranty?.providers ?? []).map((provider) => (
+        <WarrantyProviderForm
+          key={`warranty:${provider.provider}:${provider.updatedAt ?? "none"}:${provider.secretLast4 ?? "none"}`}
+          settings={provider}
+        />
+      ))}
     </div>
   );
 }

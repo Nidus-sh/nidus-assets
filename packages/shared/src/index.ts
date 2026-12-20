@@ -711,3 +711,20 @@ export {
   type PlaySubscriptionSnapshot,
   type PlaySubscriptionState,
 } from "./playBilling";
+export {
+  WARRANTY_INTEGRATION_PROVIDERS,
+  WARRANTY_PROVIDERS,
+  WARRANTY_PROVIDER_LABELS,
+  WARRANTY_RECHECK_MS,
+  WARRANTY_SOURCES,
+  WARRANTY_SOURCE_LABELS,
+  addMonthsUtc,
+  computeWarrantyEndFromPurchase,
+  isWarrantyProvider,
+  matchWarrantyProvider,
+  warrantyIntegrationProvider,
+  warrantyLookupLink,
+  type WarrantyIntegrationProvider,
+  type WarrantyProvider,
+  type WarrantySource,
+} from "./warranty";

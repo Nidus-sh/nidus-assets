@@ -73,6 +73,7 @@ import { fetchMdmDevices } from "./lib/mdmFetch";
 import { describeMdmRow, mdmRow, mdmRuntimeFromRow } from "./lib/mdmSources";
 import { entitlementFor, isMdmSource } from "./lib/mdmEntitlement";
 import { externalSource } from "./validators";
+import { scheduleWarrantyLookupForAssets } from "./warranty";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -590,6 +591,7 @@ export const decide = mutation({
       }),
       metadataJson: JSON.stringify({ recordKind: "external_source" }),
     });
+    await scheduleWarrantyLookupForAssets(ctx, access.company._id, [assetId]);
     const assetTag = (await ctx.db.get(assetId))?.assetTag ?? null;
     return { candidateId: candidate._id, assetId, assetTag };
   },
@@ -638,20 +640,24 @@ export const loadSample = mutation({
       );
     }
     const seenAt = Date.now();
+    const seenAssetIds = new Set<Id<"assets">>();
     const intune = await ingestSourceDevices(ctx, {
       tenantId: access.company._id,
       source: "intune",
       devices: sampleDevices("intune"),
       seenAt,
+      seenAssetIds,
     });
     const datto = await ingestSourceDevices(ctx, {
       tenantId: access.company._id,
       source: "datto",
       devices: sampleDevices("datto"),
       seenAt,
+      seenAssetIds,
     });
-    const assetsCreated = await autoApprovePending(ctx, access.company._id);
+    const assetsCreated = await autoApprovePending(ctx, access.company._id, seenAssetIds);
     await applyIntuneSuggestionsIfEnabled(ctx, access.company._id);
+    await scheduleWarrantyLookupForAssets(ctx, access.company._id, seenAssetIds);
     return { intune, datto, assetsCreated };
   },
 });
@@ -682,19 +688,22 @@ export const applySyncBatch = internalMutation({
     runId: v.optional(v.id("integrationSyncRuns")),
   },
   handler: async (ctx, args): Promise<IngestStats> => {
+    const seenAssetIds = new Set<Id<"assets">>();
     const stats = await ingestSourceDevices(ctx, {
       tenantId: args.tenantId,
       source: args.provider,
       devices: args.devices,
       seenAt: args.seenAt,
+      seenAssetIds,
     });
-    const linked = await autoLinkSerialMatches(ctx, args.tenantId);
+    const linked = await autoLinkSerialMatches(ctx, args.tenantId, undefined, seenAssetIds);
     const result = {
       ...stats,
       assetsLinked: linked,
-      assetsCreated: stats.assetsCreated + (await autoApprovePending(ctx, args.tenantId)),
+      assetsCreated: stats.assetsCreated + (await autoApprovePending(ctx, args.tenantId, seenAssetIds)),
     };
     await applyIntuneSuggestionsIfEnabled(ctx, args.tenantId);
+    await scheduleWarrantyLookupForAssets(ctx, args.tenantId, seenAssetIds);
     if (args.runId) {
       const run = await ctx.db.get(args.runId);
       if (run && run.tenantId === args.tenantId) {
@@ -1097,7 +1106,11 @@ async function presentCandidate(ctx: Reader, row: Doc<"discoveryCandidates">) {
 
 const AUTO_APPROVE_BATCH = 30;
 
-async function autoApprovePending(ctx: MutationCtx, tenantId: Id<"tenants">) {
+async function autoApprovePending(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  seenAssetIds?: Set<Id<"assets">>,
+) {
   const tenets = await loadTenets(ctx, tenantId);
   if (tenets.discovery.requireHumanApproval) {
     return 0;
@@ -1167,6 +1180,7 @@ async function autoApprovePending(ctx: MutationCtx, tenantId: Id<"tenants">) {
           externalId: candidate.externalId,
         }),
       });
+      seenAssetIds?.add(assetId);
       created += 1;
     } catch {
       continue;
@@ -1190,6 +1204,7 @@ export async function autoLinkSerialMatches(
   ctx: MutationCtx,
   tenantId: Id<"tenants">,
   serialNormalized?: string,
+  seenAssetIds?: Set<Id<"assets">>,
 ) {
   const candidates: Doc<"discoveryCandidates">[] = [];
   if (serialNormalized) {
@@ -1208,6 +1223,7 @@ export async function autoLinkSerialMatches(
     }
   }
   let linked = 0;
+  const linkedIds: Id<"assets">[] = [];
   const now = Date.now();
   for (const candidate of candidates) {
     if (linked >= AUTO_LINK_BATCH) {
@@ -1250,7 +1266,12 @@ export async function autoLinkSerialMatches(
       }),
       metadataJson: JSON.stringify({ recordKind: "external_source" }),
     });
+    seenAssetIds?.add(asset._id);
+    linkedIds.push(asset._id);
     linked += 1;
+  }
+  if (!seenAssetIds && linkedIds.length > 0) {
+    await scheduleWarrantyLookupForAssets(ctx, tenantId, linkedIds);
   }
   return linked;
 }

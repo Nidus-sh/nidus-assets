@@ -821,7 +821,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "How Discovery works",
         blocks: [
           p(
-            "Once connected on **Administration → Integrations**, each source syncs every hour (Jamf Pro computers and mobile devices, Kandji devices, Google Workspace Chromebooks). Jamf, Kandji and Google Workspace come with the Datto add-on. Each device lands in the **Discovery** queue, and nothing becomes a new asset until someone with approval rights confirms it.",
+            "Once connected on **Administration → Integrations**, each source syncs every hour (Jamf Pro computers and mobile devices, Kandji devices, Google Workspace Chromebooks). Jamf, Kandji and Google Workspace come with the Datto add-on. Each device lands in the **Discovery** queue, and nothing becomes a new asset until someone with approval rights confirms it. When manufacturer warranty lookup (Dell, Lenovo or HP) is turned on, discovered devices with a matching maker and serial automatically fill in their warranty end date and coverage.",
           ),
           list(
             "A device whose serial matches exactly one asset is linked to it automatically on sync, even if its name, make or model differ. A make or model the asset is missing is filled in from the device.",
@@ -1306,7 +1306,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Integrations",
         blocks: [
           p(
-            "**Administration → Integrations** connects Intune (directory ID, application ID, client secret), Datto RMM (API URL, API key and API secret key from a Datto user's API details), Jamf Pro (URL and API client), Kandji (API URL and token), Google Workspace ChromeOS devices (service account with domain-wide delegation), and Freshdesk. Secrets are write-only: once saved, only their last four characters are shown. Intune comes with the Entra add-on; Datto and Freshdesk are add-ons of their own. All three are included from Business.",
+            "**Administration → Integrations** connects Intune (directory ID, application ID, client secret), Datto RMM (API URL, API key and API secret key from a Datto user's API details), Jamf Pro (URL and API client), Kandji (API URL and token), Google Workspace ChromeOS devices (service account with domain-wide delegation), Freshdesk, and manufacturer warranty lookup (Dell TechDirect v5, Lenovo eSupport WebAPI v2.5, and HP Warranty API v2). Secrets are write-only: once saved, only their last four characters are shown. Intune comes with the Entra add-on; Datto and Freshdesk are add-ons of their own. All three are included from Business. Warranty lookup checks newly created or updated discovered devices, re-checks weekly on a daily schedule, feeds the **Warranty expiring** alert rule, and adds a **Check warranty** button on supported assets. When no warranty API is set up (or for Apple devices), assets show a direct **Look up at Dell / Lenovo / HP / Apple** link, and invoice review and asset forms offer one-click **+1 yr / +2 yr / +3 yr** warranty presets from the purchase or invoice date.",
           ),
         ],
       },

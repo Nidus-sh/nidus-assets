@@ -415,6 +415,8 @@ const createArgs = {
     /** Cost center charged for the asset (#70). Omit to follow the holder's. */
     costCenter: v.optional(v.string()),
     warrantyExpiresAt: v.optional(v.number()),
+    /** Source for an initial warranty date ("manual" or "invoice"). Defaults to "manual". */
+    warrantySource: v.optional(v.union(v.literal("manual"), v.literal("invoice"))),
     /** Omit for owned. */
     ownership: v.optional(assetOwnership),
     notes: v.optional(v.string()),
@@ -537,7 +539,9 @@ export async function createAssetAs(
         : {}),
       ...(args.vendor?.trim() ? { vendor: args.vendor.trim() } : {}),
       ...(costCenter ? { costCenter } : {}),
-      ...(args.warrantyExpiresAt !== undefined ? { warrantyExpiresAt: args.warrantyExpiresAt } : {}),
+      ...(args.warrantyExpiresAt !== undefined
+        ? { warrantyExpiresAt: args.warrantyExpiresAt, warrantySource: args.warrantySource ?? ("manual" as const) }
+        : {}),
       ...(storedOwnership(args.ownership) ? { ownership: storedOwnership(args.ownership) } : {}),
       ...(args.notes?.trim() ? { notes: args.notes.trim() } : {}),
       ...(extra.length > 0 ? { extraFields: extra } : {}),
@@ -854,6 +858,13 @@ export async function updateAssetAs(ctx: MutationCtx, access: AssetActor, args: 
       vendor: args.vendor?.trim() || undefined,
       costCenter,
       warrantyExpiresAt: args.warrantyExpiresAt,
+      ...(args.warrantyExpiresAt !== asset.warrantyExpiresAt
+        ? {
+            warrantySource: args.warrantyExpiresAt !== undefined ? ("manual" as const) : undefined,
+            warrantyCoverage: undefined,
+            warrantyCheckError: undefined,
+          }
+        : {}),
       ownership,
       notes: args.notes?.trim() || undefined,
       updatedAt: now,
@@ -1408,6 +1419,10 @@ async function detail(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
     chargedCostCenter: await (await costCenterResolver(ctx, asset.tenantId))(asset),
     ...(await depreciation(ctx, asset)),
     warrantyExpiresAt: asset.warrantyExpiresAt ?? null,
+    warrantyCoverage: asset.warrantyCoverage ?? null,
+    warrantySource: asset.warrantySource ?? null,
+    warrantyCheckedAt: asset.warrantyCheckedAt ?? null,
+    warrantyCheckError: asset.warrantyCheckError ?? null,
     customFields: asset.customFields,
     extraFields: asset.extraFields ?? [],
     sourceAbsentSince: asset.sourceAbsentSince ?? null,
