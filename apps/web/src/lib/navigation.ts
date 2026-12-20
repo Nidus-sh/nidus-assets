@@ -57,6 +57,7 @@ export const NAV_DEFAULT_FEATURES: readonly CompanyFeature[] = [
 
 export type NavPath =
   | "/dashboard"
+  | "/my-equipment"
   | "/inbox"
   | "/assets"
   | "/invoices"
@@ -257,6 +258,12 @@ export const NAV_ITEMS: NavItem[] = [
     icon: LayoutDashboard,
   },
   {
+    to: "/my-equipment",
+    label: "My equipment",
+    description: "Assets, stock, loaners, handoffs, and hardware requests",
+    icon: Laptop,
+  },
+  {
     to: "/inbox",
     label: "Inbox",
     description: "Alerts, sync failures, and integration warnings for you",
@@ -401,10 +408,9 @@ export const NAV_ITEMS: NavItem[] = [
   {
     to: "/approvals",
     label: "Approvals",
-    description: "Approve submitted trips and time",
+    description: "Approve hardware requests, trips, and time",
     icon: BadgeCheck,
-    permission: "timesheets.approve",
-    feature: "approvals",
+    anyPermission: ["assets.assign", "timesheets.approve"],
   },
   {
     to: "/support",
@@ -551,6 +557,7 @@ export type NavSection = { key: NavSectionKey; label: string; items: NavItem[] }
 
 const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
   "/dashboard": "overview",
+  "/my-equipment": "overview",
   "/inbox": "overview",
   "/scan": "overview",
   "/assets": "catalog",

@@ -57,6 +57,7 @@ import { Route as AppLifecycleRouteImport } from './routes/_app/lifecycle'
 import { Route as AppLoanersRouteImport } from './routes/_app/loaners'
 import { Route as AppLocationsRouteImport } from './routes/_app/locations'
 import { Route as AppMileageRouteImport } from './routes/_app/mileage'
+import { Route as AppMyEquipmentRouteImport } from './routes/_app/my-equipment'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
 import { Route as AppProfileRouteImport } from './routes/_app/profile'
 import { Route as AppProjectsRouteImport } from './routes/_app/projects'
@@ -375,6 +376,11 @@ const AppLocationsRoute = AppLocationsRouteImport.update({
 const AppMileageRoute = AppMileageRouteImport.update({
   id: '/mileage',
   path: '/mileage',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMyEquipmentRoute = AppMyEquipmentRouteImport.update({
+  id: '/my-equipment',
+  path: '/my-equipment',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPeopleRoute = AppPeopleRouteImport.update({
@@ -826,6 +832,7 @@ export interface FileRoutesByFullPath {
   '/loaners': typeof AppLoanersRoute
   '/locations': typeof AppLocationsRouteWithChildren
   '/mileage': typeof AppMileageRoute
+  '/my-equipment': typeof AppMyEquipmentRoute
   '/people': typeof AppPeopleRouteWithChildren
   '/profile': typeof AppProfileRoute
   '/projects': typeof AppProjectsRoute
@@ -953,6 +960,7 @@ export interface FileRoutesByTo {
   '/loaners': typeof AppLoanersRoute
   '/locations': typeof AppLocationsRouteWithChildren
   '/mileage': typeof AppMileageRoute
+  '/my-equipment': typeof AppMyEquipmentRoute
   '/people': typeof AppPeopleRouteWithChildren
   '/profile': typeof AppProfileRoute
   '/projects': typeof AppProjectsRoute
@@ -1081,6 +1089,7 @@ export interface FileRoutesById {
   '/_app/loaners': typeof AppLoanersRoute
   '/_app/locations': typeof AppLocationsRouteWithChildren
   '/_app/mileage': typeof AppMileageRoute
+  '/_app/my-equipment': typeof AppMyEquipmentRoute
   '/_app/people': typeof AppPeopleRouteWithChildren
   '/_app/profile': typeof AppProfileRoute
   '/_app/projects': typeof AppProjectsRoute
@@ -1210,6 +1219,7 @@ export interface FileRouteTypes {
     | '/loaners'
     | '/locations'
     | '/mileage'
+    | '/my-equipment'
     | '/people'
     | '/profile'
     | '/projects'
@@ -1337,6 +1347,7 @@ export interface FileRouteTypes {
     | '/loaners'
     | '/locations'
     | '/mileage'
+    | '/my-equipment'
     | '/people'
     | '/profile'
     | '/projects'
@@ -1464,6 +1475,7 @@ export interface FileRouteTypes {
     | '/_app/loaners'
     | '/_app/locations'
     | '/_app/mileage'
+    | '/_app/my-equipment'
     | '/_app/people'
     | '/_app/profile'
     | '/_app/projects'
@@ -1931,6 +1943,13 @@ declare module '@tanstack/react-router' {
       path: '/mileage'
       fullPath: '/mileage'
       preLoaderRoute: typeof AppMileageRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/my-equipment': {
+      id: '/_app/my-equipment'
+      path: '/my-equipment'
+      fullPath: '/my-equipment'
+      preLoaderRoute: typeof AppMyEquipmentRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/people': {
@@ -2641,6 +2660,7 @@ interface AppRouteChildren {
   AppLoanersRoute: typeof AppLoanersRoute
   AppLocationsRoute: typeof AppLocationsRouteWithChildren
   AppMileageRoute: typeof AppMileageRoute
+  AppMyEquipmentRoute: typeof AppMyEquipmentRoute
   AppPeopleRoute: typeof AppPeopleRouteWithChildren
   AppProfileRoute: typeof AppProfileRoute
   AppProjectsRoute: typeof AppProjectsRoute
@@ -2685,6 +2705,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppLoanersRoute: AppLoanersRoute,
   AppLocationsRoute: AppLocationsRouteWithChildren,
   AppMileageRoute: AppMileageRoute,
+  AppMyEquipmentRoute: AppMyEquipmentRoute,
   AppPeopleRoute: AppPeopleRouteWithChildren,
   AppProfileRoute: AppProfileRoute,
   AppProjectsRoute: AppProjectsRoute,
