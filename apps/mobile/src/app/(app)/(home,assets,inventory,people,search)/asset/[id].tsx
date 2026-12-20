@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { ASSET_OWNERSHIP_LABELS, TICKET_CLASSIFICATION_LABELS, TICKET_CLASSIFICATIONS, WIPE_METHOD_LABELS, type WipeMethod } from "@itam/shared";
+import { ASSET_OWNERSHIP_LABELS, TICKET_CLASSIFICATION_LABELS, TICKET_CLASSIFICATIONS, WARRANTY_SOURCE_LABELS, WIPE_METHOD_LABELS, type WipeMethod } from "@itam/shared";
 import { Button, Column, RNHostView, Row, Text } from "@expo/ui";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
@@ -11,7 +11,7 @@ import { ActionSheetIOS, Alert, Linking, Platform, Pressable, ScrollView, Share 
 import { RecordProjects } from "~/components/record-projects";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, InfoRow, Loading, Message, NavRow, Note, Pill, Section, SectionFooter } from "~/components/ui";
-import { useLive, useMutation, useRun } from "~/lib/data";
+import { useAction, useLive, useMutation, useRun } from "~/lib/data";
 import { preparePhoto, uploadToSignedUrl } from "~/lib/files";
 import { formatDate, formatDateTime, formatDay, formatMoney, readableAction, whole } from "~/lib/format";
 import { useRecents } from "~/lib/recents";
@@ -42,9 +42,11 @@ export default function AssetDetailScreen() {
   const intune = useLive(api.discovery.intuneDeviceLink, { assetId });
   const datto = useLive(api.discovery.dattoDeviceLink, { assetId });
   const remote = useLive(api.discovery.dattoWebRemoteLink, { assetId });
+  const warrantyCapability = useLive(api.warranty.assetCapability, { assetId });
   const leases = useLive(api.leaseReturns.forAsset, { assetId });
 
   const assign = useMutation(api.custody.assign);
+  const checkWarranty = useAction(api.warranty.checkAsset);
   const archive = useMutation(api.assets.archive);
   const restore = useMutation(api.assets.restore);
   const purge = useMutation(api.assets.purge);
@@ -325,6 +327,28 @@ export default function AssetDetailScreen() {
               <>
                 <NavRow icon="move" title="Move" onPress={() => router.push({ pathname: "/move-asset/[id]", params: { id: assetId } })} />
                 <NavRow icon="camera" title={busy ? "Uploading…" : "Add photos"} onPress={busy ? undefined : choosePhotoSource} />
+                {warrantyCapability.data?.state === "ready" ? (
+                  <NavRow
+                    icon="verified"
+                    title={busy ? "Checking warranty…" : "Check warranty"}
+                    onPress={
+                      busy
+                        ? undefined
+                        : () => {
+                            void run(async () => {
+                              const result = await checkWarranty({ assetId });
+                              Alert.alert(result.ok ? "Warranty check" : "Warranty check failed", result.message);
+                            }, "Warranty check failed");
+                          }
+                    }
+                  />
+                ) : warrantyCapability.data?.lookupUrl && warrantyCapability.data.lookupLabel ? (
+                  <NavRow
+                    icon="link"
+                    title={warrantyCapability.data.lookupLabel}
+                    onPress={() => void Linking.openURL(warrantyCapability.data!.lookupUrl!)}
+                  />
+                ) : null}
               </>
             ) : null}
           </Section>
@@ -348,7 +372,7 @@ export default function AssetDetailScreen() {
           ) : null}
         </Section>
 
-        {ownership !== "owned" || a.vendor || a.purchaseDate || a.purchaseCostMinor != null || a.warrantyExpiresAt || a.costCenter || a.chargedCostCenter ? (
+        {ownership !== "owned" || a.vendor || a.purchaseDate || a.purchaseCostMinor != null || a.warrantyExpiresAt || a.warrantyCoverage || a.warrantyCheckedAt || a.costCenter || a.chargedCostCenter ? (
           <Section title="Ownership and purchase">
             <InfoRow label="Ownership" value={ASSET_OWNERSHIP_LABELS[ownership]} />
             {a.vendor ? <InfoRow label="Vendor" value={a.vendor} /> : null}
@@ -365,7 +389,22 @@ export default function AssetDetailScreen() {
               <InfoRow label="Cost center" value={a.costCenter ?? `${a.chargedCostCenter} (holder's)`} />
             ) : null}
             {a.warrantyExpiresAt ? (
-              <InfoRow label="Warranty ends" value={`${formatDate(a.warrantyExpiresAt)}${a.warrantyExpiresAt < Date.now() ? " (ended)" : ""}`} />
+              <InfoRow
+                label="Warranty ends"
+                value={[
+                  `${formatDate(a.warrantyExpiresAt)}${a.warrantyExpiresAt < Date.now() ? " (ended)" : ""}`,
+                  a.warrantySource ? WARRANTY_SOURCE_LABELS[a.warrantySource] : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              />
+            ) : null}
+            {a.warrantyCoverage ? <InfoRow label="Warranty coverage" value={a.warrantyCoverage} /> : null}
+            {a.warrantyCheckedAt ? (
+              <InfoRow
+                label="Warranty checked"
+                value={[formatDate(a.warrantyCheckedAt), a.warrantyCheckError].filter(Boolean).join(" · ")}
+              />
             ) : null}
           </Section>
         ) : null}

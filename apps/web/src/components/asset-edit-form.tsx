@@ -29,6 +29,7 @@ import {
   utcDateMs,
 } from "~/components/category-fields";
 import { ExtraFieldsEditor } from "~/components/extra-fields-editor";
+import { WarrantyPresetButtons } from "~/components/warranty-presets";
 import { BlockSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
 import { CategoryPicker } from "~/components/catalog-pickers";
@@ -231,6 +232,7 @@ export function AssetEditForm({ asset, onDone }: { asset: AssetDetail; onDone: (
         <Field>
           <FieldLabel htmlFor="edit-warranty">Warranty ends</FieldLabel>
           <Input id="edit-warranty" type="date" value={warranty} onChange={(event) => setWarranty(event.target.value)} />
+          <WarrantyPresetButtons baseDate={purchaseDate} onPick={setWarranty} />
         </Field>
         <Field>
           <FieldLabel htmlFor="edit-cost">{costLabel(ownership)}</FieldLabel>

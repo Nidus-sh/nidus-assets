@@ -31,6 +31,8 @@ const LineSchema = z.object({
   partNumber: z.string().nullable(),
   serialNumbers: z.array(z.string()),
   categoryName: z.string().nullable(),
+  warrantyMonths: z.number().nullable(),
+  warrantyExpires: z.string().nullable(),
 });
 
 const InvoiceSchema = z.object({
@@ -55,7 +57,9 @@ Field rules:
 - invoiceDate is yyyy-mm-dd.
 - serialNumbers lists every serial number printed for that line; empty when none are shown.
 - partNumber is the manufacturer or vendor part number / SKU for the line.
-- categoryName must be copied exactly from the category list provided by the user message, choosing the best fit for the line's kind, or null when none fits.`;
+- categoryName must be copied exactly from the category list provided by the user message, choosing the best fit for the line's kind, or null when none fits.
+- warrantyMonths is the warranty duration in whole months when stated for an asset line (e.g. 12 for 1-year, 36 for 3-year), or null when not stated.
+- warrantyExpires is yyyy-mm-dd if an explicit warranty end date is printed for that line, or null otherwise.`;
 
 /** Reads the invoice file with the company's AI provider and stores the extraction for review. */
 export const read = internalAction({

@@ -368,6 +368,8 @@ describe("invoice reading (#70 follow-up)", () => {
           partNumber: null,
           serialNumbers: ["SN-1", "SN-1", " SN-2 "],
           categoryName: null,
+          warrantyMonths: 36,
+          warrantyExpires: null,
         },
         {
           description: "Shipping",
@@ -380,6 +382,8 @@ describe("invoice reading (#70 follow-up)", () => {
           partNumber: null,
           serialNumbers: [],
           categoryName: null,
+          warrantyMonths: null,
+          warrantyExpires: null,
         },
       ],
     };
@@ -506,6 +510,8 @@ describe("invoice reading (#70 follow-up)", () => {
           partNumber: "DOCK-1",
           serialNumbers: [],
           categoryName: null,
+          warrantyMonths: null,
+          warrantyExpires: null,
         },
       ],
     };

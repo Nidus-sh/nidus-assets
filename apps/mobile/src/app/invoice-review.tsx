@@ -1,5 +1,6 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
+import { computeWarrantyEndFromPurchase } from "@itam/shared";
 import { Picker, Row, Switch } from "@expo/ui";
 import { useConvex } from "convex/react";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -35,6 +36,8 @@ type Line = {
   model: string | null;
   partNumber: string | null;
   serialNumbers: string[];
+  warrantyMonths?: number | null;
+  warrantyExpires?: number | null;
 };
 type Match = {
   existingAssets: { serial: string; assetId: string; assetTag: string; name: string }[];
@@ -242,6 +245,11 @@ function Review({ invoice, extraction }: { invoice: Invoice; extraction: Extract
       if (completed.has(`line:${draft.id}`) || draft.action === "skip") continue;
       try {
         if (draft.action === "createAssets") {
+          const warrantyExpiresAt = computeWarrantyEndFromPurchase({
+            purchaseDate: result.invoiceDate ?? invoice.invoiceDate,
+            warrantyExpires: draft.line.warrantyExpires,
+            warrantyMonths: draft.line.warrantyMonths,
+          });
           for (const [unitIndex, unit] of draft.units.entries()) {
             const key = `unit:${draft.id}:${unitIndex}`;
             if (completed.has(key)) continue;
@@ -256,6 +264,7 @@ function Review({ invoice, extraction }: { invoice: Invoice; extraction: Extract
               status: "in_stock",
               locationId: (locationId ?? undefined) as Id<"locations"> | undefined,
               purchaseDate: result.invoiceDate ?? undefined,
+              ...(warrantyExpiresAt != null ? { warrantyExpiresAt, warrantySource: "invoice" as const } : {}),
               purchaseCostMinor: currency && draft.line.unitPriceMinor != null ? draft.line.unitPriceMinor : undefined,
               purchaseCurrency: draft.line.unitPriceMinor != null && currency ? currency : undefined,
               vendor: result.vendor ?? undefined,

@@ -1,4 +1,4 @@
-import type { InvoiceExtraction, InvoiceExtractionLine } from "@itam/shared";
+import { computeWarrantyEndFromPurchase, type InvoiceExtraction, type InvoiceExtractionLine } from "@itam/shared";
 
 /** What to do with one invoice line once the person confirms. */
 export type LineAction = "create_assets" | "link_assets" | "receive_existing" | "receive_new" | "skip";
@@ -20,6 +20,8 @@ export type LineDraft = {
   categoryId: string;
   /** create_assets: one row per unit. */
   units: AssetUnitDraft[];
+  /** create_assets: optional YYYY-MM-DD warranty end date (from invoice or preset). */
+  warrantyExpires: string;
   /** link_assets: existing assets this line covers (serial matches first, then any the person searched for). */
   linkAssets: PickedItem[];
   /** receive_existing: the stock item to receive into. */
@@ -71,11 +73,17 @@ export function initialDrafts(result: InvoiceExtraction, matches: LineMatch[]): 
       // A name-only match is a suggestion; only an exact SKU is received into by default.
       action = match.stockItem?.exactSku ? "receive_existing" : "receive_new";
     }
+    const warrantyMs = computeWarrantyEndFromPurchase({
+      purchaseDate: result.invoiceDate,
+      warrantyExpires: line.warrantyExpires,
+      warrantyMonths: line.warrantyMonths,
+    });
     return {
       action,
       name: lineName(line),
       categoryId: match.categoryId ?? "",
       units,
+      warrantyExpires: warrantyMs !== null ? new Date(warrantyMs).toISOString().slice(0, 10) : "",
       linkAssets: match.existingAssets.map((row) => ({ id: row.assetId, code: row.assetTag, name: row.name })),
       stockItem: match.stockItem ? { id: match.stockItem.id, code: match.stockItem.sku, name: match.stockItem.name } : null,
       sku: skuFromPart(line.partNumber),
@@ -137,6 +145,7 @@ export function manualLine(kind: "asset" | "stock"): { line: InvoiceExtractionLi
       name: "",
       categoryId: "",
       units: kind === "asset" ? [{ tag: "", serial: "" }] : [],
+      warrantyExpires: "",
       linkAssets: [],
       stockItem: null,
       sku: "",

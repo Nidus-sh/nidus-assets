@@ -160,6 +160,8 @@ import type * as lib_tempPassword from "../lib/tempPassword.js";
 import type * as lib_tempPasswordEmail from "../lib/tempPasswordEmail.js";
 import type * as lib_tenets from "../lib/tenets.js";
 import type * as lib_totp from "../lib/totp.js";
+import type * as lib_warrantyFetch from "../lib/warrantyFetch.js";
+import type * as lib_warrantySettings from "../lib/warrantySettings.js";
 import type * as lib_webauthn from "../lib/webauthn.js";
 import type * as lib_webhooks from "../lib/webhooks.js";
 import type * as licenses from "../licenses.js";
@@ -209,6 +211,7 @@ import type * as tenants from "../tenants.js";
 import type * as timeEntries from "../timeEntries.js";
 import type * as validators from "../validators.js";
 import type * as vehicles from "../vehicles.js";
+import type * as warranty from "../warranty.js";
 
 import type {
   ApiFromModules,
@@ -369,6 +372,8 @@ declare const fullApi: ApiFromModules<{
   "lib/tempPasswordEmail": typeof lib_tempPasswordEmail;
   "lib/tenets": typeof lib_tenets;
   "lib/totp": typeof lib_totp;
+  "lib/warrantyFetch": typeof lib_warrantyFetch;
+  "lib/warrantySettings": typeof lib_warrantySettings;
   "lib/webauthn": typeof lib_webauthn;
   "lib/webhooks": typeof lib_webhooks;
   licenses: typeof licenses;
@@ -418,6 +423,7 @@ declare const fullApi: ApiFromModules<{
   timeEntries: typeof timeEntries;
   validators: typeof validators;
   vehicles: typeof vehicles;
+  warranty: typeof warranty;
 }>;
 
 /**

@@ -61,6 +61,7 @@ import {
   ticketClassification,
   ticketLinkSource,
   ticketOrigin,
+  warrantySource,
 } from "./validators";
 
 /**
@@ -467,6 +468,14 @@ export default defineSchema({
      */
     costCenter: v.optional(v.string()),
     warrantyExpiresAt: v.optional(v.number()),
+    /** Coverage level or entitlement name from the maker (e.g. ProSupport Plus). */
+    warrantyCoverage: v.optional(v.string()),
+    /** Where the warranty date came from (dell, lenovo, hp, or manual). */
+    warrantySource: v.optional(warrantySource),
+    /** When Nidus last checked this asset's warranty with the maker's API. */
+    warrantyCheckedAt: v.optional(v.number()),
+    /** Short status note when the last check found no warranty or failed. */
+    warrantyCheckError: v.optional(v.string()),
     /**
      * Owned, leased, rented or vendor-managed. Unset means owned. Only owned
      * assets have a book value; lease terms live on a `lease` contract.
