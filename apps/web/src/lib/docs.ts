@@ -807,6 +807,21 @@ export const DOC_PAGES: readonly DocPage[] = [
           ),
         ],
       },
+      {
+        id: "remote-returns",
+        heading: "Get equipment back by mail",
+        blocks: [
+          p(
+            "Open the offboarding checklist and choose **Request return** beside each device. On mobile, open the person's directory page while the checklist is open. You need permission to edit people and access to the device's location.",
+          ),
+          list(
+            "Enter your shipping destination and the return due date. If you already have a label, paste its HTTPS link. Use an email address the person can still access, or leave it blank to send instructions yourself. Saving or editing a request emails the details when an address is present.",
+            "Choose **Mark shipped** and enter the tracking number. The requester and checklist owner get weekly overdue reminders in their inbox until receipt. The person returning the device gets overdue emails only until you record shipment or receipt.",
+            "When the device arrives, choose **Receive** and confirm check-in. You need permission to assign assets. This puts the device back in stock at its current location. You can also return it from the asset page to choose another location.",
+            "The collection task ticks itself after the last device comes back. Choose **Mark inspected** after checking the device. Issue the return receipt separately before closing the checklist.",
+          ),
+        ],
+      },
     ],
   },
   {

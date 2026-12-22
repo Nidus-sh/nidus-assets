@@ -788,6 +788,8 @@ export default defineSchema({
     .index("by_asset", ["assetId"])
     .index("by_assignee", ["assigneeId"])
     .index("by_company_asset_status", ["tenantId", "assetId", "status"])
+    .index("by_user_status", ["tenantId", "assigneeId", "status", "returnedAt"])
+    .index("by_person_status", ["tenantId", "assigneePersonId", "status", "returnedAt"])
     .index("by_company_and_assignee", ["tenantId", "assigneeId"])
     .index("by_company_and_assignee_person", ["tenantId", "assigneePersonId"])
     .index("by_company_and_status", ["tenantId", "status"])
@@ -2289,7 +2291,31 @@ export default defineSchema({
     createdByUserId: v.optional(v.id("users")),
   })
     .index("by_company_and_status", ["tenantId", "status"])
-    .index("by_person", ["personId"]),
+    .index("by_person_kind_status", ["personId", "kind", "status"]),
+
+  /** One shipping request per checklist and custody period. Receipt comes from custody. */
+  remoteReturns: defineTable({
+    tenantId: v.id("tenants"),
+    checklistId: v.id("lifecycleChecklists"),
+    assignmentId: v.id("custodyAssignments"),
+    assetId: v.id("assets"),
+    assetTag: v.string(),
+    name: v.string(),
+    requestedBy: v.id("users"),
+    requestedAt: v.number(),
+    address: v.string(),
+    dueDay: v.string(),
+    email: v.optional(v.string()),
+    labelUrl: v.optional(v.string()),
+    tracking: v.optional(v.string()),
+    shippedAt: v.optional(v.number()),
+    inspectedAt: v.optional(v.number()),
+    revision: v.number(),
+    emailStatus: v.optional(v.union(v.literal("pending"), v.literal("sent"), v.literal("failed"), v.literal("skipped"))),
+    remindedAt: v.optional(v.number()),
+  })
+    .index("by_checklist_assignment", ["checklistId", "assignmentId"])
+    .index("by_tenant", ["tenantId"]),
 
   /** IT's receipt to a leaver for the assets they handed back (offboarding). */
   returnReceipts: defineTable({

@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { Check, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { RemoteReturns } from "~/components/remote-returns";
 import { PageSkeleton } from "~/components/loading";
 import { DetailList, Page, PageHeader, Section, StatGrid, StatTile, formatWhen } from "~/components/page-kit";
 import { ModuleOff, formatDay } from "~/components/projects-kit";
@@ -100,7 +101,7 @@ function ChecklistDetail() {
                 <Checkbox
                   id={`task-${task.id}`}
                   checked={task.done}
-                  disabled={!editable}
+                  disabled={!editable || (task.kind === "return_assets" && data.returns.some((item) => item.shipment))}
                   onCheckedChange={(checked) =>
                     void setTaskDone({ taskId: task.id, done: checked === true }).catch((caught: unknown) =>
                       toast.error(readConvexError(caught, "Could not update the task.")),
@@ -116,22 +117,7 @@ function ChecklistDetail() {
                   {task.kind !== "manual" ? <ToneBadge tone="muted" className="mt-1">Tracked automatically</ToneBadge> : null}
                 </div>
               </div>
-              {task.kind === "return_assets" && task.heldAssets.length > 0 ? (
-                <div className="ml-7 text-sm">
-                  <p className="text-muted-foreground">Still holding:</p>
-                  <ul className="mt-1 flex flex-wrap gap-2">
-                    {task.heldAssets.map((asset) => (
-                      <li key={asset.assetId}>
-                        <Link to="/assets/$assetId" params={{ assetId: asset.assetId }} className="font-mono text-primary hover:underline">
-                          {asset.assetTag}
-                        </Link>{" "}
-                        <span className="text-muted-foreground">{asset.name}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="mt-1 text-xs text-muted-foreground">Return each one from its asset page. This task ticks itself when nothing is left.</p>
-                </div>
-              ) : null}
+              {task.kind === "return_assets" ? <RemoteReturns data={data} /> : null}
               {task.kind === "free_licenses" && task.heldSeats > 0 ? (
                 <div className="ml-7 flex flex-wrap items-center gap-2 text-sm">
                   <span className="text-muted-foreground">

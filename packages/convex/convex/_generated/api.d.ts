@@ -165,6 +165,7 @@ import type * as lib_warrantySettings from "../lib/warrantySettings.js";
 import type * as lib_webauthn from "../lib/webauthn.js";
 import type * as lib_webhooks from "../lib/webhooks.js";
 import type * as licenses from "../licenses.js";
+import type * as remoteReturns from "../remoteReturns.js";
 import type * as lifecycle from "../lifecycle.js";
 import type * as loaners from "../loaners.js";
 import type * as locations from "../locations.js";
@@ -377,6 +378,7 @@ declare const fullApi: ApiFromModules<{
   "lib/webauthn": typeof lib_webauthn;
   "lib/webhooks": typeof lib_webhooks;
   licenses: typeof licenses;
+  remoteReturns: typeof remoteReturns;
   lifecycle: typeof lifecycle;
   loaners: typeof loaners;
   locations: typeof locations;
