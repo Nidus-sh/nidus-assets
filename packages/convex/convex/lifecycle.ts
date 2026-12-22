@@ -25,6 +25,8 @@ import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { hasFeature, requireFeature } from "./lib/features";
 import { heldAssets, heldSeats, holdsAnyAsset, holdsAnySeat, openChecklistFor, returnedAssetsSince, startChecklist } from "./lib/lifecycle";
+import { cancelRemoteReturns, shipmentsFor } from "./remoteReturns";
+import { inScope, type LocationScope } from "./lib/locationScope";
 import { releaseSeatsForPerson } from "./licenses";
 
 type Reader = QueryCtx | MutationCtx;
@@ -52,7 +54,7 @@ async function tasksOf(ctx: Reader, checklistId: Id<"lifecycleChecklists">) {
 }
 
 /** Built-in tasks count as done when their live condition holds, or when ticked by hand. */
-async function presentTasks(ctx: Reader, checklist: Doc<"lifecycleChecklists">, person: Doc<"directoryPeople"> | null) {
+async function presentTasks(ctx: Reader, checklist: Doc<"lifecycleChecklists">, person: Doc<"directoryPeople"> | null, scope?: LocationScope) {
   const rows = await tasksOf(ctx, checklist._id);
   const assets = person && rows.some((row) => row.kind === "return_assets") ? await heldAssets(ctx, person) : [];
   const seats = person && rows.some((row) => row.kind === "free_licenses") ? await heldSeats(ctx, person) : [];
@@ -73,7 +75,9 @@ async function presentTasks(ctx: Reader, checklist: Doc<"lifecycleChecklists">, 
       description: row.description ?? null,
       done: Boolean(row.doneAt) || live,
       doneAt: row.doneAt ?? null,
-      heldAssets: row.kind === "return_assets" ? assets : [],
+      heldAssets: row.kind === "return_assets" ? assets.map(({ locationId, ...asset }) => ({
+        ...asset, canRequest: !!scope && inScope(scope, locationId),
+      })) : [],
       heldSeats: row.kind === "free_licenses" ? seats.length : 0,
     };
   });
@@ -245,7 +249,11 @@ export const get = query({
     const checklist = await loadChecklist(ctx, tenantId, args.checklistId);
     const person = await ctx.db.get(checklist.personId);
     const own = person && person.tenantId === tenantId ? person : null;
-    const tasks = await presentTasks(ctx, checklist, own);
+    const canManage = access.permissions.includes("people.write");
+    const tasks = await presentTasks(ctx, checklist, own, canManage ? access.scope : undefined);
+    const shipments = checklist.kind === "offboarding" ? await shipmentsFor(ctx, checklist, access.scope, canManage) : [];
+    const held = tasks.find((task) => task.kind === "return_assets")?.heldAssets ?? [];
+    const requested = new Set(shipments.map((row) => row.assignmentId));
     const owner = checklist.ownerUserId ? await ctx.db.get(checklist.ownerUserId) : null;
     return {
       checklist: {
@@ -266,6 +274,14 @@ export const get = query({
       },
       tasks,
       progress: checklistProgress(tasks),
+      returns: [
+        ...held.filter((item) => !requested.has(item.assignmentId)).map((item) => ({ ...item, shipment: null })),
+        ...shipments.map((shipment) => ({
+          assignmentId: shipment.assignmentId, assetId: shipment.assetId, assetTag: shipment.assetTag,
+          name: shipment.name, canRequest: !!shipment.details, shipment,
+        })),
+      ],
+      canReceive: access.permissions.includes("assets.assign"),
       receipts: (await receiptsOf(ctx, checklist._id)).map((row) => ({
         id: row._id,
         number: row.number,
@@ -332,7 +348,14 @@ export const setTaskDone = mutation({
   args: { taskId: v.id("lifecycleTasks"), done: v.boolean() },
   handler: async (ctx, args) => {
     const access = await requireFeature(ctx, "lifecycle", "people.write");
-    const { task } = await loadTask(ctx, access.company._id, args.taskId);
+    const { task, checklist } = await loadTask(ctx, access.company._id, args.taskId);
+    if (task.kind === "return_assets" && args.done) {
+      const person = await ctx.db.get(checklist.personId);
+      if (person && await holdsAnyAsset(ctx, person) && await ctx.db.query("remoteReturns")
+        .withIndex("by_checklist_assignment", (q) => q.eq("checklistId", checklist._id)).first()) {
+        throw itamError("BAD_REQUEST", "Check in the outstanding equipment first.");
+      }
+    }
     await ctx.db.patch(task._id, args.done ? { doneAt: Date.now(), doneByUserId: access.user._id } : { doneAt: undefined, doneByUserId: undefined });
     return { ok: true };
   },
@@ -396,6 +419,7 @@ export const close = mutation({
       const tasks = await presentTasks(ctx, checklist, person && person.tenantId === tenantId ? person : null);
       if (!checklistProgress(tasks).complete) throw itamError("BAD_REQUEST", "Finish every task first, or cancel the checklist.");
     }
+    if (args.outcome === "cancelled" && checklist.kind === "offboarding") await cancelRemoteReturns(ctx, checklist);
     await ctx.db.patch(checklist._id, { status: args.outcome, closedAt: Date.now() });
     await writeAudit(ctx, {
       tenantId,

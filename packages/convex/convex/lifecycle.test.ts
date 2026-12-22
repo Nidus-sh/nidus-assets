@@ -1,6 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { bootTwoCompanies, makeAsset } from "../test/kit";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { markDeparted } from "./lib/directoryPeople";
 
@@ -114,5 +114,148 @@ describe("onboarding and offboarding", () => {
     });
     await expect(admin.query(api.lifecycle.list, {})).rejects.toThrow(/turned off/i);
     expect(await t.run(async (ctx) => (await ctx.db.query("lifecycleChecklists").collect()).length)).toBe(0);
+  });
+});
+
+async function remoteSetup() {
+  const kit = await bootTwoCompanies(["lifecycle"]);
+  const { admin, t, userId } = kit;
+  const adminId = await userId("ba-admin");
+  const tenantId = await t.run(async (ctx) => (await ctx.db.get(adminId))!.tenantId);
+  const personId = await addPerson(t, tenantId, "Lee");
+  const assetId = await makeAsset(admin, "RET-1");
+  const { assignmentId } = await admin.mutation(api.custody.assign, { assetId, assigneePersonId: personId });
+  const { checklistId } = await admin.mutation(api.lifecycle.start, { personId, kind: "offboarding" });
+  const keys = { assignmentId, checklistId };
+  const request = { ...keys, address: "Returns\n12 Main St", dueDay: "2025-01-01", labelUrl: "https://carrier.example/label" };
+  return { ...kit, tenantId, personId, assetId, checklistId, keys, request };
+}
+
+describe("remote offboarding", () => {
+  test("a shipment checks in just its assignment and remains on the checklist through inspection", async () => {
+    const { admin, viewer, personId, assetId, checklistId, request, keys, t } = await remoteSetup();
+    expect(await admin.query(api.remoteReturns.openForPerson, { personId })).toBe(checklistId);
+    const second = await makeAsset(admin, "RET-2");
+    await admin.mutation(api.custody.assign, { assetId: second, assigneePersonId: personId });
+    const get = () => admin.query(api.lifecycle.get, { checklistId });
+    const taskId = (await get()).tasks[0]!.id;
+    await admin.mutation(api.lifecycle.setTaskDone, { taskId, done: true });
+    await admin.mutation(api.remoteReturns.request, request);
+    await expect(admin.mutation(api.lifecycle.setTaskDone, { taskId, done: true })).rejects.toThrow(/outstanding/);
+    expect((await get()).returns.find((item) => item.shipment)?.shipment).toMatchObject({ status: "requested", details: { labelUrl: request.labelUrl } });
+    expect((await viewer.query(api.lifecycle.get, { checklistId })).returns.find((item) => item.shipment)!.shipment!.details).toBeNull();
+    await expect(admin.mutation(api.remoteReturns.advance, { ...keys, status: "inspected" })).rejects.toThrow(/first/);
+    await expect(admin.mutation(api.remoteReturns.advance, { ...keys, status: "shipped" })).rejects.toThrow(/tracking/);
+    await admin.mutation(api.remoteReturns.advance, { ...keys, status: "shipped", tracking: " UPS-123 " });
+    expect((await get()).returns.find((item) => item.shipment)?.shipment).toMatchObject({ status: "shipped", details: { tracking: "UPS-123" } });
+    await admin.mutation(api.remoteReturns.advance, { ...keys, status: "received" });
+    expect(await t.run((ctx) => ctx.db.get(assetId))).toMatchObject({ status: "in_stock" });
+    expect((await get()).tasks[0]).toMatchObject({ done: false, heldAssets: [{ assetId: second }] });
+    expect((await get()).returns.find((item) => item.shipment)!.shipment!.status).toBe("received");
+    await admin.mutation(api.remoteReturns.advance, { ...keys, status: "inspected" });
+    expect((await get()).returns.find((item) => item.shipment)!.shipment!.status).toBe("inspected");
+    await admin.mutation(api.custody.returnToStock, { assetId: second });
+    expect((await get()).tasks[0]!.done).toBe(true);
+    expect((await get()).returnable).toBe(2);
+    await admin.mutation(api.lifecycle.issueReturnReceipt, { checklistId, sendEmail: false });
+    await admin.mutation(api.lifecycle.close, { checklistId, outcome: "done" });
+    expect(await admin.query(api.remoteReturns.openForPerson, { personId })).toBeNull();
+  });
+
+  test("rejects unauthorized, unrelated, invalid and duplicate requests and protects a new holder", async () => {
+    const { admin, other, viewer, t, tenantId, keys, request, assetId, checklistId } = await remoteSetup();
+    const nextPerson = await addPerson(t, tenantId, "Sam");
+    const next = await admin.mutation(api.lifecycle.start, { personId: nextPerson, kind: "offboarding" });
+    await expect(viewer.mutation(api.remoteReturns.request, request)).rejects.toThrow();
+    await expect(other.mutation(api.remoteReturns.request, request)).rejects.toThrow();
+    await expect(admin.mutation(api.remoteReturns.request, { ...request, ...next })).rejects.toThrow(/someone else/);
+    for (const invalid of [{ address: " " }, { dueDay: "2026-02-30" }, { labelUrl: "javascript:alert(1)" }, { email: "a@b.com,c@d.com" }]) {
+      await expect(admin.mutation(api.remoteReturns.request, { ...request, ...invalid })).rejects.toThrow();
+    }
+    await admin.mutation(api.remoteReturns.request, request);
+    await expect(admin.mutation(api.remoteReturns.request, request)).rejects.toThrow(/changed/);
+    await admin.mutation(api.custody.returnToStock, { assetId });
+    await admin.mutation(api.custody.assign, { assetId, assigneePersonId: nextPerson });
+    await expect(admin.mutation(api.remoteReturns.advance, { ...keys, status: "received" })).rejects.toThrow(/ended/);
+    expect((await admin.query(api.lifecycle.get, { checklistId })).returns.find((item) => item.shipment)!.shipment!.status).toBe("received");
+    expect((await t.run((ctx) => ctx.db.get(assetId)))?.assigneePersonId).toBe(nextPerson);
+  });
+
+  test("reminders deduplicate, stale jobs stop, and check-in stops all further reminders", async () => {
+    const { admin, keys, request, t, checklistId } = await remoteSetup();
+    const id = await admin.mutation(api.remoteReturns.request, request);
+    const email = "lee@example.org";
+    await admin.mutation(api.remoteReturns.request, { ...request, email, revision: 1 });
+    const job = { id, revision: 2 };
+    const notices = () => t.run(async (ctx) => (await ctx.db.query("notifications").take(20)).filter((n) => n.ruleKey === "remote_return"));
+    await t.mutation(internal.remoteReturns.remind, { id, revision: 1 });
+    expect(await notices()).toHaveLength(0);
+    const message = await t.query(internal.remoteReturns.message, { ...job, reminder: false });
+    expect(message?.to).toBe(email);
+    expect(message?.text).toContain("12 Main St");
+    expect(message?.html).toContain(request.labelUrl);
+    await t.mutation(internal.remoteReturns.remind, job);
+    await t.mutation(internal.remoteReturns.remind, job);
+    expect(await notices()).toMatchObject([{ href: `/lifecycle/${checklistId}` }]);
+    await admin.mutation(api.remoteReturns.advance, { ...keys, status: "shipped", tracking: "ABC" });
+    expect(await t.query(internal.remoteReturns.message, { ...job, reminder: true })).toBeNull();
+    await admin.mutation(api.remoteReturns.advance, { ...keys, status: "received" });
+    await t.run((ctx) => ctx.db.patch(id, { remindedAt: undefined }));
+    await t.mutation(internal.remoteReturns.remind, job);
+    expect(await notices()).toHaveLength(1);
+    expect((await admin.query(api.lifecycle.get, { checklistId })).tasks[0]!.done).toBe(true);
+  });
+
+  test("scheduled mail and IT reminders follow the due date and stop independently", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+      const { t, admin, request, keys } = await remoteSetup();
+      vi.stubEnv("ITAM_EMAIL_API_KEY", "test-only");
+      vi.stubEnv("ITAM_EMAIL_FROM", "it@example.org");
+      vi.stubEnv("ITAM_EMAIL_FORCE_SEND", "true");
+      const subjects: string[] = [];
+      vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+        subjects.push(JSON.parse(String(init.body)).subject);
+        return Response.json({ id: "test" });
+      });
+      const advance = async (ms: number) => {
+        vi.advanceTimersByTime(ms);
+        await t.finishInProgressScheduledFunctions();
+        vi.advanceTimersByTime(1);
+        await t.finishInProgressScheduledFunctions();
+      };
+      const notices = () => t.run(async (ctx) => (await ctx.db.query("notifications").take(20)).filter((row) => row.ruleKey === "remote_return"));
+      const day = 86_400_000;
+      const id = await admin.mutation(api.remoteReturns.request, { ...request, dueDay: "2026-12-02", email: "lee@example.org" });
+      await advance(day);
+      expect(subjects).toEqual(["Please return your equipment"]);
+      expect((await t.run((ctx) => ctx.db.get(id)))?.emailStatus).toBe("sent");
+      expect(await notices()).toHaveLength(0);
+      await advance(2 * day);
+      expect(subjects[1]).toMatch(/overdue/);
+      expect(await notices()).toHaveLength(1);
+      await admin.mutation(api.remoteReturns.advance, { ...keys, status: "shipped", tracking: "ABC" });
+      await advance(7 * day);
+      expect(subjects).toHaveLength(2);
+      expect(await notices()).toHaveLength(2);
+      await admin.mutation(api.remoteReturns.advance, { ...keys, status: "received" });
+      await advance(7 * day);
+      expect(await notices()).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    }
+  });
+
+  test("cancellation stops a scheduled reminder and blocks status changes", async () => {
+    const { admin, t, request, keys, checklistId } = await remoteSetup();
+    const id = await admin.mutation(api.remoteReturns.request, request);
+    await admin.mutation(api.lifecycle.close, { checklistId, outcome: "cancelled" });
+    await t.mutation(internal.remoteReturns.remind, { id, revision: 1 });
+    expect((await t.run((ctx) => ctx.db.get(id)))?.remindedAt).toBeUndefined();
+    expect((await t.run((ctx) => ctx.db.get(keys.assignmentId)))?.returnRequestedAt).toBeUndefined();
+    await expect(admin.mutation(api.remoteReturns.advance, { ...keys, status: "received" })).rejects.toThrow(/open offboarding/);
   });
 });

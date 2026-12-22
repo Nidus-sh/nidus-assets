@@ -390,6 +390,7 @@ const STEPS: Step[] = [
   { table: "discoveryCandidates", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("discoveryCandidates").withIndex("by_company_source_external", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   // Optional modules. Children before parents, all before assets.
   { table: "lifecycleTasks", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("lifecycleTasks").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "remoteReturns", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("remoteReturns").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "returnReceipts", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("returnReceipts").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "lifecycleChecklists", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("lifecycleChecklists").withIndex("by_company_and_status", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "lifecycleTemplates", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("lifecycleTemplates").withIndex("by_company_and_kind", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },

@@ -11,6 +11,7 @@ import { routes } from "~/lib/routes";
 import { mailtoUrl } from "~/lib/safety";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
+import { RemoteReturns } from "./remote-returns";
 import { PersonReceipts } from "./receipts";
 import { InfoRow, Loading, Message, NavRow, FormScreen, Note, Section, SectionFooter } from "./ui";
 
@@ -19,7 +20,7 @@ type Subject = { kind: "account"; userId: string } | { kind: "directory"; person
 /** Who someone is, what they hold, what stock they were issued, and their receipts. */
 export function PersonDetail({ subject, personId }: { subject: Subject; personId: string | null }) {
   const router = useRouter();
-  const { can } = useSession();
+  const { can, has } = useSession();
   const theme = useTheme();
   const recents = useRecents();
   const { run } = useRun();
@@ -166,6 +167,8 @@ export function PersonDetail({ subject, personId }: { subject: Subject; personId
             ))}
           </Section>
         ) : null}
+
+        {personId && has("lifecycle") && can("people.read") ? <RemoteReturns personId={personId as Id<"directoryPeople">} /> : null}
 
         <Section title={`Holding (${current.length})`}>
           {current.length === 0 ? <InfoRow label="No equipment" value="" /> : null}

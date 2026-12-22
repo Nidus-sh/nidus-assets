@@ -478,102 +478,110 @@ export async function assignAsset(
   };
 }
 
+const returnArgs = {
+  assetId: v.id("assets"),
+  returnCondition: v.optional(assetCondition),
+  locationId: v.optional(v.id("locations")),
+  notes: v.optional(v.string()),
+};
+
 export const returnToStock = mutation({
-  args: {
-    assetId: v.id("assets"),
-    returnCondition: v.optional(assetCondition),
-    locationId: v.optional(v.id("locations")),
-    notes: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    const access = await requireScoped(ctx, "assets.assign");
-    const asset = await requireCompanyDoc(
-      await ctx.db.get(args.assetId),
-      access.company._id,
-      "Asset was not found.",
-    );
-    assertInScope(
-      access.scope,
-      asset.locationId,
-      denialFor(access, "custody.returned"),
-      "That asset is in a location outside the ones you can work in.",
-    );
-    const active = await ctx.db
-      .query("custodyAssignments")
-      .withIndex("by_company_asset_status", (q) =>
-        q.eq("tenantId", access.company._id).eq("assetId", asset._id).eq("status", "active"),
-      )
-      .take(2);
-    const assignment = active[0];
-    if (!assignment) {
-      throw itamError("BAD_REQUEST", "This asset has no active assignment.");
-    }
-    let locationId = asset.locationId;
-    if (args.locationId) {
-      const location = await requireCompanyDoc(
-        await ctx.db.get(args.locationId),
-        access.company._id,
-        "Location was not found.",
-      );
-      if (location.isArchived) {
-        throw itamError("BAD_REQUEST", "That location is archived.");
-      }
-      assertInScope(access.scope, location._id, denialFor(access, "custody.returned"), "Choose a location you can work in.");
-      locationId = location._id;
-    }
-    const now = Date.now();
-    await ctx.db.patch(assignment._id, {
-      status: "returned",
-      returnedAt: now,
-      ...(args.returnCondition ? { returnCondition: args.returnCondition } : {}),
-      ...(args.notes?.trim() ? { notes: args.notes.trim().slice(0, 400) } : {}),
-      ...(locationId ? { locationId } : {}),
-    });
-    await expirePending(ctx, access.company._id, assignment._id);
-    await ctx.db.patch(asset._id, {
-      assigneeId: undefined,
-      assigneePersonId: undefined,
-      assigneeLocationId: undefined,
-      status: "in_stock",
-      updatedAt: now,
-      ...(args.returnCondition ? { condition: args.returnCondition } : {}),
-      ...(locationId ? { locationId } : {}),
-    });
-    if (args.locationId && args.locationId !== asset.locationId) {
-      await ctx.db.insert("assetTransfers", {
-        tenantId: access.company._id,
-        assetId: asset._id,
-        toLocationId: args.locationId,
-        actorUserId: access.user._id,
-        createdAt: now,
-        ...(asset.locationId ? { fromLocationId: asset.locationId } : {}),
-        note: "Returned with the asset",
-      });
-    }
-    await writeAudit(ctx, {
-      tenantId: access.company._id,
-      actorUserId: access.user._id,
-      action: "custody.returned",
-      entityTable: "assets",
-      entityId: asset._id,
-      beforeJson: JSON.stringify({
-        status: asset.status,
-        assigneeId: asset.assigneeId ?? null,
-        assigneePersonId: asset.assigneePersonId ?? null,
-        assigneeLocationId: asset.assigneeLocationId ?? null,
-        isArchived: asset.isArchived,
-      }),
-      afterJson: JSON.stringify({
-        status: "in_stock",
-        assigneeId: null,
-        assignmentId: assignment._id,
-        isArchived: asset.isArchived,
-        preserved: true,
-      }),
-    });
-    return { assignmentId: assignment._id };
-  },
+  args: returnArgs,
+  returns: v.object({ assignmentId: v.id("custodyAssignments") }),
+  handler: (ctx, args) => checkInAsset(ctx, args),
 });
+
+export async function checkInAsset(ctx: MutationCtx, args: ObjectType<typeof returnArgs>, expected?: Id<"custodyAssignments">) {
+  const access = await requireScoped(ctx, "assets.assign");
+  const asset = await requireCompanyDoc(
+    await ctx.db.get(args.assetId),
+    access.company._id,
+    "Asset was not found.",
+  );
+  assertInScope(
+    access.scope,
+    asset.locationId,
+    denialFor(access, "custody.returned"),
+    "That asset is in a location outside the ones you can work in.",
+  );
+  const active = await ctx.db
+    .query("custodyAssignments")
+    .withIndex("by_company_asset_status", (q) =>
+      q.eq("tenantId", access.company._id).eq("assetId", asset._id).eq("status", "active"),
+    )
+    .take(2);
+  const assignment = active[0];
+  if (!assignment) {
+    throw itamError("BAD_REQUEST", "This asset has no active assignment.");
+  }
+  if (expected && (assignment._id !== expected || active.length !== 1)) {
+    throw itamError("CONFLICT", "The assignment changed. Reload the checklist.");
+  }
+  let locationId = asset.locationId;
+  if (args.locationId) {
+    const location = await requireCompanyDoc(
+      await ctx.db.get(args.locationId),
+      access.company._id,
+      "Location was not found.",
+    );
+    if (location.isArchived) {
+      throw itamError("BAD_REQUEST", "That location is archived.");
+    }
+    assertInScope(access.scope, location._id, denialFor(access, "custody.returned"), "Choose a location you can work in.");
+    locationId = location._id;
+  }
+  const now = Date.now();
+  await ctx.db.patch(assignment._id, {
+    status: "returned",
+    returnedAt: now,
+    ...(args.returnCondition ? { returnCondition: args.returnCondition } : {}),
+    ...(args.notes?.trim() ? { notes: args.notes.trim().slice(0, 400) } : {}),
+    ...(locationId ? { locationId } : {}),
+  });
+  await expirePending(ctx, access.company._id, assignment._id);
+  await ctx.db.patch(asset._id, {
+    assigneeId: undefined,
+    assigneePersonId: undefined,
+    assigneeLocationId: undefined,
+    status: "in_stock",
+    updatedAt: now,
+    ...(args.returnCondition ? { condition: args.returnCondition } : {}),
+    ...(locationId ? { locationId } : {}),
+  });
+  if (args.locationId && args.locationId !== asset.locationId) {
+    await ctx.db.insert("assetTransfers", {
+      tenantId: access.company._id,
+      assetId: asset._id,
+      toLocationId: args.locationId,
+      actorUserId: access.user._id,
+      createdAt: now,
+      ...(asset.locationId ? { fromLocationId: asset.locationId } : {}),
+      note: "Returned with the asset",
+    });
+  }
+  await writeAudit(ctx, {
+    tenantId: access.company._id,
+    actorUserId: access.user._id,
+    action: "custody.returned",
+    entityTable: "assets",
+    entityId: asset._id,
+    beforeJson: JSON.stringify({
+      status: asset.status,
+      assigneeId: asset.assigneeId ?? null,
+      assigneePersonId: asset.assigneePersonId ?? null,
+      assigneeLocationId: asset.assigneeLocationId ?? null,
+      isArchived: asset.isArchived,
+    }),
+    afterJson: JSON.stringify({
+      status: "in_stock",
+      assigneeId: null,
+      assignmentId: assignment._id,
+      isArchived: asset.isArchived,
+      preserved: true,
+    }),
+  });
+  return { assignmentId: assignment._id };
+}
 
 export const signAcknowledgment = mutation({
   args: {

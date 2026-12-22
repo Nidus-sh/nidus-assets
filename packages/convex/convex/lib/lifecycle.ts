@@ -14,23 +14,23 @@ export async function heldAssets(ctx: Reader, person: Doc<"directoryPeople">) {
     rows.push(
       ...(await ctx.db
         .query("custodyAssignments")
-        .withIndex("by_company_and_assignee", (q) => q.eq("tenantId", person.tenantId).eq("assigneeId", userId))
+        .withIndex("by_user_status", (q) => q.eq("tenantId", person.tenantId).eq("assigneeId", userId).eq("status", "active"))
         .take(200)),
     );
   }
   rows.push(
     ...(await ctx.db
       .query("custodyAssignments")
-      .withIndex("by_company_and_assignee_person", (q) => q.eq("tenantId", person.tenantId).eq("assigneePersonId", person._id))
+      .withIndex("by_person_status", (q) => q.eq("tenantId", person.tenantId).eq("assigneePersonId", person._id).eq("status", "active"))
       .take(200)),
   );
   const seen = new Set<string>();
-  const assets: Array<{ assetId: Id<"assets">; assetTag: string; name: string }> = [];
+  const assets: Array<{ assignmentId: Id<"custodyAssignments">; locationId?: Id<"locations">; assetId: Id<"assets">; assetTag: string; name: string }> = [];
   for (const row of rows) {
     if (row.status !== "active" || seen.has(row.assetId)) continue;
     seen.add(row.assetId);
     const asset = await ctx.db.get(row.assetId);
-    if (asset && asset.tenantId === person.tenantId) assets.push({ assetId: asset._id, assetTag: asset.assetTag, name: asset.name });
+    if (asset && asset.tenantId === person.tenantId) assets.push({ assignmentId: row._id, locationId: asset.locationId, assetId: asset._id, assetTag: asset.assetTag, name: asset.name });
   }
   return assets.sort((left, right) => left.assetTag.localeCompare(right.assetTag));
 }
@@ -40,14 +40,14 @@ export async function holdsAnyAsset(ctx: Reader, person: Doc<"directoryPeople">)
   const queries = [
     ctx.db
       .query("custodyAssignments")
-      .withIndex("by_company_and_assignee_person", (q) => q.eq("tenantId", person.tenantId).eq("assigneePersonId", person._id)),
+      .withIndex("by_person_status", (q) => q.eq("tenantId", person.tenantId).eq("assigneePersonId", person._id).eq("status", "active")),
   ];
   if (person.userId) {
     const userId = person.userId;
     queries.push(
       ctx.db
         .query("custodyAssignments")
-        .withIndex("by_company_and_assignee", (q) => q.eq("tenantId", person.tenantId).eq("assigneeId", userId)),
+        .withIndex("by_user_status", (q) => q.eq("tenantId", person.tenantId).eq("assigneeId", userId).eq("status", "active")),
     );
   }
   for (const query of queries) {
@@ -84,15 +84,15 @@ export async function returnedAssetsSince(ctx: Reader, person: Doc<"directoryPeo
     rows.push(
       ...(await ctx.db
         .query("custodyAssignments")
-        .withIndex("by_company_and_assignee", (q) => q.eq("tenantId", person.tenantId).eq("assigneeId", userId))
-        .take(500)),
+        .withIndex("by_user_status", (q) => q.eq("tenantId", person.tenantId).eq("assigneeId", userId).eq("status", "returned").gte("returnedAt", since))
+        .order("desc").take(500)),
     );
   }
   rows.push(
     ...(await ctx.db
       .query("custodyAssignments")
-      .withIndex("by_company_and_assignee_person", (q) => q.eq("tenantId", person.tenantId).eq("assigneePersonId", person._id))
-      .take(500)),
+      .withIndex("by_person_status", (q) => q.eq("tenantId", person.tenantId).eq("assigneePersonId", person._id).eq("status", "returned").gte("returnedAt", since))
+      .order("desc").take(500)),
   );
   const items: Array<{ assetId: Id<"assets">; assetTag: string; name: string; returnedAt: number; condition?: string }> = [];
   const seen = new Set<string>();
@@ -131,11 +131,10 @@ export async function heldSeats(ctx: Reader, person: Doc<"directoryPeople">) {
 }
 
 export async function openChecklistFor(ctx: Reader, personId: Id<"directoryPeople">, kind: LifecycleKind) {
-  const rows = await ctx.db
+  return await ctx.db
     .query("lifecycleChecklists")
-    .withIndex("by_person", (q) => q.eq("personId", personId))
-    .take(50);
-  return rows.find((row) => row.kind === kind && row.status === "open") ?? null;
+    .withIndex("by_person_kind_status", (q) => q.eq("personId", personId).eq("kind", kind).eq("status", "open"))
+    .first();
 }
 
 export async function startChecklist(
