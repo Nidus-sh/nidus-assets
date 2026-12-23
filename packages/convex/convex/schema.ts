@@ -2784,4 +2784,56 @@ export default defineSchema({
   })
     .index("by_key_and_window", ["key", "windowStart"])
     .index("by_window", ["windowStart"]),
+
+  /** Dynamically registered OAuth 2.1 clients (ChatGPT, Claude, etc.) for /api/mcp. */
+  mcpOAuthClients: defineTable({
+    clientId: v.string(),
+    clientName: v.string(),
+    redirectUris: v.array(v.string()),
+    grantTypes: v.array(v.string()),
+    tokenEndpointAuthMethod: v.string(),
+    clientUri: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_client_id", ["clientId"])
+    .index("by_created", ["createdAt"]),
+
+  /** Short-lived one-time PKCE authorization codes for /oauth/authorize -> /oauth/token. */
+  mcpOAuthCodes: defineTable({
+    tenantId: v.id("tenants"),
+    userId: v.id("users"),
+    clientId: v.string(),
+    codeHash: v.string(),
+    redirectUri: v.string(),
+    codeChallenge: v.string(),
+    scopes: v.array(v.string()),
+    resource: v.optional(v.string()),
+    expiresAt: v.number(),
+    usedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_code_hash", ["codeHash"])
+    .index("by_company", ["tenantId"])
+    .index("by_expires", ["expiresAt"]),
+
+  /** Per-user OAuth 2.1 access and refresh tokens for /api/mcp (hashed at rest). */
+  mcpOAuthTokens: defineTable({
+    tenantId: v.id("tenants"),
+    userId: v.id("users"),
+    clientId: v.string(),
+    clientName: v.string(),
+    accessTokenHash: v.string(),
+    refreshTokenHash: v.string(),
+    scopes: v.array(v.string()),
+    accessExpiresAt: v.number(),
+    refreshExpiresAt: v.number(),
+    lastUsedAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_access_hash", ["accessTokenHash"])
+    .index("by_refresh_hash", ["refreshTokenHash"])
+    .index("by_company", ["tenantId"])
+    .index("by_company_and_user", ["tenantId", "userId"])
+    .index("by_refresh_expires", ["refreshExpiresAt"]),
 });

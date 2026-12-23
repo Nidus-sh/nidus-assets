@@ -18,6 +18,7 @@ crons.interval("scheduled reports", { minutes: 15 }, internal.reportSchedules.ru
 crons.interval("error code cleanup", { hours: 24 }, internal.clientErrors.prune, {});
 crons.interval("vehicle service reminders", { hours: 24 }, internal.vehicles.remindService, {});
 crons.interval("prune webhook deliveries", { hours: 24 }, internal.publicApi.pruneDeliveries, {});
+crons.interval("prune expired MCP OAuth tokens", { hours: 24 }, internal.mcpOAuth.pruneExpired, {});
 crons.interval("rate limit cleanup", { hours: 24 }, internal.mileageRoute.pruneRateLimits, {});
 crons.interval("signup request cleanup", { hours: 24 }, internal.signup.pruneRequests, {});
 crons.interval("billing usage recount", { hours: 1 }, internal.billing.refreshAllUsage, {});

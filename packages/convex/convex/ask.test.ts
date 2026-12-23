@@ -14,6 +14,7 @@ const plan = {
   source: "assets",
   chatKind: "",
   term: "",
+  relatedTerms: [] as string[],
   location: "",
   holder: "",
   project: "",
@@ -350,4 +351,67 @@ test("multi-turn chat history passes only sanitized plans and chat intents reply
   expect(sentBody).toContain("Show laptops");
   expect(sentBody).not.toContain("SECRET-ASSET-99");
   expect(sentBody).not.toContain("not-json");
+});
+
+test("inferred brand/product relatedTerms suggest close matches like Magic Eraser -> Mr. Clean", async () => {
+  const { admin } = await bootTwoCompanies(["projects"]);
+  const args = await setup(admin);
+  const { locationId } = await admin.mutation(api.locations.create, { name: "Supply Closet", kind: "room" });
+  const { stockItemId } = await admin.mutation(api.stock.create, { name: "Mr. Clean", sku: "CLEAN-1" });
+  await admin.mutation(api.stock.move, {
+    stockItemId,
+    movementType: "receipt",
+    quantity: 4,
+    toLocationId: locationId,
+  });
+  await admin.mutation(api.projects.create, {
+    name: "St. Mary's Move",
+    status: "active",
+    members: [],
+    locationIds: [locationId],
+  });
+
+  vi.spyOn(globalThis, "fetch")
+    // Asking about Magic Eraser in stock infers "mr clean"
+    .mockResolvedValueOnce(
+      response({
+        source: "stock",
+        term: "magic eraser",
+        relatedTerms: ["mr clean", "melamine sponge", "sponge"],
+      }),
+    )
+    // Even if LLM guesses "assets", cross-source fallback finds Mr. Clean in stock!
+    .mockResolvedValueOnce(
+      response({
+        source: "assets",
+        term: "magic eraser",
+        relatedTerms: ["mr clean", "melamine sponge"],
+      }),
+    )
+    // Partial multi-word fallback when one extra word isn't in the project name
+    .mockResolvedValueOnce(
+      response({
+        source: "projects",
+        term: "St. Mary's Building",
+        relatedTerms: [],
+      }),
+    );
+
+  const res1 = await admin.action(api.ask.ask, { ...args, question: "Do we have any magic eraser?" });
+  expect(res1.count).toBe(1);
+  expect(res1.rows[0]).toMatchObject({ kind: "stock", id: stockItemId, title: "CLEAN-1 · Mr. Clean" });
+  expect(res1.reply).toContain("doesn't show");
+  expect(res1.reply).toContain("did you mean Mr. Clean?");
+  expect(res1.filters).toContain("No exact match for “magic eraser”");
+  expect(res1.suggestions).toContain("Show Mr. Clean");
+
+  const res2 = await admin.action(api.ask.ask, { ...args, question: "Any magic eraser?" });
+  expect(res2.count).toBe(1);
+  expect(res2.rows[0]).toMatchObject({ kind: "stock", id: stockItemId });
+  expect(res2.reply).toContain("did you mean Mr. Clean?");
+
+  const res3 = await admin.action(api.ask.ask, { ...args, question: "Find St. Mary's Building project" });
+  expect(res3.count).toBe(1);
+  expect(res3.rows[0]?.kind).toBe("project");
+  expect(res3.reply).toContain("did you mean St. Mary's Move?");
 });

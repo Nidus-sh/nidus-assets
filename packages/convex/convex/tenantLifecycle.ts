@@ -461,6 +461,8 @@ const STEPS: Step[] = [
   { table: "companyBilling", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("companyBilling").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "billingGrants", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("billingGrants").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "stripeEvents", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("stripeEvents").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "mcpOAuthCodes", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("mcpOAuthCodes").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "mcpOAuthTokens", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("mcpOAuthTokens").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   // Last, so the company's history survives until everything else is gone.
   { table: "auditEvents", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("auditEvents").withIndex("by_company_and_created", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
 ];

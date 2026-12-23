@@ -1,0 +1,258 @@
+import { bytesToBase64Url } from "@itam/shared";
+import { expect, test } from "vitest";
+import { bootTwoCompanies, makeAsset } from "../test/kit";
+import { api, internal } from "./_generated/api";
+import { handleMcpHttp, handleOAuthHttp, type McpRunner } from "./lib/mcpHttp";
+
+type TestCtx = Awaited<ReturnType<typeof bootTwoCompanies>>["t"];
+
+function runnerFor(t: TestCtx): McpRunner {
+  return {
+    runQuery: ((ref: Parameters<TestCtx["query"]>[0], args: Parameters<TestCtx["query"]>[1]) =>
+      t.query(ref, args)) as McpRunner["runQuery"],
+    runMutation: ((ref: Parameters<TestCtx["mutation"]>[0], args: Parameters<TestCtx["mutation"]>[1]) =>
+      t.mutation(ref, args)) as McpRunner["runMutation"],
+  };
+}
+
+async function s256(verifier: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return bytesToBase64Url(new Uint8Array(digest));
+}
+
+test("unauthenticated /api/mcp advertises RFC 9728 WWW-Authenticate metadata", async () => {
+  const { t } = await bootTwoCompanies(["api"]);
+  const res = await handleMcpHttp(
+    runnerFor(t),
+    new Request("https://acme.nidus.sh/api/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    }),
+  );
+  expect(res.status).toBe(401);
+  expect(res.headers.get("www-authenticate")).toBe(
+    'Bearer resource_metadata="https://acme.nidus.sh/.well-known/oauth-protected-resource"',
+  );
+});
+
+test("OAuth 2.1 DCR, PKCE S256, per-user location scope, refresh rotation, and admin revocation", async () => {
+  const { t, admin, tech, userId } = await bootTwoCompanies(["api", "projects", "licenses"]);
+  const runner = runnerFor(t);
+
+  // Reject insecure redirect URI
+  const badDcr = await handleOAuthHttp(
+    runner,
+    new Request("https://acme.nidus.sh/oauth/register", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client_name: "Evil", redirect_uris: ["http://evil.example/cb"] }),
+    }),
+  );
+  expect(badDcr.status).toBe(400);
+
+  // Register ChatGPT client
+  const redirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
+  const dcrRes = await handleOAuthHttp(
+    runner,
+    new Request("https://acme.nidus.sh/oauth/register", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client_name: "ChatGPT", redirect_uris: [redirectUri] }),
+    }),
+  );
+  expect(dcrRes.status).toBe(201);
+  const client = (await dcrRes.json()) as { client_id: string; client_name: string };
+  expect(client.client_id.startsWith("ndc_")).toBe(true);
+
+  // Set up two locations and scope tech to North only
+  const { locationId: northId } = await admin.mutation(api.locations.create, { name: "North", kind: "office" });
+  const { locationId: southId } = await admin.mutation(api.locations.create, { name: "South", kind: "office" });
+  const northAsset = await makeAsset(admin, "NORTH-1");
+  const southAsset = await makeAsset(admin, "SOUTH-1");
+  await t.run(async (ctx) => {
+    await ctx.db.patch(northAsset, { locationId: northId });
+    await ctx.db.patch(southAsset, { locationId: southId });
+  });
+  const techUserId = await userId("ba-tech");
+  await admin.mutation(api.companyUsers.setLocationScope, { userId: techUserId, locationIds: [northId] });
+
+  // PKCE flow as tech user
+  const verifier = "nidus-pkce-verifier-0123456789abcdefghijklmnopqrstuvwxyz";
+  const challenge = await s256(verifier);
+
+  const described = await tech.query(api.mcpOAuth.describeAuthorization, {
+    clientId: client.client_id,
+    redirectUri,
+    codeChallenge: challenge,
+    codeChallengeMethod: "S256",
+  });
+  expect(described.ok).toBe(true);
+  if (!described.ok) return;
+  expect(described.client.name).toBe("ChatGPT");
+  expect(described.allowedScopes).toContain("assets.read");
+
+  const { code } = await tech.mutation(api.mcpOAuth.approveAuthorization, {
+    clientId: client.client_id,
+    redirectUri,
+    codeChallenge: challenge,
+    codeChallengeMethod: "S256",
+    scopes: ["assets.read", "assets.write", "licenses.read"],
+  });
+
+  // Wrong PKCE verifier fails
+  const wrongPkce = await handleOAuthHttp(
+    runner,
+    new Request("https://acme.nidus.sh/oauth/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: client.client_id,
+        code,
+        redirect_uri: redirectUri,
+        code_verifier: "wrong-verifier-0123456789abcdefghijklmnopqrstuvwxyz",
+      }).toString(),
+    }),
+  );
+  expect(wrongPkce.status).toBe(400);
+
+  // Valid PKCE verifier succeeds
+  const tokenRes = await handleOAuthHttp(
+    runner,
+    new Request("https://acme.nidus.sh/oauth/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: client.client_id,
+        code,
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
+      }).toString(),
+    }),
+  );
+  expect(tokenRes.status).toBe(200);
+  const tokens = (await tokenRes.json()) as { access_token: string; refresh_token: string; token_type: string };
+  expect(tokens.access_token.startsWith("ndo_")).toBe(true);
+  expect(tokens.refresh_token.startsWith("ndr_")).toBe(true);
+
+  // Code cannot be replayed
+  const replay = await handleOAuthHttp(
+    runner,
+    new Request("https://acme.nidus.sh/oauth/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: client.client_id,
+        code,
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
+      }).toString(),
+    }),
+  );
+  expect(replay.status).toBe(400);
+
+  // Call MCP search_assets as scoped tech: only NORTH-1 is visible!
+  const searchRes = await handleMcpHttp(
+    runner,
+    new Request("https://acme.nidus.sh/api/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${tokens.access_token}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "search_assets", arguments: {} },
+      }),
+    }),
+  );
+  expect(searchRes.status).toBe(200);
+  const searchJson = (await searchRes.json()) as { result: { structuredContent: { assets: Array<{ assetTag: string }> } } };
+  expect(searchJson.result.structuredContent.assets.map((a) => a.assetTag)).toEqual(["NORTH-1"]);
+
+  // Direct lookup of SOUTH-1 is hidden by location scope
+  const southLookup = await handleMcpHttp(
+    runner,
+    new Request("https://acme.nidus.sh/api/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${tokens.access_token}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "get_asset", arguments: { assetTag: "SOUTH-1" } },
+      }),
+    }),
+  );
+  const southJson = (await southLookup.json()) as { result: { isError?: boolean } };
+  expect(southJson.result.isError).toBe(true);
+
+  // Company-wide license search is denied for location-scoped user
+  const licLookup = await handleMcpHttp(
+    runner,
+    new Request("https://acme.nidus.sh/api/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${tokens.access_token}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "search_licenses", arguments: {} },
+      }),
+    }),
+  );
+  const licJson = (await licLookup.json()) as { result: { isError?: boolean } };
+  expect(licJson.result.isError).toBe(true);
+
+  // Refresh token rotates both access and refresh tokens
+  const refreshRes = await handleOAuthHttp(
+    runner,
+    new Request("https://acme.nidus.sh/oauth/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: client.client_id,
+        refresh_token: tokens.refresh_token,
+      }).toString(),
+    }),
+  );
+  expect(refreshRes.status).toBe(200);
+  const rotated = (await refreshRes.json()) as { access_token: string; refresh_token: string };
+  expect(rotated.access_token).not.toBe(tokens.access_token);
+  expect(rotated.refresh_token).not.toBe(tokens.refresh_token);
+
+  // Admin sees connection and revokes it
+  const listed = await admin.query(api.mcpOAuth.listConnections, {});
+  expect(listed.connections).toHaveLength(1);
+  expect(listed.connections[0]!.clientName).toBe("ChatGPT");
+  await admin.mutation(api.mcpOAuth.revokeConnection, { tokenId: listed.connections[0]!.id });
+
+  // Revoked token is immediately rejected with 401 + WWW-Authenticate
+  const afterRevoke = await handleMcpHttp(
+    runner,
+    new Request("https://acme.nidus.sh/api/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${rotated.access_token}`,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "ping" }),
+    }),
+  );
+  expect(afterRevoke.status).toBe(401);
+
+  // Prune runs cleanly
+  await t.mutation(internal.mcpOAuth.pruneExpired, {});
+});

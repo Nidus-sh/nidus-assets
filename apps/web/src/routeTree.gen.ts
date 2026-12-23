@@ -37,9 +37,10 @@ import { Route as UnsubscribeRouteImport } from './routes/unsubscribe'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as DotwellKnownAppleAppSiteAssociationRouteImport } from './routes/[.]well-known.apple-app-site-association'
 import { Route as DotwellKnownAssetlinksDotjsonRouteImport } from './routes/[.]well-known.assetlinks[.]json'
+import { Route as DotwellKnownOauthAuthorizationServerRouteImport } from './routes/[.]well-known.oauth-authorization-server'
+import { Route as DotwellKnownOauthProtectedResourceRouteImport } from './routes/[.]well-known.oauth-protected-resource'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
 import { Route as AppApprovalsRouteImport } from './routes/_app/approvals'
-import { Route as AppAskRouteImport } from './routes/_app/ask'
 import { Route as AppAssetsRouteImport } from './routes/_app/assets'
 import { Route as AppBudgetsRouteImport } from './routes/_app/budgets'
 import { Route as AppBugReportsRouteImport } from './routes/_app/bug-reports'
@@ -81,12 +82,17 @@ import { Route as FeaturesCustodyAuditRouteImport } from './routes/features.cust
 import { Route as FeaturesMobileScanningRouteImport } from './routes/features.mobile-scanning'
 import { Route as FeaturesReportsAlertsRouteImport } from './routes/features.reports-alerts'
 import { Route as FilesSplatRouteImport } from './routes/files.$'
+import { Route as OauthAuthorizeRouteImport } from './routes/oauth/authorize'
+import { Route as OauthRegisterRouteImport } from './routes/oauth/register'
+import { Route as OauthRevokeRouteImport } from './routes/oauth/revoke'
+import { Route as OauthTokenRouteImport } from './routes/oauth/token'
 import { Route as PlatformConsoleRouteImport } from './routes/platform/_console'
 import { Route as PlatformAcceptInviteRouteImport } from './routes/platform/accept-invite'
 import { Route as PlatformForgotPasswordRouteImport } from './routes/platform/forgot-password'
 import { Route as PlatformResetPasswordRouteImport } from './routes/platform/reset-password'
 import { Route as PlatformSignInRouteImport } from './routes/platform/sign-in'
 import { Route as StartConfirmRouteImport } from './routes/start_.confirm'
+import { Route as DotwellKnownOauthProtectedResourceSplatRouteImport } from './routes/[.]well-known.oauth-protected-resource.$'
 import { Route as AppAdminAiRouteImport } from './routes/_app/admin/ai'
 import { Route as AppAdminAlertsRouteImport } from './routes/_app/admin/alerts'
 import { Route as AppAdminApiRouteImport } from './routes/_app/admin/api'
@@ -281,6 +287,18 @@ const DotwellKnownAssetlinksDotjsonRoute =
     path: '/.well-known/assetlinks.json',
     getParentRoute: () => rootRouteImport,
   } as any)
+const DotwellKnownOauthAuthorizationServerRoute =
+  DotwellKnownOauthAuthorizationServerRouteImport.update({
+    id: '/.well-known/oauth-authorization-server',
+    path: '/.well-known/oauth-authorization-server',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const DotwellKnownOauthProtectedResourceRoute =
+  DotwellKnownOauthProtectedResourceRouteImport.update({
+    id: '/.well-known/oauth-protected-resource',
+    path: '/.well-known/oauth-protected-resource',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AppAdminRouteRoute = AppAdminRouteRouteImport.update({
   id: '/admin',
   path: '/admin',
@@ -289,11 +307,6 @@ const AppAdminRouteRoute = AppAdminRouteRouteImport.update({
 const AppApprovalsRoute = AppApprovalsRouteImport.update({
   id: '/approvals',
   path: '/approvals',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppAskRoute = AppAskRouteImport.update({
-  id: '/ask',
-  path: '/ask',
   getParentRoute: () => AppRoute,
 } as any)
 const AppAssetsRoute = AppAssetsRouteImport.update({
@@ -501,6 +514,26 @@ const FilesSplatRoute = FilesSplatRouteImport.update({
   path: '/files/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OauthAuthorizeRoute = OauthAuthorizeRouteImport.update({
+  id: '/oauth/authorize',
+  path: '/oauth/authorize',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthRegisterRoute = OauthRegisterRouteImport.update({
+  id: '/oauth/register',
+  path: '/oauth/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthRevokeRoute = OauthRevokeRouteImport.update({
+  id: '/oauth/revoke',
+  path: '/oauth/revoke',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthTokenRoute = OauthTokenRouteImport.update({
+  id: '/oauth/token',
+  path: '/oauth/token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PlatformConsoleRoute = PlatformConsoleRouteImport.update({
   id: '/platform/_console',
   path: '/platform',
@@ -531,6 +564,12 @@ const StartConfirmRoute = StartConfirmRouteImport.update({
   path: '/start/confirm',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownOauthProtectedResourceSplatRoute =
+  DotwellKnownOauthProtectedResourceSplatRouteImport.update({
+    id: '/$',
+    path: '/$',
+    getParentRoute: () => DotwellKnownOauthProtectedResourceRoute,
+  } as any)
 const AppAdminAiRoute = AppAdminAiRouteImport.update({
   id: '/ai',
   path: '/ai',
@@ -831,8 +870,9 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
+  '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   '/approvals': typeof AppApprovalsRoute
-  '/ask': typeof AppAskRoute
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
   '/bug-reports': typeof AppBugReportsRoute
@@ -872,6 +912,10 @@ export interface FileRoutesByFullPath {
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
   '/features/reports-alerts': typeof FeaturesReportsAlertsRoute
   '/files/$': typeof FilesSplatRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/oauth/register': typeof OauthRegisterRoute
+  '/oauth/revoke': typeof OauthRevokeRoute
+  '/oauth/token': typeof OauthTokenRoute
   '/platform': typeof PlatformConsoleRouteWithChildren
   '/platform/accept-invite': typeof PlatformAcceptInviteRoute
   '/platform/forgot-password': typeof PlatformForgotPasswordRoute
@@ -880,6 +924,7 @@ export interface FileRoutesByFullPath {
   '/start/confirm': typeof StartConfirmRoute
   '/doc/': typeof DocIndexRoute
   '/features/': typeof FeaturesIndexRoute
+  '/.well-known/oauth-protected-resource/$': typeof DotwellKnownOauthProtectedResourceSplatRoute
   '/admin/ai': typeof AppAdminAiRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
   '/admin/api': typeof AppAdminApiRoute
@@ -962,8 +1007,9 @@ export interface FileRoutesByTo {
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
+  '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   '/approvals': typeof AppApprovalsRoute
-  '/ask': typeof AppAskRoute
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
   '/bug-reports': typeof AppBugReportsRoute
@@ -1003,6 +1049,10 @@ export interface FileRoutesByTo {
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
   '/features/reports-alerts': typeof FeaturesReportsAlertsRoute
   '/files/$': typeof FilesSplatRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/oauth/register': typeof OauthRegisterRoute
+  '/oauth/revoke': typeof OauthRevokeRoute
+  '/oauth/token': typeof OauthTokenRoute
   '/platform/accept-invite': typeof PlatformAcceptInviteRoute
   '/platform/forgot-password': typeof PlatformForgotPasswordRoute
   '/platform/reset-password': typeof PlatformResetPasswordRoute
@@ -1010,6 +1060,7 @@ export interface FileRoutesByTo {
   '/start/confirm': typeof StartConfirmRoute
   '/doc': typeof DocIndexRoute
   '/features': typeof FeaturesIndexRoute
+  '/.well-known/oauth-protected-resource/$': typeof DotwellKnownOauthProtectedResourceSplatRoute
   '/admin/ai': typeof AppAdminAiRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
   '/admin/api': typeof AppAdminApiRoute
@@ -1094,8 +1145,9 @@ export interface FileRoutesById {
   '/_app/admin': typeof AppAdminRouteRouteWithChildren
   '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
+  '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   '/_app/approvals': typeof AppApprovalsRoute
-  '/_app/ask': typeof AppAskRoute
   '/_app/assets': typeof AppAssetsRouteWithChildren
   '/_app/budgets': typeof AppBudgetsRoute
   '/_app/bug-reports': typeof AppBugReportsRoute
@@ -1135,6 +1187,10 @@ export interface FileRoutesById {
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
   '/features/reports-alerts': typeof FeaturesReportsAlertsRoute
   '/files/$': typeof FilesSplatRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/oauth/register': typeof OauthRegisterRoute
+  '/oauth/revoke': typeof OauthRevokeRoute
+  '/oauth/token': typeof OauthTokenRoute
   '/platform/_console': typeof PlatformConsoleRouteWithChildren
   '/platform/accept-invite': typeof PlatformAcceptInviteRoute
   '/platform/forgot-password': typeof PlatformForgotPasswordRoute
@@ -1143,6 +1199,7 @@ export interface FileRoutesById {
   '/start_/confirm': typeof StartConfirmRoute
   '/doc/': typeof DocIndexRoute
   '/features/': typeof FeaturesIndexRoute
+  '/.well-known/oauth-protected-resource/$': typeof DotwellKnownOauthProtectedResourceSplatRoute
   '/_app/admin/ai': typeof AppAdminAiRoute
   '/_app/admin/alerts': typeof AppAdminAlertsRoute
   '/_app/admin/api': typeof AppAdminApiRoute
@@ -1227,8 +1284,9 @@ export interface FileRouteTypes {
     | '/admin'
     | '/.well-known/apple-app-site-association'
     | '/.well-known/assetlinks.json'
+    | '/.well-known/oauth-authorization-server'
+    | '/.well-known/oauth-protected-resource'
     | '/approvals'
-    | '/ask'
     | '/assets'
     | '/budgets'
     | '/bug-reports'
@@ -1268,6 +1326,10 @@ export interface FileRouteTypes {
     | '/features/mobile-scanning'
     | '/features/reports-alerts'
     | '/files/$'
+    | '/oauth/authorize'
+    | '/oauth/register'
+    | '/oauth/revoke'
+    | '/oauth/token'
     | '/platform'
     | '/platform/accept-invite'
     | '/platform/forgot-password'
@@ -1276,6 +1338,7 @@ export interface FileRouteTypes {
     | '/start/confirm'
     | '/doc/'
     | '/features/'
+    | '/.well-known/oauth-protected-resource/$'
     | '/admin/ai'
     | '/admin/alerts'
     | '/admin/api'
@@ -1358,8 +1421,9 @@ export interface FileRouteTypes {
     | '/admin'
     | '/.well-known/apple-app-site-association'
     | '/.well-known/assetlinks.json'
+    | '/.well-known/oauth-authorization-server'
+    | '/.well-known/oauth-protected-resource'
     | '/approvals'
-    | '/ask'
     | '/assets'
     | '/budgets'
     | '/bug-reports'
@@ -1399,6 +1463,10 @@ export interface FileRouteTypes {
     | '/features/mobile-scanning'
     | '/features/reports-alerts'
     | '/files/$'
+    | '/oauth/authorize'
+    | '/oauth/register'
+    | '/oauth/revoke'
+    | '/oauth/token'
     | '/platform/accept-invite'
     | '/platform/forgot-password'
     | '/platform/reset-password'
@@ -1406,6 +1474,7 @@ export interface FileRouteTypes {
     | '/start/confirm'
     | '/doc'
     | '/features'
+    | '/.well-known/oauth-protected-resource/$'
     | '/admin/ai'
     | '/admin/alerts'
     | '/admin/api'
@@ -1489,8 +1558,9 @@ export interface FileRouteTypes {
     | '/_app/admin'
     | '/.well-known/apple-app-site-association'
     | '/.well-known/assetlinks.json'
+    | '/.well-known/oauth-authorization-server'
+    | '/.well-known/oauth-protected-resource'
     | '/_app/approvals'
-    | '/_app/ask'
     | '/_app/assets'
     | '/_app/budgets'
     | '/_app/bug-reports'
@@ -1530,6 +1600,10 @@ export interface FileRouteTypes {
     | '/features/mobile-scanning'
     | '/features/reports-alerts'
     | '/files/$'
+    | '/oauth/authorize'
+    | '/oauth/register'
+    | '/oauth/revoke'
+    | '/oauth/token'
     | '/platform/_console'
     | '/platform/accept-invite'
     | '/platform/forgot-password'
@@ -1538,6 +1612,7 @@ export interface FileRouteTypes {
     | '/start_/confirm'
     | '/doc/'
     | '/features/'
+    | '/.well-known/oauth-protected-resource/$'
     | '/_app/admin/ai'
     | '/_app/admin/alerts'
     | '/_app/admin/api'
@@ -1621,6 +1696,8 @@ export interface RootRouteChildren {
   VerifyEmailRoute: typeof VerifyEmailRoute
   DotwellKnownAppleAppSiteAssociationRoute: typeof DotwellKnownAppleAppSiteAssociationRoute
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
+  DotwellKnownOauthAuthorizationServerRoute: typeof DotwellKnownOauthAuthorizationServerRoute
+  DotwellKnownOauthProtectedResourceRoute: typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   ApiContactRoute: typeof ApiContactRoute
   ApiMcpRoute: typeof ApiMcpRoute
   CompanyIconSlugRoute: typeof CompanyIconSlugRoute
@@ -1630,6 +1707,10 @@ export interface RootRouteChildren {
   FeaturesMobileScanningRoute: typeof FeaturesMobileScanningRoute
   FeaturesReportsAlertsRoute: typeof FeaturesReportsAlertsRoute
   FilesSplatRoute: typeof FilesSplatRoute
+  OauthAuthorizeRoute: typeof OauthAuthorizeRoute
+  OauthRegisterRoute: typeof OauthRegisterRoute
+  OauthRevokeRoute: typeof OauthRevokeRoute
+  OauthTokenRoute: typeof OauthTokenRoute
   PlatformConsoleRoute: typeof PlatformConsoleRouteWithChildren
   PlatformAcceptInviteRoute: typeof PlatformAcceptInviteRoute
   PlatformForgotPasswordRoute: typeof PlatformForgotPasswordRoute
@@ -1842,6 +1923,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DotwellKnownAssetlinksDotjsonRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/.well-known/oauth-authorization-server': {
+      id: '/.well-known/oauth-authorization-server'
+      path: '/.well-known/oauth-authorization-server'
+      fullPath: '/.well-known/oauth-authorization-server'
+      preLoaderRoute: typeof DotwellKnownOauthAuthorizationServerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/oauth-protected-resource': {
+      id: '/.well-known/oauth-protected-resource'
+      path: '/.well-known/oauth-protected-resource'
+      fullPath: '/.well-known/oauth-protected-resource'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/admin': {
       id: '/_app/admin'
       path: '/admin'
@@ -1854,13 +1949,6 @@ declare module '@tanstack/react-router' {
       path: '/approvals'
       fullPath: '/approvals'
       preLoaderRoute: typeof AppApprovalsRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/ask': {
-      id: '/_app/ask'
-      path: '/ask'
-      fullPath: '/ask'
-      preLoaderRoute: typeof AppAskRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/assets': {
@@ -2150,6 +2238,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FilesSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/oauth/authorize': {
+      id: '/oauth/authorize'
+      path: '/oauth/authorize'
+      fullPath: '/oauth/authorize'
+      preLoaderRoute: typeof OauthAuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/register': {
+      id: '/oauth/register'
+      path: '/oauth/register'
+      fullPath: '/oauth/register'
+      preLoaderRoute: typeof OauthRegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/revoke': {
+      id: '/oauth/revoke'
+      path: '/oauth/revoke'
+      fullPath: '/oauth/revoke'
+      preLoaderRoute: typeof OauthRevokeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/token': {
+      id: '/oauth/token'
+      path: '/oauth/token'
+      fullPath: '/oauth/token'
+      preLoaderRoute: typeof OauthTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/platform/_console': {
       id: '/platform/_console'
       path: '/platform'
@@ -2191,6 +2307,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/start/confirm'
       preLoaderRoute: typeof StartConfirmRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/oauth-protected-resource/$': {
+      id: '/.well-known/oauth-protected-resource/$'
+      path: '/$'
+      fullPath: '/.well-known/oauth-protected-resource/$'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceSplatRouteImport
+      parentRoute: typeof DotwellKnownOauthProtectedResourceRoute
     }
     '/_app/admin/ai': {
       id: '/_app/admin/ai'
@@ -2700,7 +2823,6 @@ const AppReceiptsRouteWithChildren = AppReceiptsRoute._addFileChildren(
 interface AppRouteChildren {
   AppAdminRouteRoute: typeof AppAdminRouteRouteWithChildren
   AppApprovalsRoute: typeof AppApprovalsRoute
-  AppAskRoute: typeof AppAskRoute
   AppAssetsRoute: typeof AppAssetsRouteWithChildren
   AppBudgetsRoute: typeof AppBudgetsRoute
   AppBugReportsRoute: typeof AppBugReportsRoute
@@ -2747,7 +2869,6 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppAdminRouteRoute: AppAdminRouteRouteWithChildren,
   AppApprovalsRoute: AppApprovalsRoute,
-  AppAskRoute: AppAskRoute,
   AppAssetsRoute: AppAssetsRouteWithChildren,
   AppBudgetsRoute: AppBudgetsRoute,
   AppBugReportsRoute: AppBugReportsRoute,
@@ -2792,6 +2913,21 @@ const AppRouteChildren: AppRouteChildren = {
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
+
+interface DotwellKnownOauthProtectedResourceRouteChildren {
+  DotwellKnownOauthProtectedResourceSplatRoute: typeof DotwellKnownOauthProtectedResourceSplatRoute
+}
+
+const DotwellKnownOauthProtectedResourceRouteChildren: DotwellKnownOauthProtectedResourceRouteChildren =
+  {
+    DotwellKnownOauthProtectedResourceSplatRoute:
+      DotwellKnownOauthProtectedResourceSplatRoute,
+  }
+
+const DotwellKnownOauthProtectedResourceRouteWithChildren =
+  DotwellKnownOauthProtectedResourceRoute._addFileChildren(
+    DotwellKnownOauthProtectedResourceRouteChildren,
+  )
 
 interface PlatformConsoleTenantsRouteChildren {
   PlatformConsoleTenantsSlugRoute: typeof PlatformConsoleTenantsSlugRoute
@@ -2871,6 +3007,10 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownAppleAppSiteAssociationRoute:
     DotwellKnownAppleAppSiteAssociationRoute,
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
+  DotwellKnownOauthAuthorizationServerRoute:
+    DotwellKnownOauthAuthorizationServerRoute,
+  DotwellKnownOauthProtectedResourceRoute:
+    DotwellKnownOauthProtectedResourceRouteWithChildren,
   ApiContactRoute: ApiContactRoute,
   ApiMcpRoute: ApiMcpRoute,
   CompanyIconSlugRoute: CompanyIconSlugRoute,
@@ -2880,6 +3020,10 @@ const rootRouteChildren: RootRouteChildren = {
   FeaturesMobileScanningRoute: FeaturesMobileScanningRoute,
   FeaturesReportsAlertsRoute: FeaturesReportsAlertsRoute,
   FilesSplatRoute: FilesSplatRoute,
+  OauthAuthorizeRoute: OauthAuthorizeRoute,
+  OauthRegisterRoute: OauthRegisterRoute,
+  OauthRevokeRoute: OauthRevokeRoute,
+  OauthTokenRoute: OauthTokenRoute,
   PlatformConsoleRoute: PlatformConsoleRouteWithChildren,
   PlatformAcceptInviteRoute: PlatformAcceptInviteRoute,
   PlatformForgotPasswordRoute: PlatformForgotPasswordRoute,

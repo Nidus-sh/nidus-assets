@@ -1367,7 +1367,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         id: "ask-nidus",
         heading: "GUS",
         blocks: [
-          p("In **Administration → AI**, enable GUS, save your provider key and test the connection. Open **GUS** from the floating chat button on any page (or press **⌘J** / **Ctrl+J**), open **GUS** in the sidebar for the full view, or go to **Search → GUS** on mobile. Choose a starter prompt or type your own, and ask follow-up questions to narrow results."),
+          p("In **Administration → AI**, enable GUS, save your provider key and test the connection. Open **GUS** from the floating chat button on any page (or press **⌘J** / **Ctrl+J**), or go to **Search → GUS** on mobile. Choose a starter prompt or type your own, and ask follow-up questions to narrow results."),
           p("Try **Which warranties expire in the next 90 days?**, **Which projects are currently active?**, or **How many laptops are at each location?** You can chat with GUS about assets, projects, purchases, warranties, hardware refresh dates, stock, repairs, software licenses, contracts, and loaners. Partial names, possessives (like “Mary's”), and minor typos are matched automatically. Access follows your role, enabled features, and locations."),
           p("Your AI provider receives your questions and prior filter plans for follow-ups, including any names or details you type. Avoid secrets. Matching records stay in Nidus and are never sent to the provider. Check the filter chips and open a record to confirm the result. Dates use UTC. Counts include every match, with up to 50 records and ten groups shown. GUS cannot edit records."),
           p("Admins can see request and token counts for the current model. Enter optional USD prices per million input and output tokens to estimate cost at those rates. The estimate covers measured tokens only. Check your provider for actual charges."),
@@ -1454,10 +1454,10 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "MCP for ChatGPT and AI agents",
         blocks: [
           p(
-            "With **Public API and webhooks** on, Nidus exposes a Streamable HTTP Model Context Protocol (MCP) server at `https://<your company>.nidus.sh/api/mcp`. Create an API key on **Administration → API and webhooks** with the read or write scopes you want to allow, and send it as `Authorization: Bearer nds_…`.",
+            "With **Public API and webhooks** on, Nidus exposes a Streamable HTTP Model Context Protocol (MCP) server at `https://<your company>.nidus.sh/api/mcp`. Connect with **Sign in with Nidus (OAuth 2.1 + PKCE)** — which works with your existing Microsoft Entra SSO or password login and enforces each person's live roles and location scope — or create a company API key (`Authorization: Bearer nds_…`) on **Administration → API and webhooks**.",
           ),
           p(
-            "Works with ChatGPT Custom Connectors, Claude, Cursor, Codex, T3 Code, and any standard MCP client. Tools automatically reflect your key's scopes and enabled company modules across assets (search, create, update, assign, return), projects (search, create, update, tasks, asset links), stock (search, move), repairs (list, open, close), licenses, contracts, loaners, people, locations, and categories. Every write runs with the key creator's live permissions and writes to the audit log.",
+            "Works with ChatGPT Custom Connectors, Claude, Cursor, Codex, T3 Code, and any standard MCP client. Discovery metadata is published at `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` with Dynamic Client Registration (`/oauth/register`). Admins can review and revoke connected OAuth apps on **Administration → API and webhooks**. Every write is logged in the audit log.",
           ),
         ],
       },
