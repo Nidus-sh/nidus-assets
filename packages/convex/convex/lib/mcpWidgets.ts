@@ -12,6 +12,13 @@
  *   can never inject HTML or scripts.
  */
 
+/**
+ * Off by default: ChatGPT formats tool responses cleanly in native text, and
+ * disabling widgets avoids redundant cards + iframe timeouts. Flip to `true` to
+ * re-enable the inline `ui://nidus/*.html` cards without rebuilding them.
+ */
+export const MCP_WIDGETS_ENABLED = false;
+
 export const MCP_WIDGET_MIME_TYPE = "text/html;profile=mcp-app" as const;
 
 export const ASSET_CARD_URI = "ui://nidus/asset-card.html" as const;
@@ -84,7 +91,12 @@ const TOOL_WIDGET_MAP: Record<string, { uri: string; invoking: string; invoked: 
   },
 };
 
-export function mcpWidgetToolMeta(toolName: string): Record<string, unknown> | undefined {
+export function mcpWidgetResources(enabled = MCP_WIDGETS_ENABLED): readonly McpUiResourceDef[] {
+  return enabled ? MCP_UI_RESOURCES : [];
+}
+
+export function mcpWidgetToolMeta(toolName: string, enabled = MCP_WIDGETS_ENABLED): Record<string, unknown> | undefined {
+  if (!enabled) return undefined;
   const entry = TOOL_WIDGET_MAP[toolName];
   if (!entry) return undefined;
   return {
@@ -564,7 +576,8 @@ const WIDGET_HTML_BY_URI: Record<string, string> = {
   [PROJECT_CARD_URI]: PROJECT_CARD_HTML,
 };
 
-export function mcpWidgetResourceContent(uri: string) {
+export function mcpWidgetResourceContent(uri: string, enabled = MCP_WIDGETS_ENABLED) {
+  if (!enabled) return null;
   const html = WIDGET_HTML_BY_URI[uri];
   if (!html) return null;
   return {
