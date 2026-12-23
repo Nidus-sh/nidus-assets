@@ -28,6 +28,7 @@ export const APP_PATH_DOCS: readonly [string, string][] = [
   ["/discovery", "discovery"],
   ["/support", "support"],
   ["/invoices", "invoices"],
+  ["/purchase-orders", "invoices"],
   ["/licenses", "licenses"],
   ["/contracts", "contracts"],
   ["/lifecycle", "onboarding"],

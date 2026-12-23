@@ -27,6 +27,7 @@ import { hasFeature, requireFeature } from "./lib/features";
 import { heldAssets, heldSeats, holdsAnyAsset, holdsAnySeat, openChecklistFor, returnedAssetsSince, startChecklist } from "./lib/lifecycle";
 import { cancelRemoteReturns, shipmentsFor } from "./remoteReturns";
 import { inScope, type LocationScope } from "./lib/locationScope";
+import { activeKit } from "./kits";
 import { releaseSeatsForPerson } from "./licenses";
 
 type Reader = QueryCtx | MutationCtx;
@@ -70,6 +71,8 @@ async function presentTasks(ctx: Reader, checklist: Doc<"lifecycleChecklists">, 
             : false;
     return {
       id: row._id,
+      kitId: row.kitId,
+      kitReceiptId: row.kitReceiptId,
       kind: row.kind,
       title: row.title,
       description: row.description ?? null,
@@ -132,7 +135,7 @@ export const listTemplates = query({
     return {
       templates: rows
         .filter((row) => !row.isArchived)
-        .map((row) => ({ id: row._id, kind: row.kind, name: row.name, steps: row.steps, autoStart: row.autoStart })),
+        .map((row) => ({ id: row._id, kind: row.kind, name: row.name, kitId: row.kitId, steps: row.steps, autoStart: row.autoStart })),
       canManage: access.permissions.includes("people.write"),
     };
   },
@@ -141,6 +144,7 @@ export const listTemplates = query({
 export const saveTemplate = mutation({
   args: {
     templateId: v.optional(v.id("lifecycleTemplates")),
+    kitId: v.optional(v.id("kits")),
     kind: lifecycleKind,
     name: v.string(),
     steps: v.array(v.object({ title: v.string(), description: v.optional(v.string()) })),
@@ -152,6 +156,7 @@ export const saveTemplate = mutation({
     const name = args.name.trim().slice(0, 120);
     if (!name) throw itamError("BAD_REQUEST", "Give the template a name.");
     if (args.steps.length > LIFECYCLE_STEP_MAX) throw itamError("BAD_REQUEST", `A template has at most ${LIFECYCLE_STEP_MAX} steps.`);
+    if (args.kitId) await onboardingKit(ctx, access, args.kind, args.kitId);
     const steps = args.steps.map((step) => ({
       title: cleanTitle(step.title),
       ...(step.description?.trim() ? { description: step.description.trim().slice(0, 500) } : {}),
@@ -161,12 +166,15 @@ export const saveTemplate = mutation({
     if (templateId) {
       const existing = await ctx.db.get(templateId);
       if (!existing || existing.tenantId !== tenantId) throw itamError("NOT_FOUND", "Template was not found.");
-      await ctx.db.patch(templateId, { kind: args.kind, name, steps, autoStart: args.autoStart, updatedAt: now });
+      // Editing text while receipts are disabled should preserve the kit for later.
+      const kitId = args.kind === "onboarding" && !hasFeature(access.modules, "receipts") ? existing.kitId : args.kitId;
+      await ctx.db.patch(templateId, { kind: args.kind, name, steps, kitId, autoStart: args.autoStart, updatedAt: now });
     } else {
       templateId = await ctx.db.insert("lifecycleTemplates", {
         tenantId,
         kind: args.kind,
         name,
+        kitId: args.kitId,
         steps,
         autoStart: args.autoStart,
         isArchived: false,
@@ -349,6 +357,10 @@ export const setTaskDone = mutation({
   handler: async (ctx, args) => {
     const access = await requireFeature(ctx, "lifecycle", "people.write");
     const { task, checklist } = await loadTask(ctx, access.company._id, args.taskId);
+    if (task.kitReceiptId) throw itamError("BAD_REQUEST", "This kit has already been checked out.");
+    if (task.kitId && args.done && hasFeature(access.modules, "receipts") && await activeKit(ctx, access.company._id, task.kitId)) {
+      throw itamError("BAD_REQUEST", "Check out the kit to finish this task.");
+    }
     if (task.kind === "return_assets" && args.done) {
       const person = await ctx.db.get(checklist.personId);
       if (person && await holdsAnyAsset(ctx, person) && await ctx.db.query("remoteReturns")
@@ -361,20 +373,31 @@ export const setTaskDone = mutation({
   },
 });
 
+async function onboardingKit(ctx: Reader, access: Awaited<ReturnType<typeof requireFeature>>, kind: string, kitId: Id<"kits">) {
+  if (kind !== "onboarding" || !hasFeature(access.modules, "receipts")) {
+    throw itamError("BAD_REQUEST", "Kits need an onboarding checklist and staff receipts.");
+  }
+  const kit = await activeKit(ctx, access.company._id, kitId);
+  if (!kit) throw itamError("NOT_FOUND", "Kit was not found.");
+  return kit;
+}
+
 export const addTask = mutation({
-  args: { checklistId: v.id("lifecycleChecklists"), title: v.string() },
+  args: { checklistId: v.id("lifecycleChecklists"), title: v.string(), kitId: v.optional(v.id("kits")) },
   handler: async (ctx, args) => {
     const access = await requireFeature(ctx, "lifecycle", "people.write");
     const checklist = await loadChecklist(ctx, access.company._id, args.checklistId);
     if (checklist.status !== "open") throw itamError("BAD_REQUEST", "This checklist is closed.");
     const tasks = await tasksOf(ctx, checklist._id);
     if (tasks.length >= 100) throw itamError("BAD_REQUEST", "This checklist has too many tasks.");
+    const kit = args.kitId ? await onboardingKit(ctx, access, checklist.kind, args.kitId) : null;
     const taskId = await ctx.db.insert("lifecycleTasks", {
       tenantId: checklist.tenantId,
       checklistId: checklist._id,
       order: (tasks.at(-1)?.order ?? -1) + 1,
       kind: "manual",
-      title: cleanTitle(args.title),
+      kitId: kit?._id,
+      title: kit ? `Check out ${kit.name}` : cleanTitle(args.title),
     });
     return { taskId };
   },

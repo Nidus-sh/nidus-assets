@@ -1,3 +1,4 @@
+import { useScoped } from "~/components/scope-notice";
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import { formatMinor, readConvexError } from "@itam/shared";
@@ -56,6 +57,7 @@ function InvoicesList() {
   const [query, setQuery] = useState("");
   const [uploading, setUploading] = useState(false);
   const listed = useQuery(api.invoices.search, access ? { query } : "skip");
+  const scoped = useScoped();
   const canUpload =
     access?.permissions.some((permission) => permission === "assets.write" || permission === "inventory.write") ?? false;
   const rows = [...(listed?.invoices ?? [])].sort((a, b) => b.createdAt - a.createdAt);
@@ -67,10 +69,17 @@ function InvoicesList() {
         description="One invoice can cover many assets and stock items. The file is stored once."
         actions={
           canUpload ? (
-            <Button type="button" onClick={() => setUploading(true)}>
-              <Upload />
-              Upload invoice
-            </Button>
+            <>
+              {!scoped ? (
+                <Button asChild variant="outline">
+                  <Link to="/purchase-orders">Purchase orders</Link>
+                </Button>
+              ) : null}
+              <Button type="button" onClick={() => setUploading(true)}>
+                <Upload />
+                Upload invoice
+              </Button>
+            </>
           ) : null
         }
       />

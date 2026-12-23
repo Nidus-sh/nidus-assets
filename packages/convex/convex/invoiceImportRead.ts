@@ -38,6 +38,7 @@ const LineSchema = z.object({
 const InvoiceSchema = z.object({
   vendor: z.string().nullable(),
   invoiceNumber: z.string().nullable(),
+  purchaseOrderNumber: z.string().nullable(),
   invoiceDate: z.string().nullable(),
   currency: z.string().nullable(),
   total: z.number().nullable(),
@@ -55,6 +56,7 @@ Field rules:
 - Amounts are plain numbers in the invoice currency (1299.99, no symbols or separators). unitPrice is per unit; lineTotal is the line's extended amount.
 - currency is a 3-letter ISO code; infer it from symbols only when unambiguous.
 - invoiceDate is yyyy-mm-dd.
+- purchaseOrderNumber is the buyer's PO reference exactly as printed. Keep it separate from the seller's invoiceNumber.
 - serialNumbers lists every serial number printed for that line; empty when none are shown.
 - partNumber is the manufacturer or vendor part number / SKU for the line.
 - categoryName must be copied exactly from the category list provided by the user message, choosing the best fit for the line's kind, or null when none fits.

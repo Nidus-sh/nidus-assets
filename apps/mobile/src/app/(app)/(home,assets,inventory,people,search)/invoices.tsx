@@ -1,3 +1,4 @@
+import { useOrdersAccess } from "~/components/order-invoice";
 import { api } from "@itam/convex/api";
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
@@ -15,6 +16,7 @@ export default function InvoicesScreen() {
   const router = useListRouter();
   const isSelected = useIsSelected();
   const { can } = useSession();
+  const showOrders = useOrdersAccess();
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   useEffect(() => {
@@ -41,6 +43,7 @@ export default function InvoicesScreen() {
         <Message icon="warning" title="Couldn't load" message={invoices.error} />
       ) : (
         <FormScreen>
+          {showOrders ? <Section><NavRow title="Purchase orders" onPress={() => router.push("/purchase-orders")} /></Section> : null}
           <Section>
             {invoices.data.invoices.length === 0 ? <NavRow title="No invoices" /> : null}
             {invoices.data.invoices.map((invoice) => (

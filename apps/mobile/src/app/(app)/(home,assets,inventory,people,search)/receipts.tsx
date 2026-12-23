@@ -55,6 +55,9 @@ export default function ReceiptsScreen() {
       ) : (
         <FormScreen>
           <Section>
+            {can("inventory.write") || can("assets.assign") ? (
+              <NavRow title="Kits" onPress={() => router.push("/kits")} />
+            ) : null}
             {canCompany && canMine ? (
               <Picker selectedValue={scope} onValueChange={(value) => setScope(value as "company" | "mine")}>
                 <Picker.Item label="Everyone" value="company" />

@@ -545,6 +545,16 @@ export const DOC_PAGES: readonly DocPage[] = [
       "Track quantity stock by SKU and location: receive, issue, and transfer units, set reorder points and unit costs, and get a daily low-stock summary.",
     sections: [
       {
+        id: "kits",
+        heading: "Equipment kits",
+        blocks: [
+          p("With Staff receipts on, open **Inventory → Kits**. In the mobile app, open **Receipts → Kits**. Anyone who can move stock across all locations can create, edit and archive kits."),
+          p("Choose **New kit** and give it a name. Add asset categories and quantities. Leave the model blank for any model, or enter the exact model from the asset record. Add stock by name or SKU and set the units per person. Each tagged asset and each stock line counts toward the 50-line receipt limit."),
+          p("Choose **Check out** beside a kit, or **Check out kit** on a person’s page. Pick or scan a different free tag for each asset. Each stock item must come from one location with enough on hand. You need permission to issue every item."),
+          p("Choose **Check out and sign here** or **Check out and send receipt**. The person gets one receipt. If a tag is taken or stock runs short, nothing is issued."),
+        ],
+      },
+      {
         id: "items",
         heading: "Stock items",
         blocks: [
@@ -785,6 +795,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "An admin turns on **Onboarding and offboarding** in **Administration → Features**. On **Onboarding**, people who can edit people create templates: a name and one step per line. Mark one template of each kind **Start automatically from directory sync**.",
           ),
+          p("Choose an **Equipment kit** in an onboarding template, or use **Add kit** on an open checklist. Use **Check out kit** on the task to issue it to that person. On mobile, open the person, tap **Check out kit** and choose the kit under **Onboarding**. Checkout completes the task and links the receipt. Signing can happen later."),
         ],
       },
       {
@@ -895,6 +906,27 @@ export const DOC_PAGES: readonly DocPage[] = [
     summary:
       "Upload purchase invoices, link them to assets and stock, record amounts and vendors, and have AI (your own key, or Apple Intelligence on a device) read the details.",
     sections: [
+      {
+        id: "purchase-orders",
+        heading: "Purchase orders and deliveries",
+        blocks: [
+          p(
+            "On web or mobile, open **Invoices → Purchase orders → New order**. Enter a unique order number, vendor, cost center, expected date and currency. For each line, choose an existing stock item or enter an asset category and model, then add the quantity and unit cost. Saving records the order in Nidus. Send it to the vendor separately.",
+          ),
+          p(
+            "You need access to all locations and write permission for each kind of item on the order. An order can have up to 50 lines and 250 tagged assets. You can cancel an order before the first delivery if no invoice is linked.",
+          ),
+          p(
+            "Open the order and select the delivery location. Enter only the stock quantities that arrived. Scan or enter one serial per asset, up to 25 assets per delivery. Receiving creates tagged assets and updates stock counts. Repeat for any remaining items.",
+          ),
+          p(
+            "Open the invoice and read it or search for the order by number. Check the suggested match and any differences in vendor, currency, total, model, SKU, quantity or price against the full order. Confirm the link yourself. Each order takes one invoice, which can arrive before or after the goods.",
+          ),
+          p(
+            "Receive items through the linked order to avoid duplicates. Unlinking removes the invoice links the order created and keeps your deliveries and manual links intact.",
+          ),
+        ],
+      },
       {
         id: "upload",
         heading: "Uploading and linking",

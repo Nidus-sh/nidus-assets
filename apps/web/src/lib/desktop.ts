@@ -8,6 +8,7 @@
 export type DeviceInvoiceRead = {
   vendor: string | null;
   invoiceNumber: string | null;
+  purchaseOrderNumber?: string | null;
   invoiceDate: string | null;
   currency: string | null;
   total: number | null;

@@ -30,6 +30,7 @@ import {
 import { DEVICE_READ_BY, desktop } from "~/lib/desktop";
 
 type InvoiceSummary = {
+  hasPurchaseOrder?: boolean;
   id: Id<"invoices">;
   invoiceNumber: string | null;
   amountMinor: number | null;
@@ -150,6 +151,14 @@ export function InvoiceReview({ invoice, canWriteAssets, canWriteStock }: { invo
       </Button>
     ) : null;
 
+  if (invoice.hasPurchaseOrder && extraction?.status !== "reading") {
+    return (
+      <Section title="Ordered items" actions={readButton(extraction ? "Read again" : "Read invoice")}
+        description="Receive these items from the purchase order so they enter inventory only once.">
+        {extraction?.status === "failed" ? <p className="text-sm text-destructive">{extraction.error}</p> : null}
+      </Section>
+    );
+  }
   if (manual && extraction?.status !== "reading") {
     return (
       <ReviewForm

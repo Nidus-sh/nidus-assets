@@ -353,6 +353,7 @@ describe("invoice reading (#70 follow-up)", () => {
     const reply = {
       vendor: " CDW  Corp ",
       invoiceNumber: "INV-77",
+      purchaseOrderNumber: " PO-909 ",
       invoiceDate: "2026-11-01",
       currency: "usd",
       total: 2129.9,
@@ -443,6 +444,7 @@ describe("invoice reading (#70 follow-up)", () => {
       expect(latest?.extraction?.result).toEqual({
         vendor: "CDW Corp",
         invoiceNumber: "INV-77",
+        purchaseOrderNumber: "PO-909",
         invoiceDate: Date.UTC(2026, 10, 1),
         currency: "USD",
         totalMinor: 212990,
@@ -495,6 +497,7 @@ describe("invoice reading (#70 follow-up)", () => {
     const parsed = {
       vendor: "Insight",
       invoiceNumber: "A-1",
+      purchaseOrderNumber: null,
       invoiceDate: null,
       currency: "EUR",
       total: 49.5,

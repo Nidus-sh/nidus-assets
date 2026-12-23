@@ -165,10 +165,16 @@ export async function startChecklist(
     startedAt: now,
     ...(args.createdByUserId ? { createdByUserId: args.createdByUserId } : {}),
   });
-  const tasks: Array<{ kind: Doc<"lifecycleTasks">["kind"]; title: string; description?: string }> = [
+  const tasks: Array<{ kind: Doc<"lifecycleTasks">["kind"]; title: string; description?: string; kitId?: Id<"kits"> }> = [
     ...(kind === "offboarding" ? builtInOffboardingTasks(hasFeature(modules, "licenses")) : []),
     ...(template?.steps ?? []).map((step) => ({ kind: "manual" as const, title: step.title, description: step.description })),
   ];
+  if (kind === "onboarding" && template?.kitId && hasFeature(modules, "receipts")) {
+    const kit = await ctx.db.get(template.kitId);
+    if (kit && !kit.isArchived && kit.tenantId === person.tenantId) {
+      tasks.push({ kind: "manual", title: `Check out ${kit.name}`, kitId: kit._id });
+    }
+  }
   let order = 0;
   for (const task of tasks) {
     await ctx.db.insert("lifecycleTasks", {
@@ -176,6 +182,7 @@ export async function startChecklist(
       checklistId,
       order: order++,
       kind: task.kind,
+      kitId: task.kitId,
       title: task.title,
       ...(task.description ? { description: task.description } : {}),
     });

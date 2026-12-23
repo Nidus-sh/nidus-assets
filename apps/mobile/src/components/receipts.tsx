@@ -35,6 +35,11 @@ export function PersonReceipts({ target, name }: { target: ReceiptTarget; name: 
   return (
     <Section title="Receipts">
       {handOut ? (
+        <NavRow title="Check out kit" onPress={() => router.push({
+          pathname: "/kits", params: { userId: target.userId ?? "", personId: target.personId ?? "" },
+        })} />
+      ) : null}
+      {handOut ? (
         <NavRow
           icon="signature"
           title="Sign a receipt on this device"

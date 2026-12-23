@@ -30,6 +30,10 @@ import {
   reportFrequency,
   attachmentKind,
   categoryKind,
+  kitAsset,
+  purchaseLine,
+  purchaseStatus,
+  kitStock,
   countLineKind,
   countReviewStatus,
   custodyStatus,
@@ -508,6 +512,7 @@ export default defineSchema({
     .index("by_asset_tag", ["assetTag"])
     .index("by_company_and_tag", ["tenantId", "assetTag"])
     .index("by_company_and_category", ["tenantId", "categoryId"])
+    .index("by_company_category_available", ["tenantId", "categoryId", "isArchived", "status"])
     .index("by_company_and_status", ["tenantId", "status"])
     .index("by_company_and_location", ["tenantId", "locationId"])
     .index("by_company_and_assignee", ["tenantId", "assigneeId"])
@@ -583,6 +588,34 @@ export default defineSchema({
     .index("by_company_and_idempotency", ["tenantId", "idempotencyKey"])
     .index("by_asset", ["assetId"]),
 
+  purchaseOrders: defineTable({
+    tenantId: v.id("tenants"),
+    number: v.string(),
+    vendor: v.string(),
+    expectedDay: v.string(),
+    costCenter: v.string(),
+    currency: v.string(),
+    totalMinor: v.number(),
+    lines: v.array(purchaseLine),
+    status: purchaseStatus,
+    revision: v.number(),
+    invoiceId: v.optional(v.id("invoices")),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company", ["tenantId"])
+    .index("by_company_number", ["tenantId", "number"]),
+
+  kits: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    assets: v.array(kitAsset),
+    stock: v.array(kitStock),
+    revision: v.number(),
+    isArchived: v.boolean(),
+  }).index("by_company_and_archived", ["tenantId", "isArchived"]),
+
   stockItems: defineTable({
     recordFields: v.optional(v.array(customFieldValue)),
     customFields: v.optional(v.array(customFieldValue)),
@@ -643,6 +676,8 @@ export default defineSchema({
     recipientUserId: v.optional(v.id("users")),
     /** Receipts only: the invoice this stock was bought on, so issued units trace back to it (#72). */
     invoiceId: v.optional(v.id("invoices")),
+    /** Resolve the current invoice through the order, even when linked after delivery. */
+    purchaseOrderId: v.optional(v.id("purchaseOrders")),
     recipientPersonId: v.optional(v.id("directoryPeople")),
     /** Issues only: where the stock went to be used (a room, a site). Not stock on hand there; balances never read it. */
     issuedToLocationId: v.optional(v.id("locations")),
@@ -1782,6 +1817,7 @@ export default defineSchema({
    * stock items point at it through link rows, so one invoice can cover many of each.
    */
   invoices: defineTable({
+    purchaseOrderId: v.optional(v.id("purchaseOrders")),
     tenantId: v.id("tenants"),
     invoiceNumber: v.optional(v.string()),
     fileName: v.string(),
@@ -1868,9 +1904,11 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   })
-    .index("by_company_invoice", ["tenantId", "invoiceId"]),
+    .index("by_company_invoice", ["tenantId", "invoiceId"])
+    .index("by_company_invoice_status", ["tenantId", "invoiceId", "status"]),
 
   invoiceAssetLinks: defineTable({
+    purchaseOrderId: v.optional(v.id("purchaseOrders")),
     tenantId: v.id("tenants"),
     invoiceId: v.id("invoices"),
     assetId: v.id("assets"),
@@ -1882,6 +1920,7 @@ export default defineSchema({
     .index("by_company_and_invoice", ["tenantId", "invoiceId"]),
 
   invoiceStockLinks: defineTable({
+    purchaseOrderId: v.optional(v.id("purchaseOrders")),
     tenantId: v.id("tenants"),
     invoiceId: v.id("invoices"),
     stockItemId: v.id("stockItems"),
@@ -2265,6 +2304,7 @@ export default defineSchema({
 
   /** Onboarding or offboarding steps (module `lifecycle`). `autoStart` templates start when directory sync sees a join or leave. */
   lifecycleTemplates: defineTable({
+    kitId: v.optional(v.id("kits")),
     tenantId: v.id("tenants"),
     kind: v.union(v.literal("onboarding"), v.literal("offboarding")),
     name: v.string(),
@@ -2342,6 +2382,8 @@ export default defineSchema({
     .index("by_tenant", ["tenantId"]),
 
   lifecycleTasks: defineTable({
+    kitId: v.optional(v.id("kits")),
+    kitReceiptId: v.optional(v.id("staffReceipts")),
     tenantId: v.id("tenants"),
     checklistId: v.id("lifecycleChecklists"),
     order: v.number(),

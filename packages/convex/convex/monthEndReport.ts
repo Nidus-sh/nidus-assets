@@ -102,7 +102,7 @@ class Names {
     private readonly tenantId: Id<"tenants">,
   ) {}
 
-  private async get<T extends "categories" | "locations" | "users" | "directoryPeople" | "stockItems" | "invoices" | "assets">(
+  private async get<T extends "categories" | "locations" | "users" | "directoryPeople" | "stockItems" | "invoices" | "assets" | "purchaseOrders">(
     id: Id<T>,
   ) {
     if (!this.cache.has(id)) {
@@ -210,6 +210,12 @@ class Names {
    */
   async receiptInvoice(move: Doc<"stockMovements">): Promise<InvoiceMeta[]> {
     if (move.movementType !== "receipt") return [];
+    // An order can be invoiced much later. Never substitute a same-day invoice for an unlinked order.
+    if (move.purchaseOrderId) {
+      const order = await this.get(move.purchaseOrderId);
+      const meta = order?.invoiceId && (await this.invoice(order.invoiceId));
+      return meta ? [meta] : [];
+    }
     if (move.invoiceId) {
       const meta = await this.invoice(move.invoiceId);
       return meta ? [meta] : [];

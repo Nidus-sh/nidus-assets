@@ -1,3 +1,5 @@
+import { OrderInvoice } from "~/components/order-invoice";
+import { useScoped } from "~/components/scope-notice";
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
@@ -63,6 +65,7 @@ function InvoicePageGated() {
   const canWriteAssets = access?.permissions.includes("assets.write") ?? false;
   const canWriteStock = access?.permissions.includes("inventory.write") ?? false;
   const canLink = (canReadAssets && canWriteAssets) || (canReadStock && canWriteStock);
+  const scoped = useScoped();
   const canEdit = canWriteAssets || canWriteStock;
 
   async function remove(target: { assetId: Id<"assets"> } | { stockItemId: Id<"stockItems"> }) {
@@ -183,6 +186,7 @@ function InvoicePageGated() {
         />
       </StatGrid>
 
+      {canEdit && !scoped ? <OrderInvoice invoiceId={invoice.id} linked={invoice.hasPurchaseOrder} /> : null}
       <InvoiceReview invoice={invoice} canWriteAssets={canWriteAssets} canWriteStock={canWriteStock} />
 
       <RecordProjects kind="invoice" targetId={invoice.id} />
@@ -217,7 +221,7 @@ function InvoicePageGated() {
                           <ToneBadge tone="info">Asset</ToneBadge>
                         </TableCell>
                         <TableCell>
-                          {canWriteAssets ? (
+                          {canWriteAssets && !asset.fromOrder ? (
                             <Button
                               type="button"
                               variant="ghost"
@@ -246,7 +250,7 @@ function InvoicePageGated() {
                           <ToneBadge tone="good">Stock</ToneBadge>
                         </TableCell>
                         <TableCell>
-                          {canWriteStock ? (
+                          {canWriteStock && !item.fromOrder ? (
                             <Button
                               type="button"
                               variant="ghost"

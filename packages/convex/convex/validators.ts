@@ -251,3 +251,22 @@ export const recordKind = v.union(
   v.literal("categories"),
   v.literal("stockItems"),
 );
+
+export const purchaseStatus = v.union(v.literal("ordered"), v.literal("partial"), v.literal("received"), v.literal("cancelled"));
+export const purchaseLine = v.object({
+  name: v.string(),
+  categoryId: v.optional(v.id("categories")),
+  stockItemId: v.optional(v.id("stockItems")),
+  sku: v.optional(v.string()),
+  quantity: v.number(),
+  unitCostMinor: v.number(),
+  received: v.number(),
+  assetIds: v.array(v.id("assets")),
+});
+
+export const kitAsset = v.object({
+  categoryId: v.id("categories"),
+  model: v.optional(v.string()),
+  quantity: v.number(),
+});
+export const kitStock = v.object({ stockItemId: v.id("stockItems"), quantity: v.number() });
