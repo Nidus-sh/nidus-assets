@@ -32,6 +32,7 @@ export const routes = {
   support: h("/support"),
   inventoryActivity: h("/inventory-activity"),
   reports: h("/reports"),
+  hardwareRefresh: h("/hardware-refresh"),
   exports: h("/exports"),
   imports: h("/imports"),
   projects: h("/projects"),
@@ -95,6 +96,8 @@ export function linkTarget(href: string | null | undefined): LinkTarget | null {
       return route(routes.discovery(query.get("bucket") ?? "new"));
     case "support":
       return route(routes.support);
+    case "budgets":
+      return query.get("view") === "refresh" ? route(routes.hardwareRefresh) : null;
     case "reports":
       return route(routes.reports);
     case "exports":

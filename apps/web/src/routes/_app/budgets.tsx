@@ -1,12 +1,13 @@
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
-import { formatMinor, readConvexError } from "@itam/shared";
+import { formatMinor, isValidFiscalYear, readConvexError } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { HardwareForecast } from "~/components/hardware-forecast";
 import { PageSkeleton } from "~/components/loading";
 import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
 import { OptionSelect } from "~/components/option-select";
@@ -22,6 +23,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~
 
 export const Route = createFileRoute("/_app/budgets")({
   head: () => ({ meta: [{ title: "Budgets · Nidus" }] }),
+  validateSearch: (search: Record<string, unknown>): { view?: "refresh"; year?: number } => ({
+    ...(search.view === "refresh" ? { view: "refresh" } : {}),
+    ...(isValidFiscalYear(search.year) ? { year: search.year } : {}),
+  }),
   component: BudgetsPage,
 });
 
@@ -34,14 +39,17 @@ type Editing = {
 };
 
 function BudgetsPage() {
+  const { view, year } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const forecast = view === "refresh";
   const access = useMyAccess();
   const scoped = useScoped();
   const allowed = (access?.permissions.includes("reports.read") ?? false) && !scoped;
-  const [fiscalYear, setFiscalYear] = useState<number | null>(null);
-  const summary = useQuery(api.fiscal.budgets, allowed ? (fiscalYear === null ? {} : { fiscalYear }) : "skip");
+  const summary = useQuery(api.fiscal.budgets, allowed && !forecast ? { fiscalYear: year } : "skip");
   const remove = useMutation(api.fiscal.deleteBudget);
   const [editing, setEditing] = useState<Editing | null>(null);
 
+  if (forecast && allowed) return <HardwareForecast year={year} />;
   if (access === undefined || (allowed && summary === undefined)) {
     return <PageSkeleton variant="list" label="Loading budgets…" />;
   }
@@ -58,7 +66,8 @@ function BudgetsPage() {
     );
   }
 
-  const years = [summary.currentFiscalYear + 1, summary.currentFiscalYear, summary.currentFiscalYear - 1, summary.currentFiscalYear - 2];
+  // Plan across the same 20-year horizon as category refresh policies.
+  const years = Array.from({ length: 23 }, (_, i) => summary.currentFiscalYear - 2 + i).filter(isValidFiscalYear);
   if (!years.includes(summary.fiscalYear)) years.push(summary.fiscalYear);
   const totals = currencyTotals(summary.rows, summary.unassigned);
   const lastDay = summary.end - 86_400_000;
@@ -74,9 +83,12 @@ function BudgetsPage() {
               ariaLabel="Fiscal year"
               className="w-32"
               value={String(summary.fiscalYear)}
-              onValueChange={(value) => setFiscalYear(Number(value))}
+              onValueChange={(value) => void navigate({ search: { year: Number(value) } })}
               options={years.sort((left, right) => right - left).map((year) => ({ value: String(year), label: `FY${year}` }))}
             />
+            <Button variant="outline" asChild>
+              <Link to="/budgets" search={{ view: "refresh", year: summary.fiscalYear }}>Hardware refresh</Link>
+            </Button>
             {summary.canEdit ? (
               <Button
                 type="button"

@@ -16,6 +16,7 @@ export const EXPORT_KINDS = [
   "locations",
   "categories",
   "month_end",
+  "hardware_refresh",
   "mileage",
   "time_entries",
   "projects",
@@ -31,6 +32,7 @@ export const EXPORT_KIND_LABELS: Record<ExportKind, string> = {
   locations: "Locations",
   categories: "Categories",
   month_end: "Month-end report",
+  hardware_refresh: "Hardware refresh forecast",
   mileage: "Mileage",
   time_entries: "Time entries",
   projects: "Projects",
@@ -44,6 +46,8 @@ export const EXPORT_KIND_DESCRIPTIONS: Record<ExportKind, string> = {
   tickets: "Freshdesk tickets Nidus has seen, newest first, with their classification and linked asset tags.",
   locations: "Every location with its code, kind, full path, and parent.",
   categories: "Asset and stock categories with their custom field keys.",
+  hardware_refresh:
+    "All fiscal years, one row per device with a refresh policy. Compare replacement estimates by quarter and cost center. The annual budget repeats for each device in its group.",
   month_end:
     "One month: its invoices, what was received, where stock and assets went, and what the company held at month end with its value, holder or location.",
   mileage:
@@ -62,6 +66,7 @@ export const EXPORT_FEATURES: Partial<Record<ExportKind, CompanyFeature>> = {
   stock: "inventory",
   tickets: "support",
   month_end: "reports",
+  hardware_refresh: "reports",
   mileage: "mileage",
   time_entries: "timeLog",
   projects: "projects",
@@ -81,6 +86,7 @@ export const EXPORT_PERMISSIONS: Record<ExportKind, readonly Permission[]> = {
   categories: ["assets.read", "inventory.read"],
   // Admins, or anyone who reads reports and can write both assets and stock (see canExport).
   month_end: ["admin.access"],
+  hardware_refresh: ["reports.read"],
   // Everyone's trips and time: approvers only.
   mileage: ["timesheets.approve"],
   time_entries: ["timesheets.approve"],
@@ -123,6 +129,7 @@ export function exportHasArchived(kind: ExportKind) {
   return (
     kind !== "tickets" &&
     kind !== "month_end" &&
+    kind !== "hardware_refresh" &&
     kind !== "mileage" &&
     kind !== "time_entries" &&
     !exportIsPersonal(kind)
@@ -235,6 +242,10 @@ export const EXPORT_COLUMNS: Record<ExportKind, readonly string[]> = {
     "archived",
     "created_at",
     "updated_at",
+  ],
+  hardware_refresh: [
+    "fiscal_year", "fiscal_quarter", "cost_center", "currency", "replacement_cost", "annual_budget",
+    "due_date", "asset_tag", "name", "category", "basis", "months_after_purchase", "price_source",
   ],
   // Sectioned; see MONTH_END_SECTIONS in monthEnd.ts.
   month_end: [],
@@ -357,6 +368,7 @@ export const EXPORT_NUMERIC_COLUMNS: Record<ExportKind, readonly string[]> = {
   locations: [],
   categories: [],
   month_end: [],
+  hardware_refresh: ["fiscal_year", "replacement_cost", "annual_budget", "months_after_purchase"],
   mileage: ["odometer_start", "odometer_end", "distance", "rate", "reimbursement", "tolls_parking"],
   time_entries: ["hours", "minutes", "hourly_cost", "labor_cost"],
   projects: ["budget", "linked_assets", "linked_invoices", "linked_tickets"],

@@ -4,7 +4,9 @@ import { ASSET_STATUS_LABELS, ASSET_STATUSES, type AssetStatus } from "@itam/sha
 import { Picker, Switch } from "@expo/ui";
 import { useConvex } from "convex/react";
 import { File, Paths } from "expo-file-system";
-import { Stack } from "expo-router";
+import { routes } from "~/lib/routes";
+import { useSession } from "~/lib/session";
+import { Stack, useRouter } from "expo-router";
 import * as Sharing from "expo-sharing";
 import { useState } from "react";
 import { Alert } from "react-native";
@@ -29,6 +31,8 @@ type Filters = { includeArchived?: boolean; assetStatus?: AssetStatus; warrantyW
 
 export default function ReportsScreen() {
   const theme = useTheme();
+  const { access, can } = useSession();
+  const router = useRouter();
   const convex = useConvex();
   const { run } = useRun();
   const [family, setFamily] = useState<Family>("assets");
@@ -70,6 +74,11 @@ export default function ReportsScreen() {
         </Stack.Toolbar.Menu>
       </Stack.Toolbar>
       <FormScreen>
+        {access && can("reports.read") && !("locationScope" in access && access.locationScope) ? (
+          <Section>
+            <NavRow title="Hardware refresh forecast" icon="chart" onPress={() => router.push(routes.hardwareRefresh)} />
+          </Section>
+        ) : null}
         <Section>
           <Picker selectedValue={family} onValueChange={(value) => setFamily(value as Family)}>
             {FAMILIES.map(([value, label]) => (

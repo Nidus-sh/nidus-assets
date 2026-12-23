@@ -1,4 +1,9 @@
-import { effectiveDepreciationMonths, normalizeCostCenter } from "@itam/shared";
+import {
+  addUtcMonths, costCenterKey, effectiveDepreciationMonths, effectiveFiscalStartMonth,
+  fiscalQuarterOf, fiscalYearOf, isOwnedAsset, normalizeCostCenter, validateMoney,
+} from "@itam/shared";
+import type { PaginationOptions } from "convex/server";
+import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { personForUser } from "./assignees";
@@ -53,4 +58,73 @@ export async function costCenterResolver(ctx: Reader, tenantId: Id<"tenants">) {
     }
     return null;
   };
+}
+
+export const refreshRow = v.object({
+  assetId: v.id("assets"),
+  assetTag: v.string(),
+  name: v.string(),
+  category: v.string(),
+  basis: v.union(v.literal("purchase"), v.literal("warranty")),
+  months: v.union(v.number(), v.null()),
+  due: v.union(v.number(), v.null()),
+  fiscalYear: v.union(v.number(), v.null()),
+  quarter: v.union(v.number(), v.null()),
+  costCenter: v.union(v.string(), v.null()),
+  currency: v.union(v.string(), v.null()),
+  estimateMinor: v.union(v.number(), v.null()),
+  priceSource: v.union(v.literal("category"), v.literal("purchase"), v.literal("unknown")),
+  budgetMinor: v.union(v.number(), v.null()),
+});
+
+/** Same projection for the live forecast and scheduled files. Keep undated devices visible for cleanup. */
+export async function refreshPage(ctx: QueryCtx, company: Doc<"tenants">, opts: PaginationOptions) {
+  const tenantId = company._id;
+  const startMonth = effectiveFiscalStartMonth(company.fiscalYearStartMonth);
+  const assets = await ctx.db.query("assets")
+    .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
+    .paginate(opts);
+  const resolve = await costCenterResolver(ctx, tenantId);
+  const categories = new Map<Id<"categories">, Doc<"categories"> | null>();
+  const budgets = new Map<string, Doc<"costCenterBudgets"> | null>();
+  const page: Infer<typeof refreshRow>[] = [];
+  for (const asset of assets.page) {
+    if (!isOwnedAsset(asset.ownership) || asset.status === "retired" || asset.status === "lost") continue;
+    if (!categories.has(asset.categoryId)) categories.set(asset.categoryId, await ctx.db.get(asset.categoryId));
+    const category = categories.get(asset.categoryId);
+    if (category?.tenantId !== tenantId || category.isArchived || category.kind === "stock" || !category.refreshPolicy) continue;
+    const { schedule, replacement } = category.refreshPolicy;
+    const due = schedule.basis === "warranty"
+      ? asset.warrantyExpiresAt ?? null
+      : asset.purchaseDate === undefined ? null : addUtcMonths(asset.purchaseDate, schedule.months);
+    const fiscalYear = due === null ? null : fiscalYearOf(due, startMonth);
+    const purchase = asset.purchaseCostMinor !== undefined && asset.purchaseCurrency &&
+      !validateMoney(asset.purchaseCostMinor, asset.purchaseCurrency)
+      ? { amountMinor: asset.purchaseCostMinor, currency: asset.purchaseCurrency.trim().toUpperCase() }
+      : null;
+    const price = replacement ?? purchase;
+    const center = await resolve(asset);
+    let budget = null;
+    if (fiscalYear !== null && price && center) {
+      const key = costCenterKey(center);
+      const cacheKey = `${fiscalYear}|${key}|${price.currency}`;
+      if (!budgets.has(cacheKey)) {
+        budgets.set(cacheKey, await ctx.db.query("costCenterBudgets")
+          .withIndex("by_company_year_center", (q) => q.eq("tenantId", tenantId).eq("fiscalYear", fiscalYear)
+            .eq("costCenterKey", key).eq("currency", price.currency))
+          .unique());
+      }
+      budget = budgets.get(cacheKey);
+    }
+    page.push({
+      assetId: asset._id, assetTag: asset.assetTag, name: asset.name, category: category.name,
+      basis: schedule.basis, months: schedule.basis === "purchase" ? schedule.months : null,
+      due, fiscalYear, quarter: due === null ? null : fiscalQuarterOf(due, startMonth),
+      costCenter: budget?.costCenter ?? center,
+      currency: price?.currency ?? null, estimateMinor: price?.amountMinor ?? null,
+      priceSource: replacement ? "category" : purchase ? "purchase" : "unknown",
+      budgetMinor: budget?.amountMinor ?? null,
+    });
+  }
+  return { ...assets, page };
 }

@@ -19,6 +19,7 @@ describe("linkTarget", () => {
     expect(linkTarget("/locations/l4")).toEqual({ kind: "route", href: routes.location("l4") });
     expect(linkTarget("/people/u7")).toEqual({ kind: "route", href: routes.person("u7") });
     expect(linkTarget("/people/directory/d8")).toEqual({ kind: "route", href: routes.directoryPerson("d8") });
+    expect(linkTarget("/budgets?view=refresh")).toEqual({ kind: "route", href: routes.hardwareRefresh });
     expect(linkTarget("/discovery?bucket=matched")).toEqual({ kind: "route", href: routes.discovery("matched") });
     expect(linkTarget("/receipts/mine")).toEqual({ kind: "route", href: routes.receipts });
     expect(linkTarget("/receipts/r5")).toEqual({ kind: "route", href: routes.receipt("r5") });

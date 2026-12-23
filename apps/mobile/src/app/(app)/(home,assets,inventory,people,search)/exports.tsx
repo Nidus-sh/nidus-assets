@@ -1,7 +1,7 @@
 import { api } from "@itam/convex/api";
-import { ASSET_STATUS_LABELS, ASSET_STATUSES, type AssetStatus } from "@itam/shared";
+import { ASSET_STATUS_LABELS, ASSET_STATUSES, exportHasArchived, type AssetStatus } from "@itam/shared";
 import { Picker, Switch } from "@expo/ui";
-import { Stack } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Linking } from "react-native";
 import { ActionRow, FormScreen, NavRow, Note, Section, SectionFooter } from "~/components/ui";
@@ -15,6 +15,7 @@ export { RouteError as ErrorBoundary } from "~/components/ui";
 const KINDS = [
   ["assets", "Assets", ["assets.read"]],
   ["stock", "Stock", ["inventory.read"]],
+  ["hardware_refresh", "Hardware refresh forecast", ["reports.read"]],
   ["tickets", "Tickets", ["support.read"]],
   ["locations", "Locations", ["assets.read", "inventory.read"]],
   ["categories", "Categories", ["assets.read", "inventory.read"]],
@@ -23,10 +24,14 @@ const KINDS = [
 /** Background CSV exports, kept for 7 days. The list updates live as jobs finish. */
 export default function ExportsScreen() {
   const theme = useTheme();
-  const { can } = useSession();
+  const { can, access } = useSession();
+  const params = useLocalSearchParams<{ kind?: string }>();
   const { busy, run } = useRun();
-  const kinds = KINDS.filter(([, , perms]) => perms.some((perm) => can(perm)));
-  const [kind, setKind] = useState<string>(kinds[0]?.[0] ?? "assets");
+  const scoped = access && "locationScope" in access && access.locationScope;
+  const kinds = KINDS.filter(([value, , perms]) => (value !== "hardware_refresh" || !scoped) && perms.some((perm) => can(perm)));
+  type Kind = (typeof KINDS)[number][0];
+  const [kind, setKind] = useState<Kind>(kinds.find(([value]) => value === params.kind)?.[0] ?? kinds[0]?.[0] ?? "assets");
+  const [format, setFormat] = useState<"csv" | "xlsx">("csv");
   const [includeArchived, setIncludeArchived] = useState(false);
   const [status, setStatus] = useState<AssetStatus | "">("");
   const jobs = useLive(api.dataExports.listMine, {});
@@ -36,12 +41,18 @@ export default function ExportsScreen() {
       <Stack.Screen options={{ title: "Exports" }} />
       <FormScreen>
         <Section>
-          <Picker selectedValue={kind} onValueChange={(value) => setKind(String(value))}>
+          <Picker selectedValue={kind} onValueChange={(value) => setKind(value as Kind)}>
             {kinds.map(([value, label]) => (
               <Picker.Item key={value} label={label} value={value} />
             ))}
           </Picker>
-          {kind !== "tickets" ? <Switch label="Include archived" value={includeArchived} onValueChange={setIncludeArchived} /> : null}
+          {kind === "hardware_refresh" ? (
+            <Picker selectedValue={format} onValueChange={(value) => setFormat(value === "xlsx" ? "xlsx" : "csv")}>
+              <Picker.Item label="CSV" value="csv" />
+              <Picker.Item label="Excel" value="xlsx" />
+            </Picker>
+          ) : null}
+          {exportHasArchived(kind) ? <Switch label="Include archived" value={includeArchived} onValueChange={setIncludeArchived} /> : null}
           {kind === "assets" ? (
             <Picker selectedValue={status} onValueChange={(value) => setStatus(value as AssetStatus | "")}>
               <Picker.Item label="Status: any" value="" />
@@ -56,7 +67,11 @@ export default function ExportsScreen() {
             disabled={busy}
             onPress={() =>
               void run(() =>
-                start({ kind: kind as never, includeArchived: kind === "tickets" ? undefined : includeArchived, assetStatus: kind === "assets" && status ? status : undefined }),
+                start({
+                  kind, format: kind === "hardware_refresh" ? format : "csv",
+                  includeArchived: exportHasArchived(kind) ? includeArchived : undefined,
+                  assetStatus: kind === "assets" && status ? status : undefined,
+                }),
               )
             }
           />

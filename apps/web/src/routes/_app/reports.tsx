@@ -10,10 +10,11 @@ import {
   type AssetStatus,
   type ReportFamily,
 } from "@itam/shared";
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { useScoped } from "~/components/scope-notice";
 import { PageSkeleton } from "~/components/loading";
 import { CheckField } from "~/components/check-field";
 import { FileDown, FileSpreadsheet, X } from "lucide-react";
@@ -30,6 +31,7 @@ export const Route = createFileRoute("/_app/reports")({
 
 function ReportsPage() {
   const access = useMyAccess();
+  const scoped = useScoped();
   const allowed = access?.permissions.includes("reports.read") ?? false;
   const [family, setFamily] = useState<ReportFamily>("assets");
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -88,6 +90,11 @@ function ReportsPage() {
         description="Asset, custody, stock, and financial views for this company. Archived rows stay out until you include them."
         actions={
           <>
+            {!scoped ? (
+              <Button variant="outline" asChild>
+                <Link to="/budgets" search={{ view: "refresh" }}>Hardware refresh</Link>
+              </Button>
+            ) : null}
             <Button type="button" variant="outline" onClick={() => setExportJob({ format: "excel" })}>
               <FileSpreadsheet />
               Excel
