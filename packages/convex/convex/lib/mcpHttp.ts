@@ -291,6 +291,16 @@ export async function handleMcpHttp(ctx: McpRunner, request: Request): Promise<R
       continue;
     }
 
+    if (rpcMethod === "resources/templates/list") {
+      responses.push({ jsonrpc: "2.0", id, result: { resourceTemplates: [] } });
+      continue;
+    }
+
+    if (rpcMethod === "logging/setLevel") {
+      responses.push({ jsonrpc: "2.0", id, result: {} });
+      continue;
+    }
+
     if (rpcMethod === "resources/read") {
       const uri = typeof params.uri === "string" ? params.uri : "";
       const widget = mcpWidgetResourceContent(uri);

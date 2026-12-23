@@ -236,11 +236,12 @@ function applyTheme(theme) {
   if (theme === "dark" || theme === "light") document.documentElement.setAttribute("data-theme", theme);
 }
 function notifySize() {
-  var h = Math.ceil(document.documentElement.scrollHeight);
+  var h = Math.max(120, Math.ceil(document.documentElement.scrollHeight));
+  var w = Math.ceil(document.documentElement.scrollWidth);
   try { if (window.openai && typeof window.openai.notifyIntrinsicHeight === "function") window.openai.notifyIntrinsicHeight(h); } catch (e) {}
   try {
     if (window.parent && window.parent !== window) {
-      window.parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { height: h } }, "*");
+      window.parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { width: w, height: h } }, "*");
     }
   } catch (e) {}
 }
@@ -254,6 +255,8 @@ function extractPayload(raw) {
 }
 function bootWidget(renderFn) {
   var root = document.getElementById("root");
+  var initId = 1;
+  var initializedSent = false;
   function paint(data) {
     if (!data) return;
     root.textContent = "";
@@ -270,8 +273,26 @@ function bootWidget(renderFn) {
   window.addEventListener("message", function(ev) {
     var msg = ev && ev.data;
     if (!msg || typeof msg !== "object") return;
-    if (msg.method === "ui/notifications/host-context-changed" && msg.params && msg.params.theme) {
-      applyTheme(msg.params.theme);
+    if (msg.id === initId && msg.result && !initializedSent) {
+      initializedSent = true;
+      var hc = msg.result.hostContext;
+      if (hc && hc.theme) applyTheme(hc.theme);
+      try {
+        window.parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");
+      } catch (e) {}
+      notifySize();
+      return;
+    }
+    if (msg.method === "ui/resource-teardown" && msg.id !== undefined) {
+      try {
+        window.parent.postMessage({ jsonrpc: "2.0", id: msg.id, result: {} }, "*");
+      } catch (e) {}
+      return;
+    }
+    if (msg.method === "ui/notifications/host-context-changed" && msg.params) {
+      var theme = msg.params.theme || (msg.params.hostContext && msg.params.hostContext.theme);
+      if (theme) applyTheme(theme);
+      return;
     }
     if (msg.method === "ui/notifications/tool-result" && msg.params) {
       var data = extractPayload(msg.params);
@@ -283,7 +304,7 @@ function bootWidget(renderFn) {
     if (window.parent && window.parent !== window) {
       window.parent.postMessage({
         jsonrpc: "2.0",
-        id: 1,
+        id: initId,
         method: "ui/initialize",
         params: { appInfo: { name: "nidus-widget", version: "1.0.0" }, appCapabilities: {}, protocolVersion: "2026-01-26" }
       }, "*");
