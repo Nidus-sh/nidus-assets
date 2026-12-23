@@ -149,7 +149,11 @@ export function parseCimdDocument(
     return { ok: false, error: "Client metadata client_id does not match the requested URL." };
   }
   const authMethod = typeof doc.token_endpoint_auth_method === "string" ? doc.token_endpoint_auth_method.trim() : "none";
-  if (authMethod !== "none") {
+  const supportedAuthMethods = Array.isArray(doc.token_endpoint_auth_methods_supported)
+    ? doc.token_endpoint_auth_methods_supported.filter((m): m is string => typeof m === "string").map((m) => m.trim())
+    : [];
+  const supportsPublicPkce = authMethod === "none" || supportedAuthMethods.includes("none");
+  if (!supportsPublicPkce) {
     return { ok: false, error: "Only public PKCE clients (token_endpoint_auth_method: none) are supported for CIMD." };
   }
   const rawUris = Array.isArray(doc.redirect_uris)

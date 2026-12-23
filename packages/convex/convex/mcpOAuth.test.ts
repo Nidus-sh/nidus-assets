@@ -300,9 +300,10 @@ test("OAuth 2.1 CIMD (Client ID Metadata Documents) and Basic auth client_id on 
         JSON.stringify({
           client_id: cimdUrl,
           client_name: "ChatGPT",
-          client_uri: "https://chatgpt.com",
+          client_uri: "https://chatgpt.com/",
           redirect_uris: [redirectUri],
-          token_endpoint_auth_method: "none",
+          token_endpoint_auth_method: "private_key_jwt",
+          token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       )) as typeof fetch;
