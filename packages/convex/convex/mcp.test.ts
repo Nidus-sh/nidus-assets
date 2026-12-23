@@ -274,10 +274,15 @@ test("MCP exposes inline Apps SDK widgets via tool _meta and ui:// resources", a
     }>;
     expect(contents[0]?.mimeType).toBe("text/html;profile=mcp-app");
     expect(contents[0]?.text).toContain("<!doctype html>");
+    expect(contents[0]?.text).toContain("ui/notifications/initialized");
     expect(contents[0]?.text).toContain("ui/notifications/tool-result");
     expect(contents[0]?.text).toContain("window.openai");
     expect(contents[0]?._meta).toMatchObject({
       "openai/widgetCSP": { connect_domains: [], resource_domains: [] },
     });
   }
+
+  const templates = await mcpPost(t, key, { jsonrpc: "2.0", id: "tpl", method: "resources/templates/list" });
+  expect(templates.status).toBe(200);
+  expect(templates.json?.result).toEqual({ resourceTemplates: [] });
 });
