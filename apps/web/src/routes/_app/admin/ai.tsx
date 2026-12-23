@@ -49,7 +49,7 @@ function AiPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="AI"
-        description="Read uploaded invoices with your own Anthropic or OpenAI account and suggest the assets and stock on them. People confirm every line before anything is created."
+        description="Use your Anthropic, OpenAI, or Google Gemini account to read invoices. Review each line before creating assets or stock."
       />
       <SettingsForm key={`${settings.updatedAt ?? "new"}`} settings={settings} />
     </div>
@@ -60,7 +60,7 @@ type Settings = {
   invoiceReading: boolean;
   provider: AiProvider;
   model: string | null;
-  keyProvider: "anthropic" | "openai" | null;
+  keyProvider: AiProvider | null;
   keyLast4: string | null;
   enabled: boolean;
   readBy: string | null;
@@ -78,6 +78,8 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const savedKeyFits = settings.keyProvider === provider && settings.keyLast4;
+  const canTest =
+    settings.enabled && invoiceReading && provider === settings.provider && !apiKey.trim() && model.trim() === (settings.model ?? "");
   const providerOptions = AI_PROVIDERS.map((value) => ({ value, label: AI_PROVIDER_LABELS[value] }));
 
   return (
@@ -119,8 +121,10 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 value={provider}
                 onValueChange={(value) => {
                   const next = value as AiProvider;
+                  if (next === provider) return;
+                  setApiKey("");
+                  setModel(next === settings.provider ? settings.model ?? "" : "");
                   setProvider(next);
-                  if (next !== settings.provider) setModel("");
                 }}
                 options={providerOptions}
               />
@@ -152,11 +156,20 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 value={apiKey}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder={savedKeyFits ? `Saved key ends in ${settings.keyLast4}` : provider === "openai" ? "sk-…" : "sk-ant-…"}
+                placeholder={savedKeyFits ? `Saved key ends in ${settings.keyLast4}` : `Enter your ${AI_PROVIDER_LABELS[provider]} API key`}
                 onChange={(event) => setApiKey(event.target.value)}
               />
               <FieldDescription>
-                Write-only: Nidus shows only the last four characters. {savedKeyFits ? "Leave blank to keep the saved key." : ""}
+                Nidus shows only the last four characters.
+                {savedKeyFits ? " Leave blank to keep the saved key." : null}
+                {settings.keyProvider && settings.keyProvider !== provider
+                  ? ` Saving will remove the saved ${AI_PROVIDER_LABELS[settings.keyProvider]} key.`
+                  : null}
+                {provider === "gemini" ? (
+                  <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="block w-fit underline">
+                    Get a key in Google AI Studio
+                  </a>
+                ) : null}
               </FieldDescription>
           </Field>
           <div className="flex flex-wrap gap-2">
@@ -167,8 +180,8 @@ function SettingsForm({ settings }: { settings: Settings }) {
             <Button
               type="button"
               variant="outline"
-              disabled={testing || !settings.enabled}
-              title={settings.enabled ? undefined : "Save a working setup first"}
+              disabled={testing || busy || !canTest}
+              title={canTest ? undefined : "Enable invoice reading and save your settings first"}
               onClick={() => {
                 setTesting(true);
                 void test({})

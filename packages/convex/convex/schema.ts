@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
   recordKind,
+  aiProvider,
   addonKey,
   billingInterval,
   billingStatus,
@@ -1898,11 +1899,11 @@ export default defineSchema({
   aiSettings: defineTable({
     tenantId: v.id("tenants"),
     invoiceReading: v.boolean(),
-    provider: v.union(v.literal("anthropic"), v.literal("openai")),
+    provider: aiProvider,
     model: v.optional(v.string()),
     apiKey: v.optional(v.string()),
     /** Which provider `apiKey` belongs to, so a key is never sent to the other one. */
-    apiKeyProvider: v.optional(v.union(v.literal("anthropic"), v.literal("openai"))),
+    apiKeyProvider: v.optional(aiProvider),
     apiKeyLast4: v.optional(v.string()),
     updatedByUserId: v.optional(v.id("users")),
     updatedAt: v.number(),

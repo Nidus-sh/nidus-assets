@@ -959,7 +959,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Reading an invoice with AI",
         blocks: [
           p(
-            "If your admin has added an Anthropic or OpenAI API key on **Administration → AI**, Nidus can read an uploaded invoice and propose its lines. You review every line before anything is created. Nidus does not provide AI itself; the invoice goes only to your company's own provider.",
+            "If your admin has added an Anthropic, OpenAI, or Google Gemini API key on **Administration → AI**, Nidus can read an uploaded invoice and propose its lines. You review every line before anything is created. Nidus does not provide AI itself; the invoice goes only to your company's own provider.",
           ),
           p(
             "In the Nidus app on iPhone, iPad, or Mac, open an invoice and tap **Read on this device**. Apple Intelligence reads the file on the device itself: it is not sent to any AI provider, and no API key is needed. Then tap **Review** to check each line and create or link the assets and stock. A read done on a device also shows on the invoice's web page, so you can review it there instead. It needs a device with Apple Intelligence turned on. The app can also read with your company's AI key, or you can tap **Add items by hand** and search for assets already in Nidus.",
@@ -1406,7 +1406,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           list(
             "**Alerts**: alert rules, the Teams webhook, and the default reorder point.",
             "**Finance** sets depreciation, the fiscal year start and hardware refresh policies.",
-            "**AI**: your Anthropic or OpenAI key for reading invoices.",
+            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for reading invoices. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
             "**Branding**: company name, logo, colors, and favicon, used on your address and installed app.",
             "**Audit**: every change, who made it, and when, plus a recovery check.",
             "**Owner recovery**: a way back in for the company owner if sign-in breaks.",

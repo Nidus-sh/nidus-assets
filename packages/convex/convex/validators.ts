@@ -1,5 +1,6 @@
 import {
   ADDON_KEYS,
+  AI_PROVIDERS,
   BILLING_INTERVALS,
   BILLING_STATUSES,
   PLAN_KEYS,
@@ -112,6 +113,7 @@ function literals<const T extends readonly [string, string, ...string[]]>(
   ) as Validator<T[number]>;
 }
 
+export const aiProvider = literals(AI_PROVIDERS);
 export const roleKey = literals(ROLE_KEYS);
 export const permission = literals(PERMISSIONS);
 export const assetStatus = literals(ASSET_STATUSES);

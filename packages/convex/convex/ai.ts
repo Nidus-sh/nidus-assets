@@ -1,4 +1,4 @@
-import { DEFAULT_AI_MODELS, isValidModelId, keyLast4 } from "@itam/shared";
+import { AI_PROVIDER_LABELS, DEFAULT_AI_MODELS, isValidModelId, keyLast4 } from "@itam/shared";
 import { v } from "convex/values";
 import { internalQuery, mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
@@ -6,9 +6,9 @@ import { aiSettingsRow, resolveAi } from "./lib/aiConfig";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { sealSecret } from "./lib/secretBox";
+import { aiProvider } from "./validators";
 
 const KEY_MAX = 400;
-const provider = v.union(v.literal("anthropic"), v.literal("openai"));
 
 /**
  * The company's own AI setup for Administration → AI. Nidus supplies no AI,
@@ -43,7 +43,7 @@ export const settings = query({
 export const save = mutation({
   args: {
     invoiceReading: v.boolean(),
-    provider,
+    provider: aiProvider,
     model: v.union(v.string(), v.null()),
     apiKey: v.optional(v.string()),
   },
@@ -51,9 +51,10 @@ export const save = mutation({
     const access = await requirePermission(ctx, "admin.access");
     const tenantId = access.company._id;
     const existing = await aiSettingsRow(ctx, tenantId);
-    const model = args.model?.trim() || undefined;
-    if (model && !isValidModelId(model)) {
-      throw itamError("BAD_REQUEST", "That is not a model id. Use the name the provider gives, e.g. gpt-5.5.");
+    const input = args.model?.trim() || undefined;
+    const model = args.provider === "gemini" ? input?.replace(/^models\//, "") : input;
+    if (input && (!model || !isValidModelId(model, args.provider))) {
+      throw itamError("BAD_REQUEST", `That is not a model id. Use a model name such as ${DEFAULT_AI_MODELS[args.provider]}.`);
     }
     const newKey = args.apiKey?.trim() || undefined;
     if (newKey && (newKey.length < 16 || newKey.length > KEY_MAX || /\s/.test(newKey))) {
@@ -66,7 +67,7 @@ export const save = mutation({
         ? { apiKey: kept.apiKey, apiKeyProvider: kept.apiKeyProvider, apiKeyLast4: kept.apiKeyLast4 }
         : { apiKey: undefined, apiKeyProvider: undefined, apiKeyLast4: undefined };
     if (args.invoiceReading && !key.apiKey) {
-      throw itamError("BAD_REQUEST", `Enter an ${args.provider === "openai" ? "OpenAI" : "Anthropic"} API key to turn invoice reading on.`);
+      throw itamError("BAD_REQUEST", `Enter ${args.provider === "gemini" ? "a" : "an"} ${AI_PROVIDER_LABELS[args.provider]} API key to turn invoice reading on.`);
     }
     const next = {
       tenantId,

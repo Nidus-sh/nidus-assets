@@ -112,6 +112,7 @@ import type * as lib_freshdeskFetch from "../lib/freshdeskFetch.js";
 import type * as lib_freshdeskIngest from "../lib/freshdeskIngest.js";
 import type * as lib_freshdeskModel from "../lib/freshdeskModel.js";
 import type * as lib_freshdeskSettings from "../lib/freshdeskSettings.js";
+import type * as lib_gemini from "../lib/gemini.js";
 import type * as lib_githubReleases from "../lib/githubReleases.js";
 import type * as lib_grants from "../lib/grants.js";
 import type * as lib_identify from "../lib/identify.js";
@@ -329,6 +330,7 @@ declare const fullApi: ApiFromModules<{
   "lib/freshdeskIngest": typeof lib_freshdeskIngest;
   "lib/freshdeskModel": typeof lib_freshdeskModel;
   "lib/freshdeskSettings": typeof lib_freshdeskSettings;
+  "lib/gemini": typeof lib_gemini;
   "lib/githubReleases": typeof lib_githubReleases;
   "lib/grants": typeof lib_grants;
   "lib/identify": typeof lib_identify;
