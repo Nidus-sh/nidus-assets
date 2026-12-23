@@ -17,20 +17,24 @@ import {
   type Permission,
 } from "@itam/shared";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { grantsForUser, requireActor } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { hasFeature, loadModules } from "./lib/features";
 import { loadLocationScope } from "./lib/locationScope";
 import { publicHttpsOrigin } from "./lib/mdmSources";
+import { outboundFetchWithin } from "./lib/outbound";
 import { consumeRateLimits } from "./lib/rateLimit";
 
 const CODE_TTL_MS = 10 * 60_000;
 const ACCESS_TTL_MS = 60 * 60_000;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60_000;
 const LAST_USED_EVERY_MS = 60_000;
+const CIMD_CACHE_TTL_MS = 15 * 60_000;
+const CIMD_BODY_MAX = 32_000;
 const PKCE_CHALLENGE_RE = /^[A-Za-z0-9_-]{43,128}$/;
 const PKCE_VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/;
 
@@ -64,6 +68,65 @@ export function isValidOAuthRedirectUri(raw: string): boolean {
     return url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
   }
   return false;
+}
+
+/**
+ * Validates an OAuth Client ID Metadata Document (CIMD) URL per MCP / IETF draft:
+ * HTTPS on a public DNS host, non-root path, no query/fragment/dot-segments.
+ */
+export function isCimdClientId(raw: string): boolean {
+  if (!raw || raw !== raw.trim() || raw.length > 500) return false;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (!publicHttpsOrigin(url.origin)) return false;
+  if (url.hash || url.search) return false;
+  if (!url.pathname || url.pathname === "/") return false;
+  const segments = url.pathname.split("/");
+  if (segments.some((s) => s === "." || s === "..")) return false;
+  return true;
+}
+
+/** Parses and validates a fetched CIMD JSON metadata document. */
+export function parseCimdDocument(
+  clientId: string,
+  raw: unknown,
+):
+  | { ok: true; clientName: string; redirectUris: string[]; clientUri?: string }
+  | { ok: false; error: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, error: "Client metadata document must be a JSON object." };
+  }
+  const doc = raw as Record<string, unknown>;
+  if (doc.client_id !== clientId) {
+    return { ok: false, error: "Client metadata client_id does not match the requested URL." };
+  }
+  const authMethod = typeof doc.token_endpoint_auth_method === "string" ? doc.token_endpoint_auth_method.trim() : "none";
+  if (authMethod !== "none") {
+    return { ok: false, error: "Only public PKCE clients (token_endpoint_auth_method: none) are supported for CIMD." };
+  }
+  const rawUris = Array.isArray(doc.redirect_uris)
+    ? doc.redirect_uris.filter((u): u is string => typeof u === "string").map((u) => u.trim()).filter(Boolean)
+    : [];
+  const redirectUris = [...new Set(rawUris)];
+  if (redirectUris.length === 0 || redirectUris.length > 10 || !redirectUris.every(isValidOAuthRedirectUri)) {
+    return { ok: false, error: "Client metadata must provide 1 to 10 valid redirect_uris." };
+  }
+  const hostFallback = new URL(clientId).hostname;
+  const clientName =
+    typeof doc.client_name === "string" && doc.client_name.trim()
+      ? doc.client_name.trim().slice(0, 80)
+      : hostFallback.slice(0, 80);
+  const clientUri =
+    typeof doc.client_uri === "string" &&
+    doc.client_uri.trim().startsWith("https://") &&
+    isValidOAuthRedirectUri(doc.client_uri)
+      ? doc.client_uri.trim()
+      : undefined;
+  return { ok: true, clientName, redirectUris, ...(clientUri ? { clientUri } : {}) };
 }
 
 /** Which MCP API scopes a user's live permissions and company modules permit. */
@@ -158,6 +221,128 @@ export const registerClient = internalMutation({
   },
 });
 
+/* ----------------- Client ID Metadata Documents (CIMD) ----------------- */
+
+export const requireCimdCaller = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const actor = await requireActor(ctx);
+    return { userId: actor.user._id };
+  },
+});
+
+export const getCachedClient = internalQuery({
+  args: { clientId: v.string() },
+  handler: async (ctx, { clientId }) => {
+    const row = await ctx.db
+      .query("mcpOAuthClients")
+      .withIndex("by_client_id", (q) => q.eq("clientId", clientId))
+      .unique();
+    if (!row) return null;
+    return {
+      clientId: row.clientId,
+      isCimd: row.isCimd === true,
+      refreshedAt: row.refreshedAt ?? row.createdAt,
+    };
+  },
+});
+
+export const upsertCimdClient = internalMutation({
+  args: {
+    clientId: v.string(),
+    clientName: v.string(),
+    redirectUris: v.array(v.string()),
+    clientUri: v.optional(v.string()),
+    rateKey: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const rate = await consumeRateLimits(
+      ctx,
+      [{ key: `mcp-cimd:${args.rateKey}`, windowMs: 60 * 60_000, max: 30, message: "Too many client metadata lookups. Try again later." }],
+      1,
+    );
+    if (!rate.ok) return { ok: false as const, error: rate.message };
+    const now = Date.now();
+    const existing = await ctx.db
+      .query("mcpOAuthClients")
+      .withIndex("by_client_id", (q) => q.eq("clientId", args.clientId))
+      .unique();
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        clientName: args.clientName,
+        redirectUris: args.redirectUris,
+        ...(args.clientUri ? { clientUri: args.clientUri } : {}),
+        isCimd: true,
+        refreshedAt: now,
+      });
+    } else {
+      await ctx.db.insert("mcpOAuthClients", {
+        clientId: args.clientId,
+        clientName: args.clientName,
+        redirectUris: args.redirectUris,
+        grantTypes: ["authorization_code", "refresh_token"],
+        tokenEndpointAuthMethod: "none",
+        ...(args.clientUri ? { clientUri: args.clientUri } : {}),
+        isCimd: true,
+        refreshedAt: now,
+        createdAt: now,
+      });
+    }
+    return { ok: true as const };
+  },
+});
+
+/**
+ * Fetches and caches a Client ID Metadata Document (CIMD) for URL-shaped
+ * client_ids (e.g. https://chatgpt.com/oauth/client.json) during /oauth/authorize.
+ */
+export const resolveCimdClient = action({
+  args: { clientId: v.string() },
+  handler: async (ctx, { clientId }): Promise<{ ok: true } | { ok: false; error: string }> => {
+    const caller = await ctx.runQuery(internal.mcpOAuth.requireCimdCaller, {});
+    if (!isCimdClientId(clientId)) {
+      return { ok: false, error: "Invalid Client ID Metadata Document URL." };
+    }
+    const cached = await ctx.runQuery(internal.mcpOAuth.getCachedClient, { clientId });
+    if (cached && cached.isCimd && Date.now() - cached.refreshedAt < CIMD_CACHE_TTL_MS) {
+      return { ok: true };
+    }
+    let response: Response;
+    try {
+      response = await outboundFetchWithin(8_000)(clientId, {
+        method: "GET",
+        headers: { accept: "application/json" },
+      });
+    } catch {
+      return { ok: false, error: "Could not reach the application's client metadata document." };
+    }
+    if (!response.ok) {
+      return { ok: false, error: `Client metadata lookup returned HTTP ${response.status}.` };
+    }
+    const rawText = await response.text();
+    if (rawText.length > CIMD_BODY_MAX) {
+      return { ok: false, error: "Client metadata document is too large." };
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return { ok: false, error: "Client metadata document is not valid JSON." };
+    }
+    const validated = parseCimdDocument(clientId, parsed);
+    if (!validated.ok) return validated;
+
+    const saved = await ctx.runMutation(internal.mcpOAuth.upsertCimdClient, {
+      clientId,
+      clientName: validated.clientName,
+      redirectUris: validated.redirectUris,
+      ...(validated.clientUri ? { clientUri: validated.clientUri } : {}),
+      rateKey: caller.userId,
+    });
+    return saved.ok ? { ok: true } : { ok: false, error: saved.error };
+  },
+});
+
 /* -------------------------- User Consent Flow -------------------------- */
 
 export const describeAuthorization = query({
@@ -170,28 +355,57 @@ export const describeAuthorization = query({
   },
   handler: async (ctx, args) => {
     const actor = await requireActor(ctx);
+    const sessionInfo = {
+      company: {
+        name: actor.company.name,
+        slug: actor.company.slug,
+      },
+      user: {
+        name: actor.user.displayName,
+        email: actor.user.email ?? null,
+      },
+    };
     const client = await ctx.db
       .query("mcpOAuthClients")
       .withIndex("by_client_id", (q) => q.eq("clientId", args.clientId))
       .unique();
-    if (!client) return { ok: false as const, error: "This application is not registered." };
+    if (!client) {
+      if (isCimdClientId(args.clientId)) {
+        return {
+          ok: false as const,
+          needsCimdFetch: true as const,
+          error: "Fetching application metadata…",
+          ...sessionInfo,
+        };
+      }
+      return { ok: false as const, error: "This application is not registered.", ...sessionInfo };
+    }
     if (!client.redirectUris.includes(args.redirectUri)) {
-      return { ok: false as const, error: "The redirect URI does not match this registered application." };
+      return {
+        ok: false as const,
+        error: "The redirect URI does not match this registered application.",
+        ...sessionInfo,
+      };
     }
     if ((args.codeChallengeMethod ?? "S256") !== "S256" || !PKCE_CHALLENGE_RE.test(args.codeChallenge)) {
-      return { ok: false as const, error: "PKCE with S256 is required." };
+      return { ok: false as const, error: "PKCE with S256 is required.", ...sessionInfo };
     }
     const modules = await loadModules(ctx, actor.company._id);
     if (!hasFeature(modules, "api")) {
       return {
         ok: false as const,
         error: "Public API and MCP access is turned off for this company. Ask an admin to enable it in Administration → Features.",
+        ...sessionInfo,
       };
     }
 
     const allowedScopes = scopesAllowedForUser(actor.permissions, modules.features);
     if (allowedScopes.length === 0) {
-      return { ok: false as const, error: "Your role does not have access to any MCP tools in this workspace." };
+      return {
+        ok: false as const,
+        error: "Your role does not have access to any MCP tools in this workspace.",
+        ...sessionInfo,
+      };
     }
     const requested = parseScopeString(args.scope).filter((s) => allowedScopes.includes(s));
     const defaultScopes =
@@ -204,14 +418,7 @@ export const describeAuthorization = query({
         name: client.clientName,
         uri: client.clientUri ?? null,
       },
-      company: {
-        name: actor.company.name,
-        slug: actor.company.slug,
-      },
-      user: {
-        name: actor.user.displayName,
-        email: actor.user.email ?? null,
-      },
+      ...sessionInfo,
       allowedScopes,
       defaultScopes: defaultScopes.length > 0 ? defaultScopes : allowedScopes,
     };

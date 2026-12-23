@@ -2793,6 +2793,8 @@ export default defineSchema({
     grantTypes: v.array(v.string()),
     tokenEndpointAuthMethod: v.string(),
     clientUri: v.optional(v.string()),
+    isCimd: v.optional(v.boolean()),
+    refreshedAt: v.optional(v.number()),
     createdAt: v.number(),
   })
     .index("by_client_id", ["clientId"])

@@ -53,6 +53,7 @@ import { itamError } from "./lib/errors";
 import { hasFeature, loadModules } from "./lib/features";
 import { inScope, loadLocationScope, type LocationScope } from "./lib/locationScope";
 import { allowedMcpTools, mcpToolByName } from "./lib/mcpSpec";
+import { mcpWidgetToolMeta } from "./lib/mcpWidgets";
 import { projectInScope, projectSearchText } from "./lib/projects";
 import { applyStockMovement } from "./stock";
 
@@ -298,12 +299,16 @@ export const context = internalQuery({
   handler: async (ctx, { tenantId, scopes }) => {
     const company = await ctx.db.get(tenantId);
     const modules = await loadModules(ctx, tenantId);
-    const tools = allowedMcpTools(scopes, modules.features).map((t) => ({
-      name: t.name,
-      description: t.description,
-      inputSchema: t.inputSchema,
-      annotations: t.annotations,
-    }));
+    const tools = allowedMcpTools(scopes, modules.features).map((t) => {
+      const widgetMeta = mcpWidgetToolMeta(t.name);
+      return {
+        name: t.name,
+        description: t.description,
+        inputSchema: t.inputSchema,
+        annotations: t.annotations,
+        ...(widgetMeta ? { _meta: widgetMeta } : {}),
+      };
+    });
     return {
       companyName: company?.name ?? "Nidus",
       features: modules.features,
