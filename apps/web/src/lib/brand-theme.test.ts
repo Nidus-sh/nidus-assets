@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { compile } from "tailwindcss";
 import {
   NEUTRAL_ACCENT_CHROMA,
   effectiveColors,
@@ -241,12 +243,23 @@ test("effectiveColors ignores an invalid stored value", () => {
   assert.deepEqual(effectiveColors(sampleCompany, { primaryColor: "nope", accentColor: null }), sampleCompany);
 });
 
+test("primary text uses the mode-specific brand color while buttons keep their fill and label colors", async () => {
+  const css = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8");
+  const theme = css.match(/@theme inline\s*\{[^}]+\}/)?.[0];
+  assert.ok(theme);
+  const compiler = await compile(theme + "\n@tailwind utilities;");
+  const rule = (name: string) => compiler.build([name]);
+  assert.match(rule("text-primary"), /\.text-primary\s*\{\s*color: var\(--brand-text\)/);
+  assert.match(rule("bg-primary"), /\.bg-primary\s*\{\s*background-color: var\(--primary\)/);
+  assert.match(rule("text-primary-foreground"), /\.text-primary-foreground\s*\{\s*color: var\(--primary-foreground\)/);
+});
+
 test("brand text stays readable in both modes, even for a dark or a pale brand color", () => {
   const darkSurface = parseHexColor("#26262c");
   const lightSurface = parseHexColor("#ececef");
   const page = parseHexColor("#0f0f11");
   assert.ok(darkSurface && lightSurface && page);
-  for (const primary of ["#334155", "#18181b", "#000000", "#ffffff", "#fde047", "#2563eb"]) {
+  for (const primary of ["#1e252e", "#334155", "#18181b", "#000000", "#ffffff", "#fde047", "#2563eb"]) {
     const vars = brandCssVars(primary, "#f59e0b");
     assert.ok(vars);
     const light = parseHexColor(vars["--brand-text-light"]);

@@ -177,7 +177,7 @@ function BudgetsPage() {
                             aria-valuemax={100}
                             aria-label={`${row.costCenter} budget used`}
                           >
-                            <div className={`h-full ${over ? "bg-destructive" : "bg-primary"}`} style={{ width: `${used}%` }} />
+                            <div className={`h-full ${over ? "bg-destructive" : "bg-brand"}`} style={{ width: `${used}%` }} />
                           </div>
                           <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">
                             {row.budgetMinor ? Math.round((row.actualMinor / row.budgetMinor) * 100) : 0}%

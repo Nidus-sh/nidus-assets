@@ -91,7 +91,7 @@ export function StatTile({
       className={cn(
         base,
         "transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        active && "border-primary ring-1 ring-primary",
+        active && "border-brand ring-1 ring-brand",
       )}
     >
       {body}

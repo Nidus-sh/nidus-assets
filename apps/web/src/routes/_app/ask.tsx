@@ -80,7 +80,7 @@ function Questions({ provider, version, examples }: { provider: string; version:
   return (
     <>
       <form
-        className="rounded-xl border bg-card p-4 shadow-sm focus-within:border-primary/60"
+        className="rounded-xl border bg-card p-4 shadow-sm focus-within:border-brand focus-within:ring-1 focus-within:ring-brand"
         onSubmit={(e) => {
           e.preventDefault();
           void submit(text);
@@ -106,7 +106,11 @@ function Questions({ provider, version, examples }: { provider: string; version:
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <Sparkles className="size-4 shrink-0" /> {provider} receives your question. Matching records stay in Nidus.
           </p>
-          <Button type="submit" disabled={busy || !text.trim()}>
+          <Button
+            type="submit"
+            disabled={busy || !text.trim()}
+            className="border border-brand focus-visible:ring-brand disabled:border-muted-foreground/50 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+          >
             {busy ? <Spinner /> : <ArrowUp />} Ask
           </Button>
         </div>
@@ -180,7 +184,7 @@ function Results({ answer: a }: { answer: Answer }) {
               <li key={g.label} className="grid grid-cols-[minmax(6rem,1fr)_2fr_auto] items-center gap-3 text-sm">
                 <span className="break-words">{g.label}</span>
                 <div aria-hidden className="h-2 rounded-full bg-muted">
-                  <div className="h-full rounded-full bg-primary" style={{ width: (100 * g.count) / largest + "%" }} />
+                  <div className="h-full rounded-full bg-brand" style={{ width: (100 * g.count) / largest + "%" }} />
                 </div>
                 <span className="text-right tabular-nums">{g.count.toLocaleString()}</span>
               </li>
@@ -201,7 +205,7 @@ function Results({ answer: a }: { answer: Answer }) {
               {a.rows.map((row, i) => (
                 <TableRow key={row.id + i}>
                   <TableCell className="whitespace-normal">
-                    <div className="font-medium text-primary hover:underline">
+                    <div className="font-medium text-brand [&_a]:underline [&_a]:underline-offset-4 [&_a:hover]:text-foreground">
                       {row.kind === "asset" ? (
                         <Link to="/assets/$assetId" params={{ assetId: row.id }}>
                           {row.title}
