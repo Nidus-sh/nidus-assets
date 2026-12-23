@@ -71,6 +71,7 @@ import { Route as AppSupportRouteImport } from './routes/_app/support'
 import { Route as AppTimeRouteImport } from './routes/_app/time'
 import { Route as AppVehiclesRouteImport } from './routes/_app/vehicles'
 import { Route as ApiContactRouteImport } from './routes/api/contact'
+import { Route as ApiMcpRouteImport } from './routes/api/mcp'
 import { Route as CompanyIconSlugRouteImport } from './routes/company-icon.$slug'
 import { Route as DocIndexRouteImport } from './routes/doc.index'
 import { Route as DocSlugRouteImport } from './routes/doc.$slug'
@@ -448,6 +449,11 @@ const AppVehiclesRoute = AppVehiclesRouteImport.update({
 const ApiContactRoute = ApiContactRouteImport.update({
   id: '/api/contact',
   path: '/api/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMcpRoute = ApiMcpRouteImport.update({
+  id: '/api/mcp',
+  path: '/api/mcp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CompanyIconSlugRoute = CompanyIconSlugRouteImport.update({
@@ -858,6 +864,7 @@ export interface FileRoutesByFullPath {
   '/time': typeof AppTimeRoute
   '/vehicles': typeof AppVehiclesRoute
   '/api/contact': typeof ApiContactRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/company-icon/$slug': typeof CompanyIconSlugRoute
   '/doc/$slug': typeof DocSlugRoute
   '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
@@ -988,6 +995,7 @@ export interface FileRoutesByTo {
   '/time': typeof AppTimeRoute
   '/vehicles': typeof AppVehiclesRoute
   '/api/contact': typeof ApiContactRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/company-icon/$slug': typeof CompanyIconSlugRoute
   '/doc/$slug': typeof DocSlugRoute
   '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
@@ -1119,6 +1127,7 @@ export interface FileRoutesById {
   '/_app/time': typeof AppTimeRoute
   '/_app/vehicles': typeof AppVehiclesRoute
   '/api/contact': typeof ApiContactRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/company-icon/$slug': typeof CompanyIconSlugRoute
   '/doc/$slug': typeof DocSlugRoute
   '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
@@ -1251,6 +1260,7 @@ export interface FileRouteTypes {
     | '/time'
     | '/vehicles'
     | '/api/contact'
+    | '/api/mcp'
     | '/company-icon/$slug'
     | '/doc/$slug'
     | '/features/asset-inventory'
@@ -1381,6 +1391,7 @@ export interface FileRouteTypes {
     | '/time'
     | '/vehicles'
     | '/api/contact'
+    | '/api/mcp'
     | '/company-icon/$slug'
     | '/doc/$slug'
     | '/features/asset-inventory'
@@ -1511,6 +1522,7 @@ export interface FileRouteTypes {
     | '/_app/time'
     | '/_app/vehicles'
     | '/api/contact'
+    | '/api/mcp'
     | '/company-icon/$slug'
     | '/doc/$slug'
     | '/features/asset-inventory'
@@ -1610,6 +1622,7 @@ export interface RootRouteChildren {
   DotwellKnownAppleAppSiteAssociationRoute: typeof DotwellKnownAppleAppSiteAssociationRoute
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
   ApiContactRoute: typeof ApiContactRoute
+  ApiMcpRoute: typeof ApiMcpRoute
   CompanyIconSlugRoute: typeof CompanyIconSlugRoute
   DocSlugRoute: typeof DocSlugRoute
   FeaturesAssetInventoryRoute: typeof FeaturesAssetInventoryRoute
@@ -2065,6 +2078,13 @@ declare module '@tanstack/react-router' {
       path: '/api/contact'
       fullPath: '/api/contact'
       preLoaderRoute: typeof ApiContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mcp': {
+      id: '/api/mcp'
+      path: '/api/mcp'
+      fullPath: '/api/mcp'
+      preLoaderRoute: typeof ApiMcpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/company-icon/$slug': {
@@ -2852,6 +2872,7 @@ const rootRouteChildren: RootRouteChildren = {
     DotwellKnownAppleAppSiteAssociationRoute,
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
   ApiContactRoute: ApiContactRoute,
+  ApiMcpRoute: ApiMcpRoute,
   CompanyIconSlugRoute: CompanyIconSlugRoute,
   DocSlugRoute: DocSlugRoute,
   FeaturesAssetInventoryRoute: FeaturesAssetInventoryRoute,

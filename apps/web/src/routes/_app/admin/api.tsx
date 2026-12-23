@@ -1,7 +1,7 @@
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
-import { API_SCOPES, API_SCOPE_LABELS, WEBHOOK_EVENTS, readConvexError, type ApiScope } from "@itam/shared";
+import { API_READ_SCOPES, API_SCOPES, API_SCOPE_LABELS, WEBHOOK_EVENTS, readConvexError, type ApiScope } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { Copy, KeyRound, Plus, Send, Trash2, Webhook } from "lucide-react";
@@ -54,6 +54,7 @@ function ApiPage() {
         }
       />
       {on ? <ApiKeys /> : null}
+      {on ? <McpSection /> : null}
       {on ? <Webhooks /> : null}
       {scimOn ? <ScimSection /> : null}
     </div>
@@ -164,7 +165,7 @@ function ApiKeys() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{issued ? "Copy your API key" : "New API key"}</DialogTitle>
-            {!issued ? <DialogDescription>Name it after what will use it, and choose what it can read.</DialogDescription> : null}
+            {!issued ? <DialogDescription>Name it after what will use it (like ChatGPT, Claude, or Power BI), and choose its scopes.</DialogDescription> : null}
           </DialogHeader>
           {issued ? (
             <OnceValue label="API key" value={issued} onDone={() => setOpen(false)} />
@@ -172,9 +173,17 @@ function ApiKeys() {
             <div className="flex flex-col gap-4">
               <Field>
                 <FieldLabel htmlFor="key-name">Name</FieldLabel>
-                <Input id="key-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Power BI" />
+                <Input id="key-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="ChatGPT / MCP agent" />
               </Field>
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => setScopes([...API_READ_SCOPES])}>
+                  Read-only preset
+                </Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => setScopes([...API_SCOPES])}>
+                  Full agent preset
+                </Button>
+              </div>
+              <div className="flex max-h-64 flex-col gap-2 overflow-y-auto pr-1">
                 {API_SCOPES.map((scope) => (
                   <CheckField
                     key={scope}
@@ -202,6 +211,63 @@ function ApiKeys() {
           )}
         </DialogContent>
       </Dialog>
+    </SettingsSection>
+  );
+}
+
+function McpSection() {
+  const origin = typeof window === "undefined" ? "https://your-company.nidus.sh" : window.location.origin;
+  const mcpUrl = `${origin}/api/mcp`;
+  const clientConfig = JSON.stringify(
+    {
+      mcpServers: {
+        nidus: {
+          url: mcpUrl,
+          headers: {
+            Authorization: "Bearer nds_YOUR_API_KEY",
+          },
+        },
+      },
+    },
+    null,
+    2,
+  );
+
+  return (
+    <SettingsSection
+      title="MCP for ChatGPT and AI agents"
+      description={
+        <>
+          Connect ChatGPT (Custom Connectors / Apps), Claude, Cursor, Codex, or any Model Context Protocol (MCP) client over Streamable HTTP.
+          Available tools automatically match the API key&apos;s scopes and your enabled company modules, and every write is logged in the audit log as the admin who created the key.
+        </>
+      }
+    >
+      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5 text-sm">
+        <Field>
+          <FieldLabel htmlFor="mcp-url">MCP Server URL</FieldLabel>
+          <div className="flex gap-2">
+            <Input id="mcp-url" readOnly value={mcpUrl} className="font-mono text-xs" />
+            <Button type="button" variant="outline" onClick={() => copy(mcpUrl, "MCP URL")}>
+              <Copy />
+              Copy
+            </Button>
+          </div>
+          <FieldDescription>
+            In ChatGPT: open Settings → Connectors → Create connector, paste this URL, choose Bearer / API Key authentication, and supply an API key above.
+          </FieldDescription>
+        </Field>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-muted-foreground">MCP client config (Claude, Cursor, Codex, T3 Code)</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => copy(clientConfig, "MCP config")}>
+              <Copy />
+              Copy JSON
+            </Button>
+          </div>
+          <pre className="overflow-x-auto rounded-lg border bg-muted/50 p-3 font-mono text-xs leading-relaxed">{clientConfig}</pre>
+        </div>
+      </div>
     </SettingsSection>
   );
 }

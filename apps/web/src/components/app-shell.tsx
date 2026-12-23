@@ -56,6 +56,7 @@ import {
 } from "~/lib/navigation";
 import { useCompanyModules } from "~/lib/features";
 import { GlobalSearchProvider, SearchTrigger } from "~/components/global-search";
+import { AskNidusProvider } from "~/components/ask-nidus-chat";
 import { InboxBellButton, InboxNavBadge } from "~/components/inbox-badge";
 import { DemoExitDialog, demoFeedbackSent } from "~/components/demo-exit-dialog";
 import { DemoTourCard, useDemoTour } from "~/components/demo-tour";
@@ -109,7 +110,12 @@ export function AppShell({
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const scoped = useScoped();
   const modules = useCompanyModules();
-  const ask = useQuery(api.askData.status, permissions.includes("assets.read") || permissions.includes("inventory.read") ? {} : "skip");
+  const ask = useQuery(
+    api.askData.status,
+    permissions.includes("assets.read") || permissions.includes("inventory.read") || permissions.includes("projects.read")
+      ? {}
+      : "skip",
+  );
   const visible = visibleNavItems(permissions, company?.ssoAddonEnabled, scoped, modules?.features)
     .filter((item) => item.to !== "/ask" || ask?.enabled);
   const [preview, setPreview] = useState<{ primaryColor: string; accentColor: string } | null>(null);
@@ -160,6 +166,7 @@ export function AppShell({
   return (
     <SidebarProvider className={cn(brand && "brand-tint", desktopKind && "desktop-shell")} style={brand ? (brand as CSSProperties) : undefined}>
       <GlobalSearchProvider sections={sections} permissions={permissions}>
+      <AskNidusProvider permissions={permissions} userId={email ?? displayName}>
       <DesktopIntegration canReadAlerts={permissions.includes("notifications.read")} />
       <Sidebar collapsible="icon" variant={desktopKind ? "inset" : "floating"}>
         <SidebarHeader>
@@ -246,6 +253,7 @@ export function AppShell({
         <MobileTabBar tabs={tabs} pathname={pathname} />
         {isDemo ? <DemoTourCard tour={tour} pathname={pathname} /> : null}
       </SidebarInset>
+      </AskNidusProvider>
       </GlobalSearchProvider>
     </SidebarProvider>
   );

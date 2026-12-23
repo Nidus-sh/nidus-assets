@@ -1365,11 +1365,11 @@ export const DOC_PAGES: readonly DocPage[] = [
     sections: [
       {
         id: "ask-nidus",
-        heading: "Ask Nidus",
+        heading: "GUS",
         blocks: [
-          p("In **Administration → AI**, enable Ask Nidus, save your provider key and test the connection. Open **Ask Nidus** in the sidebar or **Search → Ask Nidus** on mobile. Choose a sample question or write your own. Each question stands alone."),
-          p("Try **Which warranties expire in the next 90 days?** or **How many laptops are at each location?** You can ask about equipment, purchases, warranties, hardware refresh dates, stock, repairs and software licenses. Access follows your role, enabled features and locations. Forecasts and license questions require company-wide access."),
-          p("Your AI provider receives your question, including any names or details you type. Avoid secrets. Nidus checks the suggested filters and calculates the answer from your records. Check the filters and open a record to confirm the result. Dates use UTC. Counts include every match, with up to 50 records and ten groups shown. Ask Nidus cannot edit records."),
+          p("In **Administration → AI**, enable GUS, save your provider key and test the connection. Open **GUS** from the floating chat button on any page (or press **⌘J** / **Ctrl+J**), open **GUS** in the sidebar for the full view, or go to **Search → GUS** on mobile. Choose a starter prompt or type your own, and ask follow-up questions to narrow results."),
+          p("Try **Which warranties expire in the next 90 days?**, **Which projects are currently active?**, or **How many laptops are at each location?** You can chat with GUS about assets, projects, purchases, warranties, hardware refresh dates, stock, repairs, software licenses, contracts, and loaners. Partial names, possessives (like “Mary's”), and minor typos are matched automatically. Access follows your role, enabled features, and locations."),
+          p("Your AI provider receives your questions and prior filter plans for follow-ups, including any names or details you type. Avoid secrets. Matching records stay in Nidus and are never sent to the provider. Check the filter chips and open a record to confirm the result. Dates use UTC. Counts include every match, with up to 50 records and ten groups shown. GUS cannot edit records."),
           p("Admins can see request and token counts for the current model. Enter optional USD prices per million input and output tokens to estimate cost at those rates. The estimate covers measured tokens only. Check your provider for actual charges."),
         ],
       },
@@ -1416,7 +1416,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           list(
             "**Alerts**: alert rules, the Teams webhook, and the default reorder point.",
             "**Finance** sets depreciation, the fiscal year start and hardware refresh policies.",
-            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for Ask Nidus and invoice reading. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
+            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for GUS and invoice reading. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
             "**Branding**: company name, logo, colors, and favicon, used on your address and installed app.",
             "**Audit**: every change, who made it, and when, plus a recovery check.",
             "**Owner recovery**: a way back in for the company owner if sign-in breaks.",
@@ -1446,6 +1446,18 @@ export const DOC_PAGES: readonly DocPage[] = [
             "Lists take `?limit=` (up to 200) and return `nextCursor`; pass it back as `?cursor=`. `?archived=true` lists archived records.",
             "With **Create and update assets**, `POST /api/v1/assets` creates an asset (`assetTag`, `name`, `category` by name, optional `serials`, `location`, `status`, `purchaseDate`, `warrantyExpires`, `ownership` (`owned`, `leased`, `rented` or `vendor_managed`), `customFields`) and `PATCH /api/v1/assets/{tag}` changes only the fields you send. The same rules as the app apply, and changes are logged as the admin who created the key.",
             "Keys are limited to 120 requests a minute. Revoke a key at any time.",
+          ),
+        ],
+      },
+      {
+        id: "mcp",
+        heading: "MCP for ChatGPT and AI agents",
+        blocks: [
+          p(
+            "With **Public API and webhooks** on, Nidus exposes a Streamable HTTP Model Context Protocol (MCP) server at `https://<your company>.nidus.sh/api/mcp`. Create an API key on **Administration → API and webhooks** with the read or write scopes you want to allow, and send it as `Authorization: Bearer nds_…`.",
+          ),
+          p(
+            "Works with ChatGPT Custom Connectors, Claude, Cursor, Codex, T3 Code, and any standard MCP client. Tools automatically reflect your key's scopes and enabled company modules across assets (search, create, update, assign, return), projects (search, create, update, tasks, asset links), stock (search, move), repairs (list, open, close), licenses, contracts, loaners, people, locations, and categories. Every write runs with the key creator's live permissions and writes to the audit log.",
           ),
         ],
       },

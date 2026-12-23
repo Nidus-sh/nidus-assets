@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { brandedAuthErrorRedirect, forwardPublicApi, forwardScim } from "./api-proxy.ts";
+import { brandedAuthErrorRedirect, forwardMcp, forwardPublicApi, forwardScim } from "./api-proxy.ts";
 import { WORKER_CLIENT_IP_HEADER, WORKER_PROOF_HEADER } from "./worker-proxy.ts";
 
 test("brandedAuthErrorRedirect redirects /api/auth/error on the same host and ignores other auth paths", () => {
@@ -100,4 +100,54 @@ test("forwardScim forwards x-forwarded-host, handles 204 empty responses, and en
   assert.equal(del.status, 204);
   assert.equal(await del.text(), "");
   assert.equal(del.headers.get("content-type"), "application/scim+json; charset=utf-8");
+});
+
+test("forwardMcp handles CORS preflight, enforces 100 KB cap, strips cookies, and forwards MCP headers", async () => {
+  const preflight = await forwardMcp(new Request("https://acme.nidus.sh/api/mcp", { method: "OPTIONS" }), {
+    siteUrl: undefined,
+    getProof: async () => null,
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), "*");
+
+  const oversized = await forwardMcp(
+    new Request("https://acme.nidus.sh/api/mcp", { method: "POST", body: "x".repeat(100_001) }),
+    { siteUrl: "https://example.convex.site", getProof: async () => "proof" },
+  );
+  assert.equal(oversized.status, 413);
+
+  let seenUrl = "";
+  let seenHeaders: Record<string, string> = {};
+  const ok = await forwardMcp(
+    new Request("https://acme.nidus.sh/api/mcp", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer nds_test",
+        cookie: "better-auth.session_token=secret",
+        "mcp-protocol-version": "2025-06-18",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    }),
+    {
+      siteUrl: "https://example.convex.site/",
+      getProof: async () => "mcp-proof",
+      fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
+        seenUrl = String(url);
+        seenHeaders = (init?.headers ?? {}) as Record<string, string>;
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }), {
+          status: 200,
+          headers: { "mcp-protocol-version": "2025-06-18" },
+        });
+      }) as typeof fetch,
+    },
+  );
+  assert.equal(seenUrl, "https://example.convex.site/api/mcp");
+  assert.equal(seenHeaders.authorization, "Bearer nds_test");
+  assert.equal(seenHeaders["mcp-protocol-version"], "2025-06-18");
+  assert.equal(seenHeaders[WORKER_PROOF_HEADER], "mcp-proof");
+  assert.equal("cookie" in seenHeaders, false);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("mcp-protocol-version"), "2025-06-18");
+  assert.equal(ok.headers.get("access-control-allow-origin"), "*");
+  assert.equal(ok.headers.get("cache-control"), "no-store");
 });

@@ -171,7 +171,7 @@ export const ADMIN_SECTIONS = [
     to: "/admin/ai",
     label: "AI",
     sectionLabel: "AI",
-    description: "Ask Nidus, invoice reading and provider key",
+    description: "GUS, invoice reading and provider key",
     icon: Sparkles,
   },
   {
@@ -260,10 +260,10 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     to: "/ask",
-    label: "Ask Nidus",
-    description: "Ask questions about equipment, stock and licenses",
+    label: "GUS",
+    description: "Chat with GUS about equipment, projects, stock, and licenses",
     icon: Sparkles,
-    anyPermission: ["assets.read", "inventory.read"],
+    anyPermission: ["assets.read", "inventory.read", "projects.read"],
   },
   {
     to: "/my-equipment",

@@ -105,3 +105,67 @@ export async function forwardScim(request: Request, deps: ProxyDeps): Promise<Re
     },
   });
 }
+
+const MCP_CORS_HEADERS: Record<string, string> = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
+  "access-control-allow-headers": "authorization, content-type, accept, mcp-protocol-version, mcp-session-id",
+  "access-control-expose-headers": "mcp-protocol-version, mcp-session-id",
+};
+
+/**
+ * Remote MCP Streamable HTTP endpoint (module `api`). Forwards JSON-RPC
+ * requests with a Nidus API key (`Authorization: Bearer nds_…`) to Convex,
+ * without cookies, so ChatGPT, Claude, Cursor, and other MCP agents connect to
+ * `https://<site>/api/mcp`.
+ */
+export async function forwardMcp(request: Request, deps: ProxyDeps): Promise<Response> {
+  const method = request.method.toUpperCase();
+  if (method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: MCP_CORS_HEADERS });
+  }
+  if (!deps.siteUrl) {
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32000, message: "MCP is not configured." } }), {
+      status: 503,
+      headers: { "content-type": "application/json; charset=utf-8", ...MCP_CORS_HEADERS },
+    });
+  }
+  const body = method === "POST" ? await readLimitedText(request, 100_000) : undefined;
+  if (body === null) {
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request is too large." } }), {
+      status: 413,
+      headers: { "content-type": "application/json; charset=utf-8", ...MCP_CORS_HEADERS },
+    });
+  }
+  const url = new URL(request.url);
+  const proof = await deps.getProof();
+  const fetchFn = deps.fetchImpl ?? fetch;
+  const protocolVersion = request.headers.get("mcp-protocol-version");
+  const sessionId = request.headers.get("mcp-session-id");
+  const upstream = await fetchFn(`${deps.siteUrl.replace(/\/+$/, "")}${url.pathname}`, {
+    method,
+    headers: {
+      accept: "application/json, text/event-stream",
+      ...buildWorkerProofHeaders(request, proof),
+      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      ...(request.headers.get("authorization") ? { authorization: request.headers.get("authorization")! } : {}),
+      ...(protocolVersion ? { "mcp-protocol-version": protocolVersion } : {}),
+      ...(sessionId ? { "mcp-session-id": sessionId } : {}),
+    },
+    ...(body !== undefined ? { body } : {}),
+  });
+  const empty = upstream.status === 202 || upstream.status === 204;
+  const upstreamProtocol = upstream.headers.get("mcp-protocol-version");
+  const allow = upstream.headers.get("allow");
+  return new Response(empty ? null : upstream.body, {
+    status: upstream.status,
+    headers: {
+      ...(empty ? {} : { "content-type": "application/json; charset=utf-8" }),
+      ...(upstreamProtocol ? { "mcp-protocol-version": upstreamProtocol } : {}),
+      ...(allow ? { allow } : {}),
+      "cache-control": "no-store",
+      "x-robots-tag": "noindex",
+      ...MCP_CORS_HEADERS,
+    },
+  });
+}

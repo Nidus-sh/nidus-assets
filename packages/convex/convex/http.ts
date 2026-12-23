@@ -9,6 +9,7 @@ import { requestFromWorker } from "./lib/clientIp";
 import { bearerToken, sidebarTokenFor, tokenMatches } from "./lib/freshdeskAuth";
 import { parseFreshdeskTicket } from "./lib/freshdeskModel";
 import { SERVICE_PROVIDER_CONFIG, scimError, scimOriginFor } from "./lib/scimModel";
+import { handleMcpHttp } from "./lib/mcpHttp";
 
 const http = httpRouter();
 const path = "/api/auth";
@@ -603,6 +604,16 @@ const scimHandler = httpAction(async (ctx, request) => {
 
 for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"] as const) {
   http.route({ pathPrefix: "/scim/v2/", method, handler: scimHandler });
+}
+
+/**
+ * Remote Model Context Protocol (MCP) Streamable HTTP endpoint (module `api`).
+ * Works with ChatGPT Custom Connectors, Claude, Cursor, Codex, T3 Code, and
+ * other MCP clients using `Authorization: Bearer nds_…` API keys.
+ */
+const mcpHandler = httpAction(async (ctx, request) => handleMcpHttp(ctx, request));
+for (const method of ["GET", "POST", "DELETE", "OPTIONS"] as const) {
+  http.route({ path: "/api/mcp", method, handler: mcpHandler });
 }
 
 export default http;

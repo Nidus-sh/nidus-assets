@@ -394,9 +394,9 @@ const privacySections: LegalSection[] = [
     title: "AI features use your company's own provider",
     body: (
       <p>
-        Companies can enable invoice reading and Ask Nidus separately with their own Anthropic, OpenAI, or Google Gemini key.
+        Companies can enable invoice reading and GUS separately with their own Anthropic, OpenAI, or Google Gemini key.
         Invoice reading sends the selected file and category names to that provider for a person to review before creating records.
-        Ask Nidus sends the question, including any personal details entered in it, to the provider to identify search filters.
+        GUS sends the question, including any personal details entered in it, to the provider to identify search filters.
         Nidus retrieves matching records and calculates results without sending those records to the provider.
         The company’s agreement with its provider governs these requests. Without a key, nothing is sent to an AI provider.
       </p>

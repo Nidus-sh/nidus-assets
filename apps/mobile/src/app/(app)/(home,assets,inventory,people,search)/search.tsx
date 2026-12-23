@@ -29,7 +29,7 @@ export default function SearchScreen() {
   const [results, setResults] = useState<Results | null>(null);
   const [searching, setSearching] = useState(false);
   const canCatalog = can("assets.read") || can("inventory.read");
-  const ask = useLive(api.askData.status, canCatalog ? {} : "skip");
+  const ask = useLive(api.askData.status, canCatalog || can("projects.read") ? {} : "skip");
   const locations = useLive(api.locations.list, canCatalog ? {} : "skip");
   const term = text.trim();
 
@@ -153,7 +153,7 @@ export default function SearchScreen() {
       ) : (
         <FormScreen>
           <Section>
-            {ask.data?.enabled ? <NavRow title="Ask Nidus" subtitle="Ask a question about inventory" onPress={() => router.push(routes.ask)} /> : null}
+            {ask.data?.enabled ? <NavRow title="GUS" subtitle="Chat about assets, projects, and stock" onPress={() => router.push(routes.ask)} /> : null}
             <NavRow icon="scan" title="Scan a label" onPress={() => router.push(routes.scan)} />
           </Section>
           {recents.searches.length ? (

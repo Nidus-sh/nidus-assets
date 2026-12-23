@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { bootTwoCompanies, makeAsset } from "../test/kit";
 import { api } from "./_generated/api";
+import { matchAskField, normalizeAskText } from "./lib/askMatch";
 
 const config = {
   provider: "gemini",
@@ -9,7 +10,18 @@ const config = {
   askNidus: true,
   apiKey: "test-company-key-12345",
 } as const;
-const plan = { source: "assets", term: "", location: "", holder: "", group: "none", status: "", from: "", through: "" };
+const plan = {
+  source: "assets",
+  chatKind: "",
+  term: "",
+  location: "",
+  holder: "",
+  project: "",
+  group: "none",
+  status: "",
+  from: "",
+  through: "",
+};
 const question = "Which laptops do we have?";
 type Client = Awaited<ReturnType<typeof bootTwoCompanies>>["admin"];
 async function setup(admin: Client) {
@@ -30,7 +42,7 @@ test("Ask is separate from invoice reading and fails closed on stale setup, remo
   const { admin, other, tech } = await bootTwoCompanies();
   const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unexpected"));
   await admin.mutation(api.ai.save, { ...config, invoiceReading: true, askNidus: false });
-  await expect(admin.action(api.ask.ask, { question, version: 0 })).rejects.toThrow(/enable Ask/);
+  await expect(admin.action(api.ask.ask, { question, version: 0 })).rejects.toThrow(/enable GUS/);
   await expect(tech.mutation(api.ai.save, config)).rejects.toThrow();
   const args = await setup(admin);
   expect(await admin.query(api.invoiceImport.enabled, {})).toBe(false);
@@ -68,9 +80,11 @@ test("only the question goes to Gemini, filters respect locations, tenant, dates
     .mockResolvedValueOnce(response({ term: "laptop", group: "location" }))
     .mockResolvedValueOnce(response({ source: "warranties", from: "2027-01-15", through: "2027-01-15" }))
     .mockResolvedValueOnce(response({}))
-    .mockResolvedValueOnce(response({ holder: "tim", status: "assigned" }))
+    .mockResolvedValueOnce(response({ holder: "tim's", status: "assigned" }))
     .mockResolvedValueOnce(response({ source: "licenses" }));
   const result = await admin.action(api.ask.ask, args);
+  expect(result.kind).toBe("results");
+  expect(result.reply).toContain("2 assets");
   expect(result.count).toBe(2);
   expect(result.notes.join(" ")).toContain("USD 30.50");
   expect(result.notes.join(" ")).toContain("EUR 99.00");
@@ -92,7 +106,7 @@ test("unsupported plans, invalid dates, denied modules and provider errors produ
   const { admin } = await bootTwoCompanies();
   const args = await setup(admin);
   vi.spyOn(globalThis, "fetch")
-    .mockResolvedValueOnce(response({ source: "delete" }))
+    .mockResolvedValueOnce(response({ source: "delete" as typeof plan.source }))
     .mockResolvedValueOnce(response({ source: "warranties", through: "2026-02-31" }))
     .mockResolvedValueOnce(response({ source: "licenses" }))
     .mockRejectedValueOnce(new Error(config.apiKey));
@@ -221,4 +235,119 @@ test("the per-person limit blocks a request before it reaches the provider", asy
   for (let i = 0; i < 10; i++) await expect(admin.action(api.ask.ask, args)).rejects.toThrow(/read-only/);
   await expect(admin.action(api.ask.ask, args)).rejects.toThrow(/Too many questions/);
   expect(fetch).toHaveBeenCalledTimes(10);
+});
+
+test("forgiving text matcher handles possessives, apostrophes, partial names, plurals, filler words and typos", () => {
+  expect(normalizeAskText("St. Mary’s Office Move")).toBe("st mary office move");
+  expect(normalizeAskText("Jon's Laptop")).toBe("jon laptop");
+  expect(matchAskField("St. Mary's Office Move", "Mary's", "projects")).toBeGreaterThan(0);
+  expect(matchAskField("St. Mary's Office Move", "Mary’s", "projects")).toBeGreaterThan(0);
+  expect(matchAskField("St. Mary's Office Move", "St Marys", "projects")).toBeGreaterThan(0);
+  expect(matchAskField("St Marys Office Move", "St. Mary's", "projects")).toBeGreaterThan(0);
+  expect(matchAskField("2026 HQ Building A Network Refresh", "HQ refresh", "projects")).toBeGreaterThan(0);
+  expect(matchAskField("St. Mary's Office Move", "Mary's Move project", "projects")).toBeGreaterThan(0);
+  expect(matchAskField("2026 HQ Network Refresh", "refesh", "projects")).toBeGreaterThan(0);
+  expect(matchAskField(["ThinkPad X1", "Lenovo", "Laptop"], "Lenovo laptops", "assets")).toBeGreaterThan(0);
+  expect(matchAskField("Jon Colon", "Jon's", "holder")).toBeGreaterThan(0);
+  expect(matchAskField("North", "North office", "location")).toBeGreaterThan(0);
+  expect(matchAskField("East", "West", "location")).toBe(0);
+});
+
+test("projects, linked project assets, contracts, and stock locations work with fuzzy possessive matching", async () => {
+  const { admin } = await bootTwoCompanies(["projects", "projectTasks", "contracts"]);
+  const args = await setup(admin);
+  const { locationId } = await admin.mutation(api.locations.create, { name: "North", kind: "office" });
+  const { projectId } = await admin.mutation(api.projects.create, {
+    name: "St. Mary's Office Move",
+    code: "MARY-2026",
+    status: "active",
+    members: [],
+    locationIds: [locationId],
+    budgetMinor: 1500000,
+    budgetCurrency: "USD",
+  });
+  const assetId = await makeAsset(admin, "PRJ-LAPTOP-1");
+  await admin.mutation(api.projects.link, { projectId, kind: "asset", targetId: assetId, assetRole: "deployed" });
+  await admin.mutation(api.contracts.create, {
+    name: "Dell ProSupport",
+    vendor: "Dell",
+    kind: "support",
+    billing: "yearly",
+    costMinor: 250000,
+    currency: "USD",
+    autoRenews: true,
+    endDay: "2027-06-30",
+  });
+  const { stockItemId } = await admin.mutation(api.stock.create, { name: "USB-C Dock", sku: "DOCK-1" });
+  await admin.mutation(api.stock.move, {
+    stockItemId,
+    movementType: "receipt",
+    quantity: 5,
+    toLocationId: locationId,
+  });
+
+  vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(response({ source: "projects", term: "Mary's move project" }))
+    .mockResolvedValueOnce(response({ source: "projects", term: "St Marys", status: "open" }))
+    .mockResolvedValueOnce(response({ source: "assets", project: "Mary's" }))
+    .mockResolvedValueOnce(response({ source: "contracts", term: "Dell" }))
+    .mockResolvedValueOnce(response({ source: "stock", location: "North office" }));
+
+  const p1 = await admin.action(api.ask.ask, { ...args, question: "Find Mary's move project" });
+  expect(p1.count).toBe(1);
+  expect(p1.rows[0]).toMatchObject({ kind: "project", id: projectId, cost: "USD 15000.00" });
+  expect(p1.reply).toContain("Found it");
+  expect(p1.suggestions).toContain("What assets are in that project?");
+
+  const p2 = await admin.action(api.ask.ask, { ...args, question: "Open St Marys projects" });
+  expect(p2.count).toBe(1);
+  expect(p2.rows[0]!.id).toBe(projectId);
+
+  const linked = await admin.action(api.ask.ask, { ...args, question: "What assets are in Mary's project?" });
+  expect(linked.count).toBe(1);
+  expect(linked.rows[0]).toMatchObject({ kind: "asset", id: assetId });
+
+  const contractRes = await admin.action(api.ask.ask, { ...args, question: "Show Dell contracts" });
+  expect(contractRes.count).toBe(1);
+  expect(contractRes.rows[0]).toMatchObject({ kind: "contract", cost: "USD 2500.00" });
+
+  const stockRes = await admin.action(api.ask.ask, { ...args, question: "Stock at North office" });
+  expect(stockRes.count).toBe(1);
+  expect(stockRes.rows[0]).toMatchObject({ kind: "stock", id: stockItemId });
+});
+
+test("multi-turn chat history passes only sanitized plans and chat intents reply with personality", async () => {
+  const { admin } = await bootTwoCompanies(["projects"]);
+  const args = await setup(admin);
+  await makeAsset(admin, "SECRET-ASSET-99");
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(response({ source: "chat", chatKind: "greeting" }))
+    .mockResolvedValueOnce(response({ source: "chat", chatKind: "write_request" }))
+    .mockResolvedValueOnce(response({ source: "assets", term: "laptop", status: "available" }));
+
+  const greeting = await admin.action(api.ask.ask, { ...args, question: "Hey GUS!" });
+  expect(greeting.kind).toBe("chat");
+  expect(greeting.reply).toContain("GUS");
+  expect(greeting.suggestions.length).toBeGreaterThan(0);
+
+  const writeAttempt = await admin.action(api.ask.ask, { ...args, question: "Delete laptop 1" });
+  expect(writeAttempt.kind).toBe("chat");
+  expect(writeAttempt.reply).toContain("read-only");
+
+  const priorPlan = JSON.stringify({ ...plan, source: "assets", term: "laptop" });
+  const followUp = await admin.action(api.ask.ask, {
+    ...args,
+    question: "Only the available ones",
+    history: [
+      { question: "Show laptops", plan: priorPlan },
+      { question: "Bad history", plan: "not-json" },
+    ],
+  });
+  expect(followUp.kind).toBe("results");
+  expect(followUp.filters).toContain("In stock");
+  const sentBody = String(fetch.mock.calls[2]![1]?.body);
+  expect(sentBody).toContain("Show laptops");
+  expect(sentBody).not.toContain("SECRET-ASSET-99");
+  expect(sentBody).not.toContain("not-json");
 });
