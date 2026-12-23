@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { brandedAuthErrorRedirect, forwardMcp, forwardPublicApi, forwardScim } from "./api-proxy.ts";
+import {
+  brandedAuthErrorRedirect,
+  forwardMcp,
+  forwardOAuth,
+  forwardPublicApi,
+  forwardScim,
+  oauthAuthorizationServerMetadata,
+  oauthProtectedResourceMetadata,
+} from "./api-proxy.ts";
 import { WORKER_CLIENT_IP_HEADER, WORKER_PROOF_HEADER } from "./worker-proxy.ts";
 
 test("brandedAuthErrorRedirect redirects /api/auth/error on the same host and ignores other auth paths", () => {
@@ -150,4 +158,43 @@ test("forwardMcp handles CORS preflight, enforces 100 KB cap, strips cookies, an
   assert.equal(ok.headers.get("mcp-protocol-version"), "2025-06-18");
   assert.equal(ok.headers.get("access-control-allow-origin"), "*");
   assert.equal(ok.headers.get("cache-control"), "no-store");
+});
+
+test("OAuth metadata helpers and forwardOAuth preserve form-urlencoded bodies and CORS", async () => {
+  const prm = oauthProtectedResourceMetadata("https://acme.nidus.sh/");
+  assert.equal(prm.resource, "https://acme.nidus.sh/api/mcp");
+  assert.deepEqual(prm.authorization_servers, ["https://acme.nidus.sh"]);
+
+  const asm = oauthAuthorizationServerMetadata("https://acme.nidus.sh");
+  assert.equal(asm.authorization_endpoint, "https://acme.nidus.sh/oauth/authorize");
+  assert.equal(asm.token_endpoint, "https://acme.nidus.sh/oauth/token");
+  assert.equal(asm.registration_endpoint, "https://acme.nidus.sh/oauth/register");
+  assert.deepEqual(asm.code_challenge_methods_supported, ["S256"]);
+
+  let seenContentType = "";
+  let seenBody = "";
+  const tokenRes = await forwardOAuth(
+    new Request("https://acme.nidus.sh/oauth/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie: "secret=1" },
+      body: "grant_type=authorization_code&code=abc",
+    }),
+    {
+      siteUrl: "https://example.convex.site",
+      getProof: async () => "oauth-proof",
+      fetchImpl: (async (_url: string | URL | Request, init?: RequestInit) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        seenContentType = headers["content-type"] ?? "";
+        seenBody = String(init?.body ?? "");
+        assert.equal("cookie" in headers, false);
+        assert.equal(headers[WORKER_PROOF_HEADER], "oauth-proof");
+        return new Response(JSON.stringify({ access_token: "ndo_1" }), { status: 200 });
+      }) as typeof fetch,
+    },
+  );
+  assert.equal(seenContentType, "application/x-www-form-urlencoded");
+  assert.equal(seenBody, "grant_type=authorization_code&code=abc");
+  assert.equal(tokenRes.status, 200);
+  assert.equal(tokenRes.headers.get("cache-control"), "no-store");
+  assert.equal(tokenRes.headers.get("access-control-allow-origin"), "*");
 });

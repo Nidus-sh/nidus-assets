@@ -9,7 +9,7 @@ import { requestFromWorker } from "./lib/clientIp";
 import { bearerToken, sidebarTokenFor, tokenMatches } from "./lib/freshdeskAuth";
 import { parseFreshdeskTicket } from "./lib/freshdeskModel";
 import { SERVICE_PROVIDER_CONFIG, scimError, scimOriginFor } from "./lib/scimModel";
-import { handleMcpHttp } from "./lib/mcpHttp";
+import { handleMcpHttp, handleOAuthHttp } from "./lib/mcpHttp";
 
 const http = httpRouter();
 const path = "/api/auth";
@@ -614,6 +614,13 @@ for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"] as const) {
 const mcpHandler = httpAction(async (ctx, request) => handleMcpHttp(ctx, request));
 for (const method of ["GET", "POST", "DELETE", "OPTIONS"] as const) {
   http.route({ path: "/api/mcp", method, handler: mcpHandler });
+}
+
+const oauthHandler = httpAction(async (ctx, request) => handleOAuthHttp(ctx, request));
+for (const oauthPath of ["/oauth/register", "/oauth/token", "/oauth/revoke"] as const) {
+  for (const method of ["POST", "OPTIONS"] as const) {
+    http.route({ path: oauthPath, method, handler: oauthHandler });
+  }
 }
 
 export default http;

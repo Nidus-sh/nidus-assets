@@ -1,14 +1,12 @@
 import { api } from "@itam/convex/api";
 import { readConvexError, type Permission } from "@itam/shared";
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useAction, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import {
   ArrowUp,
   ChevronDown,
   ChevronUp,
-  ExternalLink,
-  Maximize2,
   RotateCcw,
   Sparkles,
   X,
@@ -25,7 +23,6 @@ import {
 } from "react";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 
@@ -85,7 +82,6 @@ export function AskNidusProvider({
   const allowed = canUseAsk(permissions);
   const status = useQuery(api.askData.status, allowed ? {} : "skip");
   const askAction = useAction(api.ask.ask);
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
 
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -105,17 +101,11 @@ export function AskNidusProvider({
     }
   }, [sessionKey]);
 
-  // Close the floating popover automatically when navigating to the full /ask page.
-  useEffect(() => {
-    if (pathname === "/ask") setOpen(false);
-  }, [pathname]);
-
-  // Global keyboard shortcut: Cmd/Ctrl + J toggles Ask Nidus popover; Escape closes it.
+  // Global keyboard shortcut: Cmd/Ctrl + J toggles GUS popover; Escape closes it.
   useEffect(() => {
     if (!status?.enabled) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() === "j" && (event.metaKey || event.ctrlKey) && !event.altKey) {
-        if (pathname === "/ask") return;
         event.preventDefault();
         setOpen((v) => !v);
       } else if (event.key === "Escape" && open) {
@@ -124,7 +114,7 @@ export function AskNidusProvider({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [status?.enabled, pathname, open]);
+  }, [status?.enabled, open]);
 
   const send = useCallback(
     async (raw: string) => {
@@ -179,7 +169,7 @@ export function AskNidusProvider({
   return (
     <AskNidusContext.Provider value={value}>
       {children}
-      {status?.enabled && pathname !== "/ask" ? <AskNidusFloatingPopover /> : null}
+      {status?.enabled ? <AskNidusFloatingPopover /> : null}
     </AskNidusContext.Provider>
   );
 }
@@ -205,7 +195,6 @@ export function NidusAvatar({ size = "sm", className }: { size?: "sm" | "md"; cl
 
 function AskNidusFloatingPopover() {
   const ctx = useAskNidus();
-  const navigate = useNavigate();
   const [thinkingIdx, setThinkingIdx] = useState(0);
 
   useEffect(() => {
@@ -262,24 +251,6 @@ function AskNidusFloatingPopover() {
                   <TooltipContent>New chat</TooltipContent>
                 </Tooltip>
               ) : null}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-8"
-                    aria-label="Open full page"
-                    onClick={() => {
-                      setOpen(false);
-                      void navigate({ to: "/ask" });
-                    }}
-                  >
-                    <Maximize2 className="size-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Open full page</TooltipContent>
-              </Tooltip>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -572,71 +543,41 @@ function AnswerCard({
       ) : null}
 
       {a.rows.length > 0 ? (
-        compact ? (
-          <div className="space-y-1">
-            <ul className="divide-y rounded-lg border bg-background">
-              {visibleRows.map((row, i) => (
-                <li key={row.id + i} className="flex items-start justify-between gap-2 px-2.5 py-2 text-xs">
-                  <div className="min-w-0">
-                    <div className="truncate">
-                      <RecordLink row={row} onNavigate={onNavigateRecord} />
-                    </div>
-                    {row.detail ? <p className="truncate text-[11px] text-muted-foreground">{row.detail}</p> : null}
+        <div className="space-y-1">
+          <ul className="divide-y rounded-lg border bg-background">
+            {visibleRows.map((row, i) => (
+              <li key={row.id + i} className="flex items-start justify-between gap-2 px-2.5 py-2 text-xs">
+                <div className="min-w-0">
+                  <div className="truncate">
+                    <RecordLink row={row} onNavigate={onNavigateRecord} />
                   </div>
-                  <div className="shrink-0 text-right text-[11px] text-muted-foreground">
-                    {row.cost ? <p className="font-medium text-foreground tabular-nums">{row.cost}</p> : null}
-                    {row.date ? <p className="tabular-nums">{row.date}</p> : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-            {a.rows.length > compactLimit ? (
-              <button
-                type="button"
-                onClick={() => setExpanded((v) => !v)}
-                className="flex w-full items-center justify-center gap-1 rounded-md py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                {expanded ? (
-                  <>
-                    Show fewer <ChevronUp className="size-3.5" />
-                  </>
-                ) : (
-                  <>
-                    Show all {a.rows.length} matches <ChevronDown className="size-3.5" />
-                  </>
-                )}
-              </button>
-            ) : null}
-          </div>
-        ) : (
-          <div className="overflow-hidden rounded-lg border bg-background">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Record</TableHead>
-                  <TableHead>Details</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {a.rows.map((row, i) => (
-                  <TableRow key={row.id + i}>
-                    <TableCell className="whitespace-normal">
-                      <div className="flex items-center gap-1">
-                        <RecordLink row={row} onNavigate={onNavigateRecord} />
-                        <ExternalLink className="size-3 shrink-0 text-muted-foreground/60" aria-hidden />
-                      </div>
-                      {row.date ? <span className="text-xs text-muted-foreground tabular-nums">{row.date}</span> : null}
-                    </TableCell>
-                    <TableCell className="whitespace-normal text-xs">
-                      {row.detail}
-                      {row.cost ? <p className="text-muted-foreground tabular-nums">{row.cost}</p> : null}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )
+                  {row.detail ? <p className="truncate text-[11px] text-muted-foreground">{row.detail}</p> : null}
+                </div>
+                <div className="shrink-0 text-right text-[11px] text-muted-foreground">
+                  {row.cost ? <p className="font-medium text-foreground tabular-nums">{row.cost}</p> : null}
+                  {row.date ? <p className="tabular-nums">{row.date}</p> : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+          {a.rows.length > compactLimit ? (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className="flex w-full items-center justify-center gap-1 rounded-md py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              {expanded ? (
+                <>
+                  Show fewer <ChevronUp className="size-3.5" />
+                </>
+              ) : (
+                <>
+                  Show all {a.rows.length} matches <ChevronDown className="size-3.5" />
+                </>
+              )}
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       {a.notes.length > 0 ? (

@@ -177,6 +177,7 @@ import type * as loaners from "../loaners.js";
 import type * as locations from "../locations.js";
 import type * as maintenance from "../maintenance.js";
 import type * as mcp from "../mcp.js";
+import type * as mcpOAuth from "../mcpOAuth.js";
 import type * as mileage from "../mileage.js";
 import type * as mileageRoute from "../mileageRoute.js";
 import type * as monthEndReport from "../monthEndReport.js";
@@ -398,6 +399,7 @@ declare const fullApi: ApiFromModules<{
   locations: typeof locations;
   maintenance: typeof maintenance;
   mcp: typeof mcp;
+  mcpOAuth: typeof mcpOAuth;
   mileage: typeof mileage;
   mileageRoute: typeof mileageRoute;
   monthEndReport: typeof monthEndReport;

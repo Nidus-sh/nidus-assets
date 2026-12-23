@@ -166,3 +166,38 @@ export function matchAskField(fields: string | readonly string[], query: string,
   }
   return Math.round(total / queryTokens.length) + phraseBoost;
 }
+
+/**
+ * Partial token overlap fallback when a multi-word search has no full match
+ * (e.g. searching "St. Mary's Building" when the record is "St. Mary's Move").
+ * Requires at least one meaningful token of length >= 3 to match.
+ */
+export function matchAskPartial(fields: string | readonly string[], query: string, context?: string): number {
+  const rawQuery = query.trim();
+  if (!rawQuery) return 0;
+  const queryTokens = meaningfulQueryTokens(tokenizeAskText(rawQuery), context).filter((t) => t.length >= 3);
+  if (queryTokens.length < 2) return 0;
+
+  const list = typeof fields === "string" ? [fields] : fields;
+  const combinedNorm = list.map(normalizeAskText).filter(Boolean).join(" ");
+  if (!combinedNorm) return 0;
+  const candTokens = combinedNorm.split(" ").filter(Boolean);
+  if (candTokens.length === 0) return 0;
+
+  let hits = 0;
+  let scoreSum = 0;
+  for (const qt of queryTokens) {
+    let best = 0;
+    for (const ct of candTokens) {
+      const s = scoreTokenMatch(qt, ct);
+      if (s > best) best = s;
+      if (best === 100) break;
+    }
+    if (best > 0) {
+      hits++;
+      scoreSum += best;
+    }
+  }
+  if (hits === 0) return 0;
+  return Math.round((scoreSum / queryTokens.length) * (hits / queryTokens.length));
+}

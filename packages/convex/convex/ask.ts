@@ -22,7 +22,7 @@ import type { Id } from "./_generated/dataModel";
 import { action } from "./_generated/server";
 import type { AskRecord } from "./askData";
 import type { AiCall } from "./lib/aiConfig";
-import { matchAskField } from "./lib/askMatch";
+import { matchAskField, matchAskPartial } from "./lib/askMatch";
 import { itamError } from "./lib/errors";
 import { GeminiError, geminiRequest } from "./lib/gemini";
 
@@ -48,6 +48,7 @@ const planSchema = z.object({
   source: z.enum([...DATA_SOURCES, "chat", "unsupported"]),
   chatKind: z.enum(["", "greeting", "help", "thanks", "write_request"]),
   term: z.string(),
+  relatedTerms: z.array(z.string()),
   holder: z.string(),
   location: z.string(),
   project: z.string(),
@@ -60,6 +61,7 @@ type Plan = z.infer<typeof planSchema>;
 
 const loosePlanSchema = planSchema.extend({
   chatKind: planSchema.shape.chatKind.optional().default(""),
+  relatedTerms: z.array(z.string()).optional().default([]),
   project: z.string().optional().default(""),
 });
 
@@ -87,6 +89,7 @@ Sources:
 - loaners: active checked-out or reserved loaner devices, borrower in holder, status (checked_out, reserved, overdue), location, and return date.
 Filter hygiene:
 - Put search words for a name, tag, code, vendor, make, model, or category in term. Strip possessives ('s) and generic source nouns (e.g. "Mary's Office Move project" -> term "Mary Office Move"; "laptops" -> term "laptop").
+- relatedTerms: up to 6 concise brand, parent-brand, product-line, manufacturer, or generic-item alternatives inferred from the user's words when searching for a product, supply, or brand — so Nidus can suggest close matches ("did you mean…?") if the exact term is not in inventory. Examples: "magic eraser" -> ["mr clean", "melamine sponge", "sponge", "eraser"]; "kleenex" -> ["facial tissue", "tissue"]; "sharpie" -> ["permanent marker", "marker"]; "post-it" -> ["sticky note"]; "macbook" -> ["apple", "laptop"]; "patch cable" -> ["ethernet", "cat6", "network cable"]. Use [] when term is empty or no useful alternatives apply.
 - Put a person's name only in holder (without 's, e.g. "Jon's" -> "Jon").
 - Put an office/site name only in location (without generic "office" unless part of the name).
 - Put a project name/code in term when source is "projects", or in project when asking for assets/purchases/warranties belonging to a project.
@@ -409,10 +412,13 @@ function normalizePlan(p: Plan): Plan & { source: DataSource } {
   if (group === "month" && !supportsDates) group = "none";
   if (group === "status" && !supportsStatusGroup) group = "none";
 
+  const relatedTerms = [...new Set(p.relatedTerms.map((s) => s.trim()).filter((s) => s.length >= 2 && s.length <= 80 && s.toLowerCase() !== p.term.trim().toLowerCase()))].slice(0, 6);
+
   return {
     source,
     chatKind: "",
     term: p.term.trim(),
+    relatedTerms,
     holder,
     location,
     project,
@@ -423,7 +429,7 @@ function normalizePlan(p: Plan): Plan & { source: DataSource } {
   };
 }
 
-function scoreMatch(r: AskRecord, p: Plan & { source: DataSource }): number {
+function matchesNonTermFilters(r: AskRecord, p: Plan & { source: DataSource }): number {
   if (p.status) {
     if (p.source === "projects" && p.status === "open") {
       if (!projectIsOpen(r.status as ProjectStatus)) return 0;
@@ -440,10 +446,15 @@ function scoreMatch(r: AskRecord, p: Plan & { source: DataSource }): number {
   if (!holderScore) return 0;
   const projectScore = matchAskField(r.project, p.project, "project");
   if (!projectScore) return 0;
+  return projectScore * 2 + holderScore + locScore;
+}
+
+function scoreMatch(r: AskRecord, p: Plan & { source: DataSource }): number {
+  const base = matchesNonTermFilters(r, p);
+  if (!base) return 0;
   const termScore = matchAskField([r.name, r.tag, r.keywords, r.category, r.project], p.term, p.source);
   if (!termScore) return 0;
-
-  return termScore * 4 + projectScore * 2 + holderScore + locScore;
+  return termScore * 4 + base;
 }
 
 function formatList(items: readonly string[]): string {
@@ -470,6 +481,7 @@ function chatReply(chatKind: Plan["chatKind"], capabilities: readonly string[], 
     source: "chat",
     chatKind: chatKind || "help",
     term: "",
+    relatedTerms: [],
     holder: "",
     location: "",
     project: "",
@@ -610,9 +622,10 @@ export const ask = action({
     }
 
     const plan = normalizePlan(rawPlan);
-    const source = plan.source;
+    let source: DataSource = plan.source;
     const notes: string[] = [];
     const matched: Array<{ record: AskRecord; score: number }> = [];
+    const fallbackPool: AskRecord[] = [];
     let cursor: string | null = null;
     let pages = 0;
     do {
@@ -628,10 +641,106 @@ export const ask = action({
       });
       for (const r of result.rows) {
         const score = scoreMatch(r, plan);
-        if (score > 0) matched.push({ record: r, score });
+        if (score > 0) {
+          matched.push({ record: r, score });
+        } else if (plan.term && matched.length === 0 && fallbackPool.length < 2000 && matchesNonTermFilters(r, plan) > 0) {
+          fallbackPool.push(r);
+        }
       }
       cursor = result.next;
     } while (cursor !== null);
+
+    // If the exact term had no hits, check inferred brand/product synonyms (relatedTerms)
+    // and partial token overlap so GUS can suggest close matches ("did you mean…?").
+    let suggestedBy: string[] = [];
+    let isDidYouMean = false;
+    if (matched.length === 0 && plan.term) {
+      const findNear = (pool: readonly AskRecord[], targetSource: DataSource) => {
+        const hits: Array<{ record: AskRecord; score: number; via: string }> = [];
+        const matchedAlts = new Set<string>();
+        if (plan.relatedTerms.length > 0) {
+          for (const r of pool) {
+            const haystack = [r.name, r.tag, r.keywords, r.category, r.project];
+            let bestScore = 0;
+            let bestAlt = "";
+            for (const alt of plan.relatedTerms) {
+              const s = matchAskField(haystack, alt, targetSource);
+              if (s > bestScore) {
+                bestScore = s;
+                bestAlt = alt;
+              }
+            }
+            if (bestScore > 0) {
+              hits.push({ record: r, score: bestScore, via: bestAlt });
+              matchedAlts.add(bestAlt);
+            }
+          }
+        }
+        if (hits.length === 0) {
+          for (const r of pool) {
+            const s = matchAskPartial([r.name, r.tag, r.keywords, r.category, r.project], plan.term, targetSource);
+            if (s > 0) hits.push({ record: r, score: s, via: "" });
+          }
+        }
+        hits.sort((a, b) => b.score - a.score || a.record.name.localeCompare(b.record.name));
+        return { hits, matchedAlts: [...matchedAlts] };
+      };
+
+      let near = findNear(fallbackPool, source);
+
+      // Cross-source check between stock and assets when nothing matched in the first catalog.
+      if (
+        near.hits.length === 0 &&
+        (source === "stock" || source === "assets") &&
+        !plan.holder &&
+        !plan.project &&
+        !plan.status &&
+        !plan.from &&
+        !plan.through
+      ) {
+        const altSource: DataSource = source === "stock" ? "assets" : "stock";
+        const altPlan = { ...plan, source: altSource };
+        try {
+          const altPool: AskRecord[] = [];
+          let altCursor: string | null = null;
+          let altPages = 0;
+          do {
+            if (++altPages > 20) break;
+            const res: { next: string | null; rows: AskRecord[] } = await ctx.runQuery(internal.askData.page, {
+              ...binding,
+              source: altSource,
+              cursor: altCursor,
+            });
+            for (const r of res.rows) {
+              if (matchesNonTermFilters(r, altPlan) > 0 && altPool.length < 2000) altPool.push(r);
+            }
+            altCursor = res.next;
+          } while (altCursor !== null);
+          const directCross = altPool
+            .map((r) => ({ record: r, score: scoreMatch(r, altPlan), via: plan.term }))
+            .filter((x) => x.score > 0);
+          if (directCross.length > 0) {
+            directCross.sort((a, b) => b.score - a.score || a.record.name.localeCompare(b.record.name));
+            near = { hits: directCross, matchedAlts: [plan.term] };
+            source = altSource;
+          } else {
+            const altNear = findNear(altPool, altSource);
+            if (altNear.hits.length > 0) {
+              near = altNear;
+              source = altSource;
+            }
+          }
+        } catch {
+          // Sibling module or permission is not available for this user; keep empty result.
+        }
+      }
+
+      if (near.hits.length > 0) {
+        isDidYouMean = true;
+        suggestedBy = near.matchedAlts.slice(0, 3);
+        for (const h of near.hits.slice(0, 10)) matched.push({ record: h.record, score: h.score });
+      }
+    }
 
     const hasSearchQuery = Boolean(plan.term || plan.holder || plan.location || plan.project);
     if (hasSearchQuery) {
@@ -713,26 +822,51 @@ export const ask = action({
       .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
     if (sorted.length > 10) notes.push("Showing the ten largest groups.");
 
-    const filters = [
-      plan.term && "Matching “" + plan.term + "”",
-      plan.project && "Project “" + plan.project + "”",
-      plan.holder && (source === "projects" ? "Person " : "Held by ") + plan.holder,
-      plan.location && "Location " + plan.location,
-      plan.status && (STATUS_LABELS[plan.status] ?? plan.status.replaceAll("_", " ")),
-      plan.from && "From " + plan.from,
-      plan.through && "Through " + plan.through,
-      plan.group !== "none" && "By " + plan.group,
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    const filters = isDidYouMean
+      ? [
+          `No exact match for “${plan.term}”`,
+          suggestedBy.length ? `Closest match: ${suggestedBy.map((s) => `“${s}”`).join(", ")}` : "Closest partial match",
+          plan.location && "Location " + plan.location,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : [
+          plan.term && "Matching “" + plan.term + "”",
+          plan.project && "Project “" + plan.project + "”",
+          plan.holder && (source === "projects" ? "Person " : "Held by ") + plan.holder,
+          plan.location && "Location " + plan.location,
+          plan.status && (STATUS_LABELS[plan.status] ?? plan.status.replaceAll("_", " ")),
+          plan.from && "From " + plan.from,
+          plan.through && "Through " + plan.through,
+          plan.group !== "none" && "By " + plan.group,
+        ]
+          .filter(Boolean)
+          .join(" · ");
 
     const topGroups = sorted.slice(0, 10);
+    const effectivePlan = { ...plan, source };
+    const reply = isDidYouMean
+      ? (() => {
+          const via = suggestedBy.length ? ` (matched ${suggestedBy.map((s) => `“${s}”`).join(" / ")})` : "";
+          if (records.length === 1) {
+            return `Inventory doesn't show “${plan.term}” directly — did you mean ${records[0]!.name}?${via}`;
+          }
+          return `Inventory doesn't show “${plan.term}” directly — did you mean one of these ${records.length} ${pluralNames[source]}?${via}`;
+        })()
+      : composeReply(effectivePlan, records.length, topGroups, amounts);
+    const suggestions = isDidYouMean
+      ? [
+          ...records.slice(0, 2).map((r) => `Show ${r.name}`),
+          `Show all ${pluralNames[source]}`,
+        ].slice(0, 3)
+      : buildSuggestions(effectivePlan, records.length);
+
     return {
       kind: "results",
-      reply: composeReply(plan, records.length, topGroups, amounts),
-      plan: JSON.stringify(plan),
-      suggestions: buildSuggestions(plan, records.length),
-      heading: names[source],
+      reply,
+      plan: JSON.stringify(effectivePlan),
+      suggestions,
+      heading: isDidYouMean ? `Closest ${names[source].toLowerCase()}` : names[source],
       filters,
       notes,
       count: records.length,

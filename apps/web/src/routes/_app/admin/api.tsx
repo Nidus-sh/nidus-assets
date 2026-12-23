@@ -216,6 +216,8 @@ function ApiKeys() {
 }
 
 function McpSection() {
+  const connections = useQuery(api.mcpOAuth.listConnections, {});
+  const revokeConnection = useMutation(api.mcpOAuth.revokeConnection);
   const origin = typeof window === "undefined" ? "https://your-company.nidus.sh" : window.location.origin;
   const mcpUrl = `${origin}/api/mcp`;
   const clientConfig = JSON.stringify(
@@ -239,7 +241,7 @@ function McpSection() {
       description={
         <>
           Connect ChatGPT (Custom Connectors / Apps), Claude, Cursor, Codex, or any Model Context Protocol (MCP) client over Streamable HTTP.
-          Available tools automatically match the API key&apos;s scopes and your enabled company modules, and every write is logged in the audit log as the admin who created the key.
+          Supports one-click <strong>Sign in with Nidus (OAuth 2.1)</strong> — using your company&apos;s existing Microsoft Entra SSO or password login with per-user roles and location scope — or a Bearer API key above.
         </>
       }
     >
@@ -254,18 +256,70 @@ function McpSection() {
             </Button>
           </div>
           <FieldDescription>
-            In ChatGPT: open Settings → Connectors → Create connector, paste this URL, choose Bearer / API Key authentication, and supply an API key above.
+            In ChatGPT: open Settings → Connectors → Create connector, paste this URL, and choose <strong>OAuth</strong> (recommended — signs in with Entra SSO or Nidus password automatically via <span className="font-mono">/.well-known/oauth-protected-resource</span>) or supply an API key above.
           </FieldDescription>
         </Field>
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-muted-foreground">MCP client config (Claude, Cursor, Codex, T3 Code)</p>
+            <p className="text-xs font-medium text-muted-foreground">API-key client config (Cursor, Codex, T3 Code, Claude Desktop)</p>
             <Button type="button" size="sm" variant="outline" onClick={() => copy(clientConfig, "MCP config")}>
               <Copy />
               Copy JSON
             </Button>
           </div>
           <pre className="overflow-x-auto rounded-lg border bg-muted/50 p-3 font-mono text-xs leading-relaxed">{clientConfig}</pre>
+        </div>
+        <div className="flex flex-col gap-2 border-t pt-4">
+          <p className="text-xs font-medium text-muted-foreground">Connected OAuth apps</p>
+          <TableFrame>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>App</TableHead>
+                  <TableHead>Person</TableHead>
+                  <TableHead className="hidden md:table-cell">Scopes</TableHead>
+                  <TableHead className="hidden sm:table-cell">Last used</TableHead>
+                  <TableHead className="w-12" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {connections === undefined ? null : connections.connections.length === 0 ? (
+                  <TableMessage colSpan={5}>No connected OAuth apps yet.</TableMessage>
+                ) : (
+                  connections.connections.map((conn) => (
+                    <TableRow key={conn.id}>
+                      <TableCell className="font-medium">{conn.clientName}</TableCell>
+                      <TableCell className="text-xs">
+                        {conn.userName}
+                        {conn.userEmail ? <span className="block text-muted-foreground">{conn.userEmail}</span> : null}
+                      </TableCell>
+                      <TableCell className="hidden md:table-cell text-xs">
+                        {conn.scopes.map((scope) => API_SCOPE_LABELS[scope as ApiScope] ?? scope).join(", ")}
+                      </TableCell>
+                      <TableCell className="hidden sm:table-cell text-xs text-muted-foreground">
+                        {conn.lastUsedAt ? formatWhen(conn.lastUsedAt) : "Never"}
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Revoke ${conn.clientName} for ${conn.userName}`}
+                          onClick={() =>
+                            void revokeConnection({ tokenId: conn.id })
+                              .then(() => toast.success("Connection revoked."))
+                              .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not revoke connection.")))
+                          }
+                        >
+                          <Trash2 />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </TableFrame>
         </div>
       </div>
     </SettingsSection>

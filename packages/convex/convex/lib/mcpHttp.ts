@@ -1,6 +1,8 @@
 import { sha256Hex } from "@itam/shared";
 import { internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
+import { clientIpFromRequest, requestFromWorker } from "./clientIp";
 import {
   MCP_INSTRUCTIONS,
   MCP_PROMPTS,
@@ -9,6 +11,7 @@ import {
   mcpToolByName,
   negotiateProtocolVersion,
 } from "./mcpSpec";
+import { scimOriginFor } from "./scimModel";
 
 export const MCP_BODY_MAX = 100_000;
 
@@ -16,18 +19,18 @@ export const mcpCors: Record<string, string> = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
   "access-control-allow-headers": "authorization, content-type, accept, mcp-protocol-version, mcp-session-id",
-  "access-control-expose-headers": "mcp-protocol-version, mcp-session-id",
+  "access-control-expose-headers": "www-authenticate, mcp-protocol-version, mcp-session-id",
 };
 
-function mcpJson(status: number, body: unknown, protocolVersion?: string) {
+function mcpJson(status: number, body: unknown, extraHeaders?: Record<string, string>) {
   return new Response(body === null ? null : JSON.stringify(body), {
     status,
     headers: {
       ...(body === null ? {} : { "content-type": "application/json; charset=utf-8" }),
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
-      ...(protocolVersion ? { "mcp-protocol-version": protocolVersion } : {}),
       ...mcpCors,
+      ...extraHeaders,
     },
   });
 }
@@ -92,6 +95,19 @@ function extractConvexErrorMessage(error: unknown, fallback: string) {
 
 export type McpRunner = Pick<ActionCtx, "runQuery" | "runMutation">;
 
+async function publicOriginFor(ctx: McpRunner, request: Request): Promise<string> {
+  const forwarded = request.headers.get("x-forwarded-host");
+  if (!forwarded) return new URL(request.url).origin;
+  const fromWorker = await requestFromWorker(request);
+  if (!fromWorker) return new URL(request.url).origin;
+  const { apexDomain } = await ctx.runQuery(internal.platform.apexDomain, {});
+  return scimOriginFor(request.url, forwarded, fromWorker, apexDomain);
+}
+
+type AuthorizedCaller =
+  | { kind: "apiKey"; tenantId: Id<"tenants">; keyId: Id<"apiKeys">; scopes: string[] }
+  | { kind: "oauth"; tenantId: Id<"tenants">; userId: Id<"users">; tokenId: Id<"mcpOAuthTokens">; scopes: string[] };
+
 export async function handleMcpHttp(ctx: McpRunner, request: Request): Promise<Response> {
   const method = request.method.toUpperCase();
   if (method === "OPTIONS") return new Response(null, { status: 204, headers: mcpCors });
@@ -104,16 +120,48 @@ export async function handleMcpHttp(ctx: McpRunner, request: Request): Promise<R
   }
   if (method !== "POST") return mcpJson(405, mcpError(null, -32600, "Method not allowed."));
 
-  const header = request.headers.get("authorization") ?? "";
-  const key = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
-  if (!key.startsWith("nds_") || key.length > 100) {
-    return mcpJson(401, mcpError(null, -32001, "Send a Nidus API key as Authorization: Bearer nds_…"));
+  async function unauthorized(message: string) {
+    const origin = await publicOriginFor(ctx, request);
+    return mcpJson(401, mcpError(null, -32001, message), {
+      "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"`,
+    });
   }
-  const auth = await ctx.runMutation(internal.publicApi.authorize, {
-    keyHash: await sha256Hex(new TextEncoder().encode(key)),
-  });
-  if (!auth.ok) {
-    return mcpJson(auth.status, mcpError(null, -32001, auth.message));
+
+  const header = request.headers.get("authorization") ?? "";
+  const token = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+  if (!token || token.length > 160) {
+    return await unauthorized("Authentication required. Sign in with Nidus (OAuth) or send an API key.");
+  }
+
+  let caller: AuthorizedCaller;
+  if (token.startsWith("nds_")) {
+    const auth = await ctx.runMutation(internal.publicApi.authorize, {
+      keyHash: await sha256Hex(new TextEncoder().encode(token)),
+    });
+    if (!auth.ok) {
+      return auth.status === 401
+        ? await unauthorized(auth.message)
+        : mcpJson(auth.status, mcpError(null, -32001, auth.message));
+    }
+    caller = { kind: "apiKey", tenantId: auth.tenantId, keyId: auth.keyId, scopes: auth.scopes };
+  } else if (token.startsWith("ndo_")) {
+    const auth = await ctx.runMutation(internal.mcpOAuth.authorizeToken, {
+      tokenHash: await sha256Hex(new TextEncoder().encode(token)),
+    });
+    if (!auth.ok) {
+      return auth.status === 401
+        ? await unauthorized(auth.message)
+        : mcpJson(auth.status, mcpError(null, -32001, auth.message));
+    }
+    caller = {
+      kind: "oauth",
+      tenantId: auth.tenantId,
+      userId: auth.userId,
+      tokenId: auth.tokenId,
+      scopes: auth.scopes,
+    };
+  } else {
+    return await unauthorized("Send a Nidus OAuth access token or API key as Authorization: Bearer …");
   }
 
   const raw = await request.text();
@@ -183,7 +231,7 @@ export async function handleMcpHttp(ctx: McpRunner, request: Request): Promise<R
     }
 
     if (rpcMethod === "tools/list") {
-      const info = await ctx.runQuery(internal.mcp.context, { tenantId: auth.tenantId, scopes: auth.scopes });
+      const info = await ctx.runQuery(internal.mcp.context, { tenantId: caller.tenantId, scopes: caller.scopes });
       responses.push({ jsonrpc: "2.0", id, result: { tools: info.tools } });
       continue;
     }
@@ -203,13 +251,14 @@ export async function handleMcpHttp(ctx: McpRunner, request: Request): Promise<R
         const data =
           def.kind === "read"
             ? await ctx.runQuery(internal.mcp.callRead, {
-                tenantId: auth.tenantId,
-                scopes: auth.scopes,
+                tenantId: caller.tenantId,
+                ...(caller.kind === "oauth" ? { userId: caller.userId } : {}),
+                scopes: caller.scopes,
                 tool: name,
                 args: toolArgs,
               })
             : await ctx.runMutation(internal.mcp.callWrite, {
-                keyId: auth.keyId,
+                ...(caller.kind === "apiKey" ? { keyId: caller.keyId } : { tokenId: caller.tokenId }),
                 tool: name,
                 args: toolArgs,
               });
@@ -253,8 +302,9 @@ export async function handleMcpHttp(ctx: McpRunner, request: Request): Promise<R
       }
       try {
         const data = await ctx.runQuery(internal.mcp.callRead, {
-          tenantId: auth.tenantId,
-          scopes: auth.scopes,
+          tenantId: caller.tenantId,
+          ...(caller.kind === "oauth" ? { userId: caller.userId } : {}),
+          scopes: caller.scopes,
           tool,
           args: {},
         });
@@ -294,8 +344,95 @@ export async function handleMcpHttp(ctx: McpRunner, request: Request): Promise<R
     responses.push(mcpError(id, -32601, `Method not found: ${rpcMethod}`));
   }
 
+  const versionHeader = { "mcp-protocol-version": negotiatedVersion };
   if (responses.length === 0) {
-    return mcpJson(202, null, negotiatedVersion);
+    return mcpJson(202, null, versionHeader);
   }
-  return mcpJson(200, isBatch ? responses : responses[0], negotiatedVersion);
+  return mcpJson(200, isBatch ? responses : responses[0], versionHeader);
+}
+
+/* --------------------- OAuth 2.1 HTTP Endpoints --------------------- */
+
+function oauthJson(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      pragma: "no-cache",
+      ...mcpCors,
+    },
+  });
+}
+
+async function parseOAuthBody(request: Request): Promise<Record<string, unknown> | null> {
+  const raw = await request.text();
+  if (raw.length > 32_000) return null;
+  const ct = (request.headers.get("content-type") ?? "").toLowerCase();
+  if (ct.includes("application/x-www-form-urlencoded")) {
+    const params = new URLSearchParams(raw);
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of params.entries()) out[k] = v;
+    return out;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function handleOAuthHttp(ctx: McpRunner, request: Request): Promise<Response> {
+  const method = request.method.toUpperCase();
+  if (method === "OPTIONS") return new Response(null, { status: 204, headers: mcpCors });
+  if (method !== "POST") return oauthJson(405, { error: "invalid_request", error_description: "Use POST." });
+
+  const path = new URL(request.url).pathname.replace(/\/+$/, "");
+  const body = await parseOAuthBody(request);
+  if (!body) return oauthJson(400, { error: "invalid_request", error_description: "Invalid request body." });
+
+  if (path === "/oauth/register") {
+    const redirectUris = Array.isArray(body.redirect_uris)
+      ? body.redirect_uris.filter((u): u is string => typeof u === "string")
+      : [];
+    const ip = await clientIpFromRequest(request);
+    const result = await ctx.runMutation(internal.mcpOAuth.registerClient, {
+      ...(typeof body.client_name === "string" ? { clientName: body.client_name } : {}),
+      redirectUris,
+      ...(typeof body.client_uri === "string" ? { clientUri: body.client_uri } : {}),
+      ...(ip ? { rateKey: ip } : {}),
+    });
+    if (!result.ok) {
+      return oauthJson(result.status, { error: result.error, error_description: result.description });
+    }
+    return oauthJson(201, result.client);
+  }
+
+  if (path === "/oauth/token") {
+    const grantType = typeof body.grant_type === "string" ? body.grant_type : "";
+    const clientId = typeof body.client_id === "string" ? body.client_id : "";
+    const result = await ctx.runMutation(internal.mcpOAuth.exchangeToken, {
+      grantType,
+      clientId,
+      ...(typeof body.code === "string" ? { code: body.code } : {}),
+      ...(typeof body.redirect_uri === "string" ? { redirectUri: body.redirect_uri } : {}),
+      ...(typeof body.code_verifier === "string" ? { codeVerifier: body.code_verifier } : {}),
+      ...(typeof body.refresh_token === "string" ? { refreshToken: body.refresh_token } : {}),
+    });
+    if (!result.ok) {
+      return oauthJson(result.status, { error: result.error, error_description: result.description });
+    }
+    return oauthJson(200, result.token);
+  }
+
+  if (path === "/oauth/revoke") {
+    const token = typeof body.token === "string" ? body.token : "";
+    await ctx.runMutation(internal.mcpOAuth.revokeToken, { token });
+    return oauthJson(200, { ok: true });
+  }
+
+  return oauthJson(404, { error: "invalid_request", error_description: "Unknown OAuth endpoint." });
 }

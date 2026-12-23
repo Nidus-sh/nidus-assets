@@ -51,8 +51,9 @@ import { contractAssetCount, seatsUsed } from "./lib/childCounts";
 import { internalMutation } from "./lib/costMutations";
 import { itamError } from "./lib/errors";
 import { hasFeature, loadModules } from "./lib/features";
+import { inScope, loadLocationScope, type LocationScope } from "./lib/locationScope";
 import { allowedMcpTools, mcpToolByName } from "./lib/mcpSpec";
-import { projectSearchText } from "./lib/projects";
+import { projectInScope, projectSearchText } from "./lib/projects";
 import { applyStockMovement } from "./stock";
 
 type Reader = QueryCtx | MutationCtx;
@@ -316,15 +317,16 @@ export const context = internalQuery({
 export const callRead = internalQuery({
   args: {
     tenantId: v.id("tenants"),
+    userId: v.optional(v.id("users")),
     scopes: v.array(v.string()),
     tool: v.string(),
     args: v.any(),
   },
-  handler: async (ctx, { tenantId, scopes, tool: toolName, args: rawArgs }): Promise<unknown> => {
+  handler: async (ctx, { tenantId, userId, scopes, tool: toolName, args: rawArgs }): Promise<unknown> => {
     const def = mcpToolByName(toolName);
     if (!def || def.kind !== "read") throw itamError("NOT_FOUND", `Unknown read tool: ${toolName}`);
     if (def.scope && !scopes.includes(def.scope)) {
-      throw itamError("FORBIDDEN", `This API key lacks the "${def.scope}" scope required for ${toolName}.`);
+      throw itamError("FORBIDDEN", `This token lacks the "${def.scope}" scope required for ${toolName}.`);
     }
     const modules = await loadModules(ctx, tenantId);
     if (def.feature && !hasFeature(modules, def.feature)) {
@@ -332,6 +334,15 @@ export const callRead = internalQuery({
     }
     const args = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? (rawArgs as Record<string, unknown>) : {};
     const company = (await ctx.db.get(tenantId))!;
+    let scope: LocationScope = { all: true };
+    if (userId) {
+      const user = await ctx.db.get(userId);
+      if (!user || user.tenantId !== tenantId || user.isArchived || !user.accountEnabled) {
+        throw itamError("UNAUTHENTICATED", "User account is no longer active.");
+      }
+      const { permissions } = await grantsForUser(ctx, user);
+      scope = await loadLocationScope(ctx, { user, permissions });
+    }
 
     if (toolName === "nidus_overview") {
       const locations = scopes.includes("assets.read")
@@ -368,6 +379,7 @@ export const callRead = internalQuery({
         .withIndex("by_company_and_archived", (qr) => qr.eq("tenantId", tenantId).eq("isArchived", false))
         .take(500);
       const filtered = rows
+        .filter((l) => inScope(scope, l._id))
         .map((l) => ({ l, score: matchAskField([l.name, l.path, l.code ?? "", l.address ?? ""], q, "location") }))
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score || a.l.path.localeCompare(b.l.path));
@@ -436,6 +448,7 @@ export const callRead = internalQuery({
 
     if (toolName === "get_asset") {
       const asset = await resolveAsset(ctx, tenantId, args);
+      if (!inScope(scope, asset.locationId)) throw itamError("NOT_FOUND", "Asset was not found.");
       const category = await ctx.db.get(asset.categoryId);
       const location = asset.locationId ? await ctx.db.get(asset.locationId) : null;
       const holder = await holderLabel(ctx, tenantId, asset.assigneeId, asset.assigneePersonId, asset.assigneeLocationId);
@@ -508,6 +521,7 @@ export const callRead = internalQuery({
 
       const matched: Array<{ item: Record<string, unknown>; score: number }> = [];
       for (const asset of assets) {
+        if (!inScope(scope, asset.locationId)) continue;
         if (status && asset.status !== status) continue;
         const wDay = isoDay(asset.warrantyExpiresAt);
         if (warrantyAfter && (!wDay || wDay < warrantyAfter)) continue;
@@ -606,6 +620,7 @@ export const callRead = internalQuery({
 
       const matched: Array<{ item: Record<string, unknown>; score: number }> = [];
       for (const p of rows) {
+        if (!projectInScope(scope, p)) continue;
         if (status === "open") {
           if (!projectIsOpen(p.status)) continue;
         } else if (status && p.status !== status) {
@@ -658,6 +673,7 @@ export const callRead = internalQuery({
         code: optStr(args.code),
         name: optStr(args.name),
       });
+      if (!projectInScope(scope, p)) throw itamError("NOT_FOUND", "Project was not found.");
       const owner = p.ownerUserId ? await ctx.db.get(p.ownerUserId) : null;
       const locations = [];
       for (const locId of p.locationIds) {
@@ -715,10 +731,11 @@ export const callRead = internalQuery({
         const balances = await ctx.db.query("stockBalances").withIndex("by_item", (qr) => qr.eq("stockItemId", item._id)).take(200);
         const byLocation: Array<{ locationId: Id<"locations">; location: string; quantity: number }> = [];
         for (const b of balances) {
-          if (b.tenantId !== tenantId) continue;
+          if (b.tenantId !== tenantId || !inScope(scope, b.locationId)) continue;
           const loc = await ctx.db.get(b.locationId);
           byLocation.push({ locationId: b.locationId, location: loc?.name ?? "Unknown", quantity: b.quantity });
         }
+        if (!scope.all && byLocation.length === 0 && balances.length > 0) continue;
         if (locationFilter && !matchAskField(byLocation.map((b) => b.location).join(" "), locationFilter, "location")) continue;
         const onHand = byLocation.reduce((sum, b) => sum + b.quantity, 0);
         const reorderPoint = effectiveReorderPoint(item.reorderPoint, company.defaultReorderPoint);
@@ -759,7 +776,7 @@ export const callRead = internalQuery({
         if (r.status === "cancelled") continue;
         if (status && r.status !== status) continue;
         const asset = await ctx.db.get(r.assetId);
-        if (!asset || asset.tenantId !== tenantId) continue;
+        if (!asset || asset.tenantId !== tenantId || !inScope(scope, asset.locationId)) continue;
         if (assetTag && asset.assetTag.toLowerCase() !== assetTag.toLowerCase()) continue;
         const score = matchAskField([r.title, r.vendor ?? "", asset.assetTag, asset.name], q, "repairs");
         if (!score) continue;
@@ -785,6 +802,7 @@ export const callRead = internalQuery({
     }
 
     if (toolName === "search_licenses") {
+      if (!scope.all) throw itamError("FORBIDDEN", "License lookup requires company-wide access.");
       const q = str(args.query);
       const renewAfter = str(args.renewAfter);
       const renewBefore = str(args.renewBefore);
@@ -876,7 +894,7 @@ export const callRead = internalQuery({
         const score = matchAskField(loan.borrowerName, borrowerFilter, "holder");
         if (!score) continue;
         const asset = await ctx.db.get(loan.assetId);
-        if (!asset || asset.tenantId !== tenantId) continue;
+        if (!asset || asset.tenantId !== tenantId || !inScope(scope, asset.locationId)) continue;
         matched.push({
           score,
           item: {
@@ -920,37 +938,60 @@ const TOOL_PERMISSION: Record<string, Permission> = {
 
 export const callWrite = internalMutation({
   args: {
-    keyId: v.id("apiKeys"),
+    keyId: v.optional(v.id("apiKeys")),
+    tokenId: v.optional(v.id("mcpOAuthTokens")),
     tool: v.string(),
     args: v.any(),
   },
-  handler: async (ctx, { keyId, tool: toolName, args: rawArgs }): Promise<unknown> => {
+  handler: async (ctx, { keyId, tokenId, tool: toolName, args: rawArgs }): Promise<unknown> => {
     const def = mcpToolByName(toolName);
     if (!def || def.kind !== "write") throw itamError("NOT_FOUND", `Unknown write tool: ${toolName}`);
-    const key = await ctx.db.get(keyId);
-    if (!key || key.revokedAt) throw itamError("UNAUTHENTICATED", "Invalid API key.");
-    if (def.scope && !key.scopes.includes(def.scope)) {
-      throw itamError("FORBIDDEN", `This API key lacks the "${def.scope}" scope required for ${toolName}.`);
+    let tenantId: Id<"tenants">;
+    let user: Doc<"users"> | null;
+    let allowedScopes: string[];
+    let requireAdmin: boolean;
+    if (keyId) {
+      const key = await ctx.db.get(keyId);
+      if (!key || key.revokedAt) throw itamError("UNAUTHENTICATED", "Invalid API key.");
+      tenantId = key.tenantId;
+      user = await ctx.db.get(key.createdByUserId);
+      allowedScopes = key.scopes;
+      requireAdmin = true;
+    } else if (tokenId) {
+      const token = await ctx.db.get(tokenId);
+      if (!token || token.revokedAt || token.accessExpiresAt <= Date.now()) {
+        throw itamError("UNAUTHENTICATED", "Access token is invalid or expired.");
+      }
+      tenantId = token.tenantId;
+      user = await ctx.db.get(token.userId);
+      allowedScopes = token.scopes;
+      requireAdmin = false;
+    } else {
+      throw itamError("UNAUTHENTICATED", "Authentication is required.");
     }
-    const company = await ctx.db.get(key.tenantId);
+    if (def.scope && !allowedScopes.includes(def.scope)) {
+      throw itamError("FORBIDDEN", `This token lacks the "${def.scope}" scope required for ${toolName}.`);
+    }
+    const company = await ctx.db.get(tenantId);
     if (!company || company.status !== "active") throw itamError("FORBIDDEN", "This company is suspended.");
-    const modules = await loadModules(ctx, key.tenantId);
+    const modules = await loadModules(ctx, tenantId);
     if (!hasFeature(modules, "api")) throw itamError("FORBIDDEN", "The API module is turned off.");
     if (def.feature && !hasFeature(modules, def.feature)) {
       throw itamError("FORBIDDEN", `The "${def.feature}" module is turned off for this company.`);
     }
-    const user = await ctx.db.get(key.createdByUserId);
-    if (!user || user.tenantId !== key.tenantId || user.isArchived || !user.accountEnabled) {
-      throw itamError("FORBIDDEN", "The admin who created this key no longer has access. Create a new key.");
+    if (!user || user.tenantId !== tenantId || user.isArchived || !user.accountEnabled) {
+      throw itamError("FORBIDDEN", "User account no longer has access.");
     }
     const { permissions } = await grantsForUser(ctx, user);
     const needed = TOOL_PERMISSION[toolName] ?? "admin.access";
-    if (!permissions.includes("admin.access") || !permissions.includes(needed)) {
-      throw itamError("FORBIDDEN", "The admin who created this key no longer has permission for this action.");
+    if ((requireAdmin && !permissions.includes("admin.access")) || !permissions.includes(needed)) {
+      throw itamError("FORBIDDEN", "You do not have permission for this action.");
     }
+    const scope: LocationScope = requireAdmin
+      ? { all: true }
+      : await loadLocationScope(ctx, { user, permissions });
 
-    const tenantId = key.tenantId;
-    const actor = { company, user, scope: { all: true as const }, via: "api" as const };
+    const actor = { company, user, scope, via: "api" as const };
     const args = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? (rawArgs as Record<string, unknown>) : {};
 
     if (toolName === "create_asset") {
@@ -1053,7 +1094,7 @@ export const callWrite = internalMutation({
         personId: optStr(args.assigneePersonId),
         query: optStr(args.assignee),
       });
-      const assignAccess = { company, user, permissions, roles: [], scope: { all: true as const } } as unknown as Parameters<typeof assignAsset>[1];
+      const assignAccess = { company, user, permissions, roles: [], scope } as unknown as Parameters<typeof assignAsset>[1];
       const result = await assignAsset(
         ctx,
         assignAccess,
@@ -1070,6 +1111,7 @@ export const callWrite = internalMutation({
 
     if (toolName === "return_asset") {
       const asset = await resolveAsset(ctx, tenantId, args);
+      if (!inScope(scope, asset.locationId)) throw itamError("NOT_FOUND", "Asset was not found.");
       const active = await ctx.db
         .query("custodyAssignments")
         .withIndex("by_company_asset_status", (q) => q.eq("tenantId", tenantId).eq("assetId", asset._id).eq("status", "active"))
@@ -1348,6 +1390,7 @@ export const callWrite = internalMutation({
         projectId,
         reason: optStr(args.reason),
         idempotencyKey: optStr(args.idempotencyKey),
+        ...(scope.all ? {} : { scope }),
       });
       return { movementId: res.movementId, sku: item.sku, name: item.name, movementType, quantity };
     }

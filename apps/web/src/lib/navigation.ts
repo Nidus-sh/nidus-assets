@@ -57,7 +57,6 @@ export const NAV_DEFAULT_FEATURES: readonly CompanyFeature[] = [
 
 export type NavPath =
   | "/dashboard"
-  | "/ask"
   | "/my-equipment"
   | "/inbox"
   | "/assets"
@@ -257,13 +256,6 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Dashboard",
     description: "Tasks, access, and integration health",
     icon: LayoutDashboard,
-  },
-  {
-    to: "/ask",
-    label: "GUS",
-    description: "Chat with GUS about equipment, projects, stock, and licenses",
-    icon: Sparkles,
-    anyPermission: ["assets.read", "inventory.read", "projects.read"],
   },
   {
     to: "/my-equipment",
@@ -565,7 +557,6 @@ export type NavSection = { key: NavSectionKey; label: string; items: NavItem[] }
 
 const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
   "/dashboard": "overview",
-  "/ask": "overview",
   "/my-equipment": "overview",
   "/inbox": "overview",
   "/scan": "overview",
