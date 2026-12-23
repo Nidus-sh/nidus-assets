@@ -125,6 +125,29 @@ export function oauthProtectedResourceMetadata(origin: string) {
   };
 }
 
+/** Plain-text response for OpenAI ChatGPT App domain verification (`/.well-known/openai-apps-challenge`). */
+export function openaiAppsChallengeResponse(token: string | undefined): Response {
+  const value = token?.trim() ?? "";
+  if (!value) {
+    return new Response("Not configured.", {
+      status: 404,
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
+  return new Response(value, {
+    status: 200,
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
 /** RFC 8414 OAuth 2.1 Authorization Server Metadata. */
 export function oauthAuthorizationServerMetadata(origin: string) {
   const base = origin.replace(/\/+$/, "");
@@ -139,6 +162,7 @@ export function oauthAuthorizationServerMetadata(origin: string) {
     grant_types_supported: ["authorization_code", "refresh_token"],
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
+    client_id_metadata_document_supported: true,
     scopes_supported: [...API_SCOPES],
   };
 }
@@ -225,6 +249,7 @@ export async function forwardOAuth(request: Request, deps: ProxyDeps): Promise<R
   const proof = await deps.getProof();
   const fetchFn = deps.fetchImpl ?? fetch;
   const contentType = request.headers.get("content-type") ?? "application/json";
+  const auth = request.headers.get("authorization");
   const upstream = await fetchFn(`${deps.siteUrl.replace(/\/+$/, "")}${url.pathname}`, {
     method,
     headers: {
@@ -232,6 +257,7 @@ export async function forwardOAuth(request: Request, deps: ProxyDeps): Promise<R
       "content-type": contentType,
       "x-forwarded-host": url.host,
       ...buildWorkerProofHeaders(request, proof),
+      ...(auth ? { authorization: auth } : {}),
     },
     body,
   });

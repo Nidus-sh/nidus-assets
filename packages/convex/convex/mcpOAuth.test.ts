@@ -256,3 +256,101 @@ test("OAuth 2.1 DCR, PKCE S256, per-user location scope, refresh rotation, and a
   // Prune runs cleanly
   await t.mutation(internal.mcpOAuth.pruneExpired, {});
 });
+
+test("OAuth 2.1 CIMD (Client ID Metadata Documents) and Basic auth client_id on /oauth/token", async () => {
+  const { t, admin } = await bootTwoCompanies(["api"]);
+  const runner = runnerFor(t);
+  const cimdUrl = "https://chatgpt.com/oauth/client.json";
+  const redirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
+  const verifier = "nidus-cimd-pkce-verifier-0123456789abcdefghijklmnopqrstuvwxyz";
+  const challenge = await s256(verifier);
+
+  // Before fetching metadata, describeAuthorization signals needsCimdFetch
+  const before = await admin.query(api.mcpOAuth.describeAuthorization, {
+    clientId: cimdUrl,
+    redirectUri,
+    codeChallenge: challenge,
+    codeChallengeMethod: "S256",
+  });
+  expect(before.ok).toBe(false);
+  if (!before.ok) {
+    expect("needsCimdFetch" in before && before.needsCimdFetch).toBe(true);
+    expect(before.company.name).toBeTruthy();
+    expect(before.user.name).toBeTruthy();
+  }
+
+  // Mock fetch to reject mismatched client_id first, then return valid CIMD metadata
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          client_id: "https://evil.example/oauth/client.json",
+          client_name: "Spoof",
+          redirect_uris: [redirectUri],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )) as typeof fetch;
+
+    const spoofed = await admin.action(api.mcpOAuth.resolveCimdClient, { clientId: cimdUrl });
+    expect(spoofed.ok).toBe(false);
+
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          client_id: cimdUrl,
+          client_name: "ChatGPT",
+          client_uri: "https://chatgpt.com",
+          redirect_uris: [redirectUri],
+          token_endpoint_auth_method: "none",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )) as typeof fetch;
+
+    const resolved = await admin.action(api.mcpOAuth.resolveCimdClient, { clientId: cimdUrl });
+    expect(resolved.ok).toBe(true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // describeAuthorization now succeeds with the cached CIMD client
+  const after = await admin.query(api.mcpOAuth.describeAuthorization, {
+    clientId: cimdUrl,
+    redirectUri,
+    codeChallenge: challenge,
+    codeChallengeMethod: "S256",
+  });
+  expect(after.ok).toBe(true);
+  if (!after.ok) return;
+  expect(after.client.name).toBe("ChatGPT");
+
+  const { code } = await admin.mutation(api.mcpOAuth.approveAuthorization, {
+    clientId: cimdUrl,
+    redirectUri,
+    codeChallenge: challenge,
+    codeChallengeMethod: "S256",
+    scopes: ["assets.read"],
+  });
+
+  // Exchange using Authorization: Basic (URL-encoded client_id, empty secret)
+  const basic = btoa(`${encodeURIComponent(cimdUrl)}:`);
+  const tokenRes = await handleOAuthHttp(
+    runner,
+    new Request("https://nidus.sh/oauth/token", {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        authorization: `Basic ${basic}`,
+      },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
+      }).toString(),
+    }),
+  );
+  expect(tokenRes.status).toBe(200);
+  const tokens = (await tokenRes.json()) as { access_token: string };
+  expect(tokens.access_token.startsWith("ndo_")).toBe(true);
+});

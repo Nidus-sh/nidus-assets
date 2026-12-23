@@ -1,14 +1,15 @@
 import { api } from "@itam/convex/api";
 import { API_SCOPE_LABELS, readConvexError, type ApiScope } from "@itam/shared";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
-import { ShieldCheck, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useAction, useMutation, useQuery } from "convex/react";
+import { LogOut, ShieldCheck, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { CheckField } from "~/components/check-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { signInRedirectSearch } from "~/lib/sign-in-company";
+import { signOutAndGo } from "~/lib/sign-out";
 
 type AuthorizeSearch = {
   client_id?: string;
@@ -60,9 +61,13 @@ export const Route = createFileRoute("/oauth/authorize")({
 function OAuthAuthorizePage() {
   const search = Route.useSearch();
   const approve = useMutation(api.mcpOAuth.approveAuthorization);
+  const resolveCimd = useAction(api.mcpOAuth.resolveCimdClient);
   const [selected, setSelected] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [cimdState, setCimdState] = useState<{ status: "idle" | "loading" | "error"; error?: string }>({ status: "idle" });
+  const cimdAttemptedFor = useRef<string | null>(null);
 
   const missingParams =
     !search.client_id ||
@@ -83,11 +88,41 @@ function OAuthAuthorizePage() {
         },
   );
 
+  const needsCimdFetch = Boolean(info && !info.ok && "needsCimdFetch" in info && info.needsCimdFetch);
+
+  useEffect(() => {
+    if (!needsCimdFetch || !search.client_id || cimdAttemptedFor.current === search.client_id) return;
+    cimdAttemptedFor.current = search.client_id;
+    let cancelled = false;
+    setCimdState({ status: "loading" });
+    void resolveCimd({ clientId: search.client_id })
+      .then((res) => {
+        if (cancelled) return;
+        if (res.ok) setCimdState({ status: "idle" });
+        else setCimdState({ status: "error", error: res.error });
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setCimdState({ status: "error", error: readConvexError(error, "Could not fetch application metadata.") });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsCimdFetch, resolveCimd, search.client_id]);
+
   useEffect(() => {
     if (info?.ok && selected === null) {
       setSelected([...info.defaultScopes]);
     }
   }, [info, selected]);
+
+  async function onSwitchAccount() {
+    if (switching || busy) return;
+    setSwitching(true);
+    const returnTo = buildReturnPath(search);
+    const ok = await signOutAndGo(`/sign-in?redirect=${encodeURIComponent(returnTo)}`);
+    if (!ok) setSwitching(false);
+  }
 
   function finishWithRedirect(params: Record<string, string>) {
     if (!search.redirect_uri) return;
@@ -137,26 +172,44 @@ function OAuthAuthorizePage() {
               This connection link is missing required OAuth 2.1 parameters (client_id, redirect_uri, or PKCE code_challenge).
             </AlertDescription>
           </Alert>
-        ) : info === undefined ? (
+        ) : info === undefined || (needsCimdFetch && cimdState.status !== "error") ? (
           <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-            <Spinner /> Checking your workspace and permissions…
+            <Spinner /> {needsCimdFetch ? "Loading application details…" : "Checking your workspace and permissions…"}
           </div>
         ) : !info.ok ? (
-          <Alert variant="destructive">
-            <AlertTitle>Cannot authorize</AlertTitle>
-            <AlertDescription>{info.error}</AlertDescription>
-          </Alert>
+          <div className="space-y-4">
+            <Alert variant="destructive">
+              <AlertTitle>Cannot authorize</AlertTitle>
+              <AlertDescription>{cimdState.status === "error" && cimdState.error ? cimdState.error : info.error}</AlertDescription>
+            </Alert>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/40 p-3 text-xs text-muted-foreground">
+              <span>
+                Signed in as <strong className="text-foreground">{info.user.name}</strong> in{" "}
+                <strong className="text-foreground">{info.company.name}</strong>.
+              </span>
+              <Button type="button" size="sm" variant="outline" disabled={switching} onClick={() => void onSwitchAccount()}>
+                {switching ? <Spinner /> : <LogOut className="size-3.5" />}
+                Switch account
+              </Button>
+            </div>
+          </div>
         ) : (
           <>
-            <div className="space-y-1.5 rounded-xl border bg-muted/40 p-4 text-sm">
+            <div className="space-y-2 rounded-xl border bg-muted/40 p-4 text-sm">
               <p>
                 <span className="font-semibold">{info.client.name}</span> wants to connect to{" "}
                 <span className="font-semibold">{info.company.name}</span>.
               </p>
-              <p className="text-xs text-muted-foreground">
-                Signed in as {info.user.name}
-                {info.user.email ? ` (${info.user.email})` : ""}. Access follows your role and location scope, and every action is logged in the audit log.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">
+                  Signed in as {info.user.name}
+                  {info.user.email ? ` (${info.user.email})` : ""}. Access follows your role and location scope, and every action is logged in the audit log.
+                </p>
+                <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={switching || busy} onClick={() => void onSwitchAccount()}>
+                  {switching ? <Spinner /> : <LogOut className="size-3.5" />}
+                  Switch account
+                </Button>
+              </div>
             </div>
 
             <div className="space-y-3">

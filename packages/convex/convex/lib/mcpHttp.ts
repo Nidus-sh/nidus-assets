@@ -11,6 +11,7 @@ import {
   mcpToolByName,
   negotiateProtocolVersion,
 } from "./mcpSpec";
+import { MCP_UI_RESOURCES, mcpWidgetResourceContent, mcpWidgetToolMeta } from "./mcpWidgets";
 import { scimOriginFor } from "./scimModel";
 
 export const MCP_BODY_MAX = 100_000;
@@ -262,12 +263,14 @@ export async function handleMcpHttp(ctx: McpRunner, request: Request): Promise<R
                 tool: name,
                 args: toolArgs,
               });
+        const widgetMeta = mcpWidgetToolMeta(name);
         responses.push({
           jsonrpc: "2.0",
           id,
           result: {
             content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
             structuredContent: data,
+            ...(widgetMeta ? { _meta: widgetMeta } : {}),
           },
         });
       } catch (error) {
@@ -284,12 +287,21 @@ export async function handleMcpHttp(ctx: McpRunner, request: Request): Promise<R
     }
 
     if (rpcMethod === "resources/list") {
-      responses.push({ jsonrpc: "2.0", id, result: { resources: MCP_RESOURCES } });
+      responses.push({ jsonrpc: "2.0", id, result: { resources: [...MCP_RESOURCES, ...MCP_UI_RESOURCES] } });
       continue;
     }
 
     if (rpcMethod === "resources/read") {
       const uri = typeof params.uri === "string" ? params.uri : "";
+      const widget = mcpWidgetResourceContent(uri);
+      if (widget) {
+        responses.push({
+          jsonrpc: "2.0",
+          id,
+          result: { contents: [widget] },
+        });
+        continue;
+      }
       const toolMap: Record<string, string> = {
         "nidus://overview": "nidus_overview",
         "nidus://locations": "list_locations",
@@ -385,6 +397,22 @@ async function parseOAuthBody(request: Request): Promise<Record<string, unknown>
   }
 }
 
+function clientIdFromBasicAuth(header: string | null): string {
+  if (!header || !header.toLowerCase().startsWith("basic ")) return "";
+  try {
+    const decoded = atob(header.slice(6).trim());
+    const sep = decoded.indexOf(":");
+    const rawUser = sep === -1 ? decoded : decoded.slice(0, sep);
+    try {
+      return decodeURIComponent(rawUser).trim();
+    } catch {
+      return rawUser.trim();
+    }
+  } catch {
+    return "";
+  }
+}
+
 export async function handleOAuthHttp(ctx: McpRunner, request: Request): Promise<Response> {
   const method = request.method.toUpperCase();
   if (method === "OPTIONS") return new Response(null, { status: 204, headers: mcpCors });
@@ -413,7 +441,8 @@ export async function handleOAuthHttp(ctx: McpRunner, request: Request): Promise
 
   if (path === "/oauth/token") {
     const grantType = typeof body.grant_type === "string" ? body.grant_type : "";
-    const clientId = typeof body.client_id === "string" ? body.client_id : "";
+    const bodyClientId = typeof body.client_id === "string" ? body.client_id.trim() : "";
+    const clientId = bodyClientId || clientIdFromBasicAuth(request.headers.get("authorization"));
     const result = await ctx.runMutation(internal.mcpOAuth.exchangeToken, {
       grantType,
       clientId,

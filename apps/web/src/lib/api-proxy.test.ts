@@ -8,6 +8,7 @@ import {
   forwardScim,
   oauthAuthorizationServerMetadata,
   oauthProtectedResourceMetadata,
+  openaiAppsChallengeResponse,
 } from "./api-proxy.ts";
 import { WORKER_CLIENT_IP_HEADER, WORKER_PROOF_HEADER } from "./worker-proxy.ts";
 
@@ -169,14 +170,20 @@ test("OAuth metadata helpers and forwardOAuth preserve form-urlencoded bodies an
   assert.equal(asm.authorization_endpoint, "https://acme.nidus.sh/oauth/authorize");
   assert.equal(asm.token_endpoint, "https://acme.nidus.sh/oauth/token");
   assert.equal(asm.registration_endpoint, "https://acme.nidus.sh/oauth/register");
+  assert.equal(asm.client_id_metadata_document_supported, true);
   assert.deepEqual(asm.code_challenge_methods_supported, ["S256"]);
 
   let seenContentType = "";
+  let seenAuth = "";
   let seenBody = "";
   const tokenRes = await forwardOAuth(
     new Request("https://acme.nidus.sh/oauth/token", {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded", cookie: "secret=1" },
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        authorization: "Basic bmRjXzE6",
+        cookie: "secret=1",
+      },
       body: "grant_type=authorization_code&code=abc",
     }),
     {
@@ -185,6 +192,7 @@ test("OAuth metadata helpers and forwardOAuth preserve form-urlencoded bodies an
       fetchImpl: (async (_url: string | URL | Request, init?: RequestInit) => {
         const headers = (init?.headers ?? {}) as Record<string, string>;
         seenContentType = headers["content-type"] ?? "";
+        seenAuth = headers.authorization ?? "";
         seenBody = String(init?.body ?? "");
         assert.equal("cookie" in headers, false);
         assert.equal(headers[WORKER_PROOF_HEADER], "oauth-proof");
@@ -193,8 +201,21 @@ test("OAuth metadata helpers and forwardOAuth preserve form-urlencoded bodies an
     },
   );
   assert.equal(seenContentType, "application/x-www-form-urlencoded");
+  assert.equal(seenAuth, "Basic bmRjXzE6");
   assert.equal(seenBody, "grant_type=authorization_code&code=abc");
   assert.equal(tokenRes.status, 200);
   assert.equal(tokenRes.headers.get("cache-control"), "no-store");
   assert.equal(tokenRes.headers.get("access-control-allow-origin"), "*");
+});
+
+test("openaiAppsChallengeResponse returns plain text token when set and 404 when unset", async () => {
+  const missing = openaiAppsChallengeResponse(undefined);
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get("content-type"), "text/plain; charset=utf-8");
+
+  const ok = openaiAppsChallengeResponse("  verify-token-123  \n");
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("content-type"), "text/plain; charset=utf-8");
+  assert.equal(ok.headers.get("cache-control"), "no-store");
+  assert.equal(await ok.text(), "verify-token-123");
 });

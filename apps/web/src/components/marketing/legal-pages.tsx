@@ -391,15 +391,26 @@ const privacySections: LegalSection[] = [
   },
   {
     id: "ai",
-    title: "AI features use your company's own provider",
+    title: "AI features and connected AI assistants",
     body: (
-      <p>
-        Companies can enable invoice reading and GUS separately with their own Anthropic, OpenAI, or Google Gemini key.
-        Invoice reading sends the selected file and category names to that provider for a person to review before creating records.
-        GUS sends the question, including any personal details entered in it, to the provider to identify search filters.
-        Nidus retrieves matching records and calculates results without sending those records to the provider.
-        The company’s agreement with its provider governs these requests. Without a key, nothing is sent to an AI provider.
-      </p>
+      <>
+        <p>
+          Companies can enable invoice reading and GUS separately with their own Anthropic, OpenAI, or Google Gemini key.
+          Invoice reading sends the selected file and category names to that provider for a person to review before creating records.
+          GUS sends the question, including any personal details entered in it, to the provider to identify search filters.
+          Nidus retrieves matching records and calculates results without sending those records to the provider.
+        </p>
+        <p>
+          Companies that enable the API and MCP module can also connect third-party AI assistants, such as ChatGPT or Claude, through
+          OAuth 2.1 or a company API key. When a signed-in person approves an OAuth connection, only the records returned by the tools
+          they run under their role, location scope, and granted permissions are shared with that client. Admins and users can review
+          or revoke connected apps at any time in Administration → API and webhooks.
+        </p>
+        <p>
+          The company’s agreement with its AI provider or connected client governs those requests. Unless a company adds an AI key or
+          connects an MCP client, nothing is sent to an AI provider.
+        </p>
+      </>
     ),
   },
   {
@@ -685,7 +696,9 @@ const termsSections: LegalSection[] = [
         </p>
         <p>
           AI features use your own provider account and key. AI output can be wrong. Nidus shows it for a person to review before anything
-          is saved, and you are responsible for what you confirm.
+          is saved, and you are responsible for what you confirm. When you connect an external AI assistant through MCP (via OAuth or an
+          API key), it acts with the permissions and scopes granted to that connection, and you are responsible for actions run or
+          confirmed through it.
         </p>
       </>
     ),
