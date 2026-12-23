@@ -49,7 +49,7 @@ function AiPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="AI"
-        description="Use your Anthropic, OpenAI, or Google Gemini account for Ask Nidus and invoice reading."
+        description="Use your Anthropic, OpenAI, or Google Gemini account for GUS and invoice reading."
       />
       <SettingsForm key={`${settings.updatedAt ?? "new"}`} settings={settings} />
     </div>
@@ -95,10 +95,10 @@ function SettingsForm({ settings }: { settings: Settings }) {
         title="AI features"
         description={
           <div className="space-y-3 text-sm text-muted-foreground">
-            <p>Your provider bills your account for both features. Invoice reading sends the selected file and category names. Ask Nidus sends the question and keeps matching records in Nidus.</p>
+            <p>Your provider bills your account for both features. Invoice reading sends the selected file and category names. GUS sends your question and keeps matching records in Nidus.</p>
             {settings.enabled && <p>Using <span className="font-mono">{settings.readBy}</span></p>}
             {usage && <div>
-              <p>Ask Nidus · {usage.requests} requests with this model · {usage.metered} with token counts</p>
+              <p>GUS · {usage.requests} requests with this model · {usage.metered} with token counts</p>
               <p>{usage.input.toLocaleString()} input tokens · {usage.output.toLocaleString()} output tokens</p>
               {rates && <p>Estimated cost at saved rates for measured tokens · USD {((usage.input * rates.input + usage.output * rates.output) / 1_000_000).toFixed(4)}</p>}
             </div>}
@@ -126,7 +126,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
               .finally(() => setBusy(false));
           }}
         >
-          <SwitchField id="ai-ask" label="Let people ask read-only questions with Ask Nidus" checked={askNidus} onCheckedChange={setAskNidus} />
+          <SwitchField id="ai-ask" label="Let people chat with GUS (read-only)" checked={askNidus} onCheckedChange={setAskNidus} />
           <SwitchField
             id="ai-invoice-reading"
             label="Let people read invoices with AI"
@@ -196,7 +196,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
           </Field>
           {askNidus && (
             <details className="text-sm">
-              <summary className="cursor-pointer font-medium">Estimate Ask Nidus costs</summary>
+              <summary className="cursor-pointer font-medium">Estimate GUS costs</summary>
               <p className="mt-2 text-muted-foreground">Optional USD prices per million tokens. Usage resets when you save a different provider or model.</p>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <Field>

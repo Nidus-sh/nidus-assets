@@ -24,7 +24,7 @@ export async function aiSettingsRow(ctx: Reader, tenantId: Id<"tenants">) {
  * only internal functions (the read action) may hand it on.
  */
 export function resolveAi(row: Doc<"aiSettings"> | null, feature: "invoice" | "ask" | "test" = "invoice"): AiResolution {
-  if (feature === "ask" && !row?.askNidus) return { enabled: false, reason: "Ask Nidus is off." };
+  if (feature === "ask" && !row?.askNidus) return { enabled: false, reason: "GUS is off." };
   if (!row?.invoiceReading && !(feature !== "invoice" && row?.askNidus)) {
     return { enabled: false, reason: "Invoice reading is off. An admin can turn it on with a provider API key in Administration → AI." };
   }

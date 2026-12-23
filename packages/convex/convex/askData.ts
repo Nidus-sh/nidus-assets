@@ -1,38 +1,87 @@
-import { AI_PROVIDER_LABELS, annualCostMinor, effectiveReorderPoint } from "@itam/shared";
+import {
+  AI_PROVIDER_LABELS,
+  PROJECT_STATUS_LABELS,
+  PROJECT_TASKS_MAX,
+  annualCostMinor,
+  contractState,
+  effectiveReorderPoint,
+  loanOverdue,
+} from "@itam/shared";
 import { v, type Infer } from "convex/values";
+import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import { toListItem } from "./assets";
 import { aiSettingsRow, resolveAi } from "./lib/aiConfig";
-import { seatsUsed } from "./lib/childCounts";
+import { holderLabel } from "./lib/assignees";
+import { contractAssetCount, seatsUsed } from "./lib/childCounts";
 import { itamError } from "./lib/errors";
 import { assertFeature, hasFeature, loadModules } from "./lib/features";
 import { refreshPage } from "./lib/fiscal";
 import { inScope, requireAnyScoped } from "./lib/locationScope";
+import { projectInScope } from "./lib/projects";
 import { consumeRateLimits } from "./lib/rateLimit";
 import { aiProvider } from "./validators";
 
-const accessFor = (ctx: Parameters<typeof requireAnyScoped>[0]) => requireAnyScoped(ctx, ["assets.read", "inventory.read"]);
+const accessFor = (ctx: Parameters<typeof requireAnyScoped>[0]) =>
+  requireAnyScoped(ctx, ["assets.read", "inventory.read", "projects.read"]);
 const binding = { tenantId: v.id("tenants"), userId: v.id("users"), version: v.number() };
+
+const CONTRACT_STATE_LABELS: Record<string, string> = {
+  active: "Active",
+  decide_soon: "Decision due soon",
+  decision_passed: "Notice passed",
+  ended: "Ended",
+};
 
 export const status = query({
   args: {},
-  returns: v.object({ enabled: v.boolean(), provider: v.string(), version: v.number(), examples: v.array(v.string()) }),
+  returns: v.object({
+    enabled: v.boolean(),
+    provider: v.string(),
+    version: v.number(),
+    examples: v.array(v.string()),
+    capabilities: v.array(v.string()),
+  }),
   handler: async (ctx) => {
     const access = await accessFor(ctx);
     const row = await aiSettingsRow(ctx, access.company._id);
     const examples: string[] = [];
+    const capabilities: string[] = [];
     const modules = await loadModules(ctx, access.company._id);
     if (access.permissions.includes("assets.read")) {
+      capabilities.push("assets", "purchases", "warranties");
       examples.push("Which warranties expire in the next 90 days?", "How many laptops are at each location?");
       if (access.scope.all && access.permissions.includes("reports.read") && hasFeature(modules, "reports")) {
+        capabilities.push("hardware refresh");
         examples.push("What equipment is due for replacement next year?");
       }
-      if (access.scope.all && hasFeature(modules, "licenses")) examples.push("Which software licenses renew this quarter?");
-      if (hasFeature(modules, "maintenance")) examples.push("Which locations have the most repairs?");
+      if (access.scope.all && hasFeature(modules, "licenses")) {
+        capabilities.push("software licenses");
+        examples.push("Which software licenses renew this quarter?");
+      }
+      if (hasFeature(modules, "maintenance")) {
+        capabilities.push("repairs");
+        examples.push("Which locations have the most repairs?");
+      }
+      if (hasFeature(modules, "contracts")) {
+        capabilities.push("contracts");
+        examples.push("Which contracts end in the next 90 days?");
+      }
+      if (hasFeature(modules, "loaners")) {
+        capabilities.push("loaners");
+      }
     }
-    if (access.permissions.includes("inventory.read")) examples.push("Which stock items need reordering?");
+    if (access.permissions.includes("projects.read") && hasFeature(modules, "projects")) {
+      capabilities.push("projects");
+      examples.push("Which projects are currently active?");
+    }
+    if (access.permissions.includes("inventory.read") && hasFeature(modules, "inventory")) {
+      capabilities.push("stock");
+      examples.push("Which stock items need reordering?");
+    }
     return {
-      examples,
+      examples: examples.slice(0, 6),
+      capabilities,
       enabled: !!(row?.askNidus && row.apiKey && row.apiKeyProvider === row.provider),
       provider: row ? AI_PROVIDER_LABELS[row.provider] : "",
       version: row?.updatedAt ?? 0,
@@ -42,14 +91,21 @@ export const status = query({
 
 export const begin = internalMutation({
   args: { version: v.number() },
-  returns: v.object({ ...binding, provider: aiProvider, model: v.string(), apiKey: v.string() }),
+  returns: v.object({
+    ...binding,
+    provider: aiProvider,
+    model: v.string(),
+    apiKey: v.string(),
+    capabilities: v.array(v.string()),
+    examples: v.array(v.string()),
+  }),
   handler: async (ctx, { version }) => {
     const access = await accessFor(ctx);
     const tenantId = access.company._id;
     const userId = access.user._id;
     const row = await aiSettingsRow(ctx, tenantId);
     const ai = resolveAi(row, "ask");
-    if (!ai.enabled || !row) throw itamError("FORBIDDEN", "An admin must enable Ask Nidus first.");
+    if (!ai.enabled || !row) throw itamError("FORBIDDEN", "An admin must enable GUS first.");
     if (row.updatedAt !== version) throw itamError("CONFLICT", "The AI setup changed. Review the provider and try again.");
     const message = "Too many questions. Try again in a minute.";
     const limit = await consumeRateLimits(
@@ -63,7 +119,34 @@ export const begin = internalMutation({
     if (!limit.ok) throw itamError("BAD_REQUEST", limit.message);
     const usage = row.askUsage ?? { requests: 0, metered: 0, input: 0, output: 0 };
     await ctx.db.patch(row._id, { askUsage: { ...usage, requests: usage.requests + 1 } });
-    return { tenantId, userId, version, ...ai.call };
+
+    const modules = await loadModules(ctx, tenantId);
+    const capabilities: string[] = [];
+    const examples: string[] = [];
+    if (access.permissions.includes("assets.read")) {
+      capabilities.push("assets", "warranties");
+      examples.push("Which warranties expire in the next 90 days?");
+      if (access.scope.all && access.permissions.includes("reports.read") && hasFeature(modules, "reports")) {
+        capabilities.push("refresh dates");
+      }
+      if (hasFeature(modules, "maintenance")) capabilities.push("repairs");
+      if (access.scope.all && hasFeature(modules, "licenses")) {
+        capabilities.push("licenses");
+        examples.push("Which software licenses renew this quarter?");
+      }
+      if (hasFeature(modules, "contracts")) capabilities.push("contracts");
+      if (hasFeature(modules, "loaners")) capabilities.push("loaners");
+    }
+    if (access.permissions.includes("projects.read") && hasFeature(modules, "projects")) {
+      capabilities.push("projects");
+      examples.push("Which projects are currently active?");
+    }
+    if (access.permissions.includes("inventory.read") && hasFeature(modules, "inventory")) {
+      capabilities.push("stock");
+      examples.push("Which stock items need reordering?");
+    }
+
+    return { tenantId, userId, version, ...ai.call, capabilities, examples: examples.slice(0, 3) };
   },
 });
 
@@ -83,13 +166,14 @@ export const meter = internalMutation({
 });
 
 const record = v.object({
-  id: v.union(v.id("assets"), v.id("stockItems"), v.id("softwareLicenses")),
+  id: v.union(v.id("assets"), v.id("stockItems"), v.id("softwareLicenses"), v.id("projects"), v.id("contracts")),
   name: v.string(),
   tag: v.string(),
   category: v.string(),
   status: v.string(),
   location: v.string(),
   holder: v.string(),
+  project: v.string(),
   keywords: v.string(),
   day: v.string(),
   detail: v.string(),
@@ -103,6 +187,7 @@ const empty = {
   status: "",
   location: "",
   holder: "",
+  project: "",
   keywords: "",
   day: "",
   detail: "",
@@ -127,6 +212,9 @@ export const page = internalQuery({
       v.literal("unused"),
       v.literal("stock"),
       v.literal("lowStock"),
+      v.literal("projects"),
+      v.literal("contracts"),
+      v.literal("loaners"),
     ),
   },
   returns: v.object({ rows: v.array(record), next: v.union(v.string(), v.null()) }),
@@ -139,13 +227,144 @@ export const page = internalQuery({
     const modules = await loadModules(ctx, tenantId);
     const stock = source === "stock" || source === "lowStock";
     const licenses = source === "licenses" || source === "unused";
+    const projects = source === "projects";
     const denied = () => itamError("FORBIDDEN", "This question needs access to records outside your permissions.");
-    if (!access.permissions.includes(stock ? "inventory.read" : "assets.read")) throw denied();
-    const opts = { cursor, numItems: stock ? 50 : 150, maximumBytesRead: 3_000_000 };
+    const neededPermission = stock ? "inventory.read" : projects ? "projects.read" : "assets.read";
+    if (!access.permissions.includes(neededPermission)) throw denied();
+    const opts = { cursor, numItems: stock || projects ? 50 : 150, maximumBytesRead: 3_000_000 };
     const rows: AskRecord[] = [];
     function done(result: { isDone: boolean; continueCursor: string }) {
       return { rows, next: result.isDone ? null : result.continueCursor };
     }
+
+    const locationNameCache = new Map<Id<"locations">, string>();
+    async function locationName(id: Id<"locations">) {
+      const cached = locationNameCache.get(id);
+      if (cached !== undefined) return cached;
+      const loc = await ctx.db.get(id);
+      const name = loc && loc.tenantId === tenantId ? loc.name : "";
+      locationNameCache.set(id, name);
+      return name;
+    }
+
+    if (source === "projects") {
+      assertFeature(modules, "projects");
+      const tasksOn = hasFeature(modules, "projectTasks");
+      const result = await ctx.db
+        .query("projects")
+        .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
+        .paginate(opts);
+      for (const r of result.page) {
+        if (!projectInScope(access.scope, r)) continue;
+        const owner = r.ownerUserId ? await ctx.db.get(r.ownerUserId) : null;
+        const people: string[] = [];
+        if (owner && owner.tenantId === tenantId) people.push(owner.displayName);
+        for (const member of r.members.slice(0, 15)) {
+          const label = await holderLabel(ctx, tenantId, member.userId, member.personId);
+          if (label?.name && !people.includes(label.name)) people.push(label.name);
+        }
+        const places: string[] = [];
+        for (const locId of r.locationIds) {
+          const name = await locationName(locId);
+          if (name && !places.includes(name)) places.push(name);
+        }
+        let openTasks: number | null = null;
+        if (tasksOn) {
+          const tasks = await ctx.db
+            .query("projectTasks")
+            .withIndex("by_project_and_sort", (q) => q.eq("projectId", r._id))
+            .take(PROJECT_TASKS_MAX);
+          openTasks = tasks.filter((task) => !task.done).length;
+        }
+        const statusLabel = PROJECT_STATUS_LABELS[r.status] ?? r.status;
+        rows.push({
+          ...empty,
+          id: r._id,
+          name: r.name,
+          tag: r.code ?? "",
+          category: r.costCenter ?? "",
+          status: r.status,
+          holder: people.join(", "),
+          location: places.join(", "),
+          project: [r.name, r.code].filter(Boolean).join(" "),
+          keywords: [r.description, r.costCenter, r.code].filter(Boolean).join(" "),
+          day: r.dueDay ?? r.startDay ?? "",
+          amount: r.budgetMinor ?? null,
+          currency: r.budgetCurrency ?? "",
+          detail: [
+            statusLabel,
+            openTasks != null ? `${openTasks} open ${openTasks === 1 ? "task" : "tasks"}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        });
+      }
+      return done(result);
+    }
+
+    if (source === "contracts") {
+      assertFeature(modules, "contracts");
+      const today = new Date().toISOString().slice(0, 10);
+      const result = await ctx.db
+        .query("contracts")
+        .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
+        .paginate(opts);
+      for (const r of result.page) {
+        const owner = r.ownerUserId ? await ctx.db.get(r.ownerUserId) : null;
+        const state = contractState(r, today);
+        const covered = await contractAssetCount(ctx, r);
+        rows.push({
+          ...empty,
+          id: r._id,
+          name: r.name,
+          tag: r.reference ?? "",
+          category: r.kind,
+          status: state,
+          holder: owner && owner.tenantId === tenantId ? owner.displayName : "",
+          keywords: [r.vendor, r.notes].filter(Boolean).join(" "),
+          day: r.endDay ?? "",
+          amount: r.costMinor == null || !r.billing ? null : annualCostMinor(r.costMinor, r.billing),
+          currency: r.currency ?? "",
+          detail: [
+            CONTRACT_STATE_LABELS[state] ?? state,
+            `${covered} covered ${covered === 1 ? "asset" : "assets"}`,
+          ].join(" · "),
+        });
+      }
+      return done(result);
+    }
+
+    if (source === "loaners") {
+      assertFeature(modules, "loaners");
+      const now = Date.now();
+      const result = await ctx.db
+        .query("loans")
+        .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId))
+        .paginate(opts);
+      for (const loan of result.page) {
+        if (loan.status !== "checked_out" && loan.status !== "reserved") continue;
+        const asset = await ctx.db.get(loan.assetId);
+        if (!asset || asset.tenantId !== tenantId || !inScope(access.scope, asset.locationId)) continue;
+        const a = await toListItem(ctx, asset);
+        const overdue = loanOverdue(loan, now);
+        const stateLabel = overdue ? "Overdue loaner" : loan.status === "checked_out" ? "Checked out" : "Reserved";
+        rows.push({
+          ...empty,
+          id: asset._id,
+          name: asset.name,
+          tag: asset.assetTag,
+          category: a.categoryName,
+          status: overdue ? "overdue" : loan.status,
+          holder: loan.borrowerName,
+          location: a.locationName ?? "",
+          keywords: [a.make, a.model, loan.purpose].filter(Boolean).join(" "),
+          day: day(loan.endAt),
+          detail: [stateLabel, loan.purpose].filter(Boolean).join(" · "),
+        });
+      }
+      return done(result);
+    }
+
     if (source === "refresh") {
       assertFeature(modules, "reports");
       if (!access.scope.all || !access.permissions.includes("reports.read")) throw denied();
@@ -169,6 +388,7 @@ export const page = internalQuery({
         });
       return done(result);
     }
+
     if (licenses) {
       assertFeature(modules, "licenses");
       if (!access.scope.all) throw denied();
@@ -194,12 +414,14 @@ export const page = internalQuery({
           if (!link) continue;
         }
         const used = await seatsUsed(ctx, r);
+        const owner = r.ownerUserId ? await ctx.db.get(r.ownerUserId) : null;
         rows.push({
           ...empty,
           id: r._id,
           name: r.name,
           category: r.kind,
-          keywords: r.vendor ?? "",
+          holder: owner && owner.tenantId === tenantId ? owner.displayName : "",
+          keywords: [r.vendor, r.notes].filter(Boolean).join(" "),
           day: r.renewalDay ?? "",
           amount: r.costMinor == null || !r.billing ? null : annualCostMinor(r.costMinor, r.billing),
           currency: r.currency ?? "",
@@ -208,6 +430,7 @@ export const page = internalQuery({
       }
       return done(result);
     }
+
     if (stock) {
       assertFeature(modules, "inventory");
       const result = await ctx.db
@@ -226,18 +449,28 @@ export const page = internalQuery({
         const threshold = effectiveReorderPoint(r.reorderPoint, access.company.defaultReorderPoint);
         if (source === "lowStock" && count > threshold) continue;
         const cat = r.categoryId ? await ctx.db.get(r.categoryId) : null;
+        const positive = own.filter((b) => b.quantity > 0);
+        const placeSource = positive.length ? positive : own;
+        const places: string[] = [];
+        for (const b of placeSource) {
+          const name = await locationName(b.locationId);
+          if (name && !places.includes(name)) places.push(name);
+        }
         rows.push({
           ...empty,
           id: r._id,
           name: r.name,
           tag: r.sku,
           category: cat?.tenantId === tenantId ? cat.name : "",
-          status: count === 0 ? "Out of stock" : count <= threshold ? "Low" : "In stock",
+          status: count === 0 ? "out_of_stock" : count <= threshold ? "low" : "in_stock",
+          location: places.join(", "),
+          keywords: r.description ?? "",
           detail: count + " " + r.unit + " on hand · reorder at " + threshold,
         });
       }
       return done(result);
     }
+
     if (source === "repairs") {
       assertFeature(modules, "maintenance");
       const result = await ctx.db
@@ -257,6 +490,7 @@ export const page = internalQuery({
           category: a.categoryName,
           status: r.status,
           location: a.locationName ?? "",
+          keywords: [r.title, r.vendor, a.make, a.model].filter(Boolean).join(" "),
           day: day(r.openedAt),
           amount: r.costMinor ?? null,
           currency: r.currency ?? "",
@@ -265,6 +499,21 @@ export const page = internalQuery({
       }
       return done(result);
     }
+
+    const canSeeProjects = hasFeature(modules, "projects") && access.permissions.includes("projects.read");
+    const projectCache = new Map<Id<"projects">, string>();
+    async function projectLabel(id: Id<"projects">) {
+      const cached = projectCache.get(id);
+      if (cached !== undefined) return cached;
+      const proj = await ctx.db.get(id);
+      const label =
+        proj && proj.tenantId === tenantId && !proj.isArchived && projectInScope(access.scope, proj)
+          ? [proj.name, proj.code].filter(Boolean).join(" ")
+          : "";
+      projectCache.set(id, label);
+      return label;
+    }
+
     const result = await ctx.db
       .query("assets")
       .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
@@ -274,6 +523,23 @@ export const page = internalQuery({
       const a = await toListItem(ctx, asset);
       const warranty = source === "warranties";
       if (warranty && asset.warrantyExpiresAt == null) continue;
+      let linkedProjects = "";
+      if (canSeeProjects) {
+        const links = await ctx.db
+          .query("projectLinks")
+          .withIndex("by_company_kind_target", (q) =>
+            q.eq("tenantId", tenantId).eq("kind", "asset").eq("targetId", asset._id),
+          )
+          .take(10);
+        if (links.length) {
+          const names: string[] = [];
+          for (const link of links) {
+            const label = await projectLabel(link.projectId);
+            if (label && !names.includes(label)) names.push(label);
+          }
+          linkedProjects = names.join(", ");
+        }
+      }
       rows.push({
         ...empty,
         id: a.id,
@@ -283,7 +549,8 @@ export const page = internalQuery({
         status: a.status,
         holder: a.assigneeName ?? "",
         location: a.locationName ?? "",
-        keywords: [a.make, a.model, asset.vendor].join(" "),
+        project: linkedProjects,
+        keywords: [a.make, a.model, asset.vendor, asset.costCenter].filter(Boolean).join(" "),
         day: day(warranty ? asset.warrantyExpiresAt : source === "purchases" ? asset.purchaseDate : null),
         amount: asset.purchaseCostMinor ?? null,
         currency: asset.purchaseCurrency ?? "",

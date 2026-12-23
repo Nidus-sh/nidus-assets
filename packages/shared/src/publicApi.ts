@@ -7,17 +7,42 @@
  * Webhook events are a stable public contract mapped from internal audit
  * actions, so internal renames never break subscribers.
  */
-export const API_SCOPES = ["assets.read", "assets.write", "people.read", "inventory.read", "licenses.read", "contracts.read"] as const;
+export const API_SCOPES = [
+  "assets.read",
+  "assets.write",
+  "people.read",
+  "inventory.read",
+  "inventory.write",
+  "projects.read",
+  "projects.write",
+  "maintenance.read",
+  "maintenance.write",
+  "licenses.read",
+  "licenses.write",
+  "contracts.read",
+  "contracts.write",
+  "loaners.read",
+] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 
 export const API_SCOPE_LABELS: Record<ApiScope, string> = {
-  "assets.read": "Assets",
-  "assets.write": "Create and update assets",
-  "people.read": "Directory people",
-  "inventory.read": "Stock items",
-  "licenses.read": "Software licenses",
-  "contracts.read": "Contracts",
+  "assets.read": "Read assets, categories, models & locations",
+  "assets.write": "Create, update, assign & return assets",
+  "people.read": "Read people & directory",
+  "inventory.read": "Read stock & balances",
+  "inventory.write": "Receive, issue & transfer stock",
+  "projects.read": "Read projects, links & tasks",
+  "projects.write": "Create/update projects, tasks & links",
+  "maintenance.read": "Read repairs & maintenance",
+  "maintenance.write": "Open & close repairs",
+  "licenses.read": "Read software licenses",
+  "licenses.write": "Assign & release license seats",
+  "contracts.read": "Read contracts",
+  "contracts.write": "Create contracts",
+  "loaners.read": "Read loaners & active loans",
 };
+
+export const API_READ_SCOPES: readonly ApiScope[] = API_SCOPES.filter((scope) => scope.endsWith(".read"));
 
 export const API_KEY_PREFIX = "nds_";
 export const API_RATE_PER_MINUTE = 120;
