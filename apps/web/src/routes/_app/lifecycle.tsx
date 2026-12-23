@@ -34,7 +34,7 @@ function LifecyclePage() {
   return <Checklists />;
 }
 
-type Template = { id: Id<"lifecycleTemplates">; kind: LifecycleKind; name: string; steps: Array<{ title: string; description?: string }>; autoStart: boolean };
+type Template = { kitId?: Id<"kits">; id: Id<"lifecycleTemplates">; kind: LifecycleKind; name: string; steps: Array<{ title: string; description?: string }>; autoStart: boolean };
 
 function Checklists() {
   const navigate = useNavigate();
@@ -144,7 +144,7 @@ function Checklists() {
                       {template.autoStart ? <ToneBadge tone="good" className="ml-2">Starts automatically</ToneBadge> : null}
                     </TableCell>
                     <TableCell>{LIFECYCLE_KIND_LABELS[template.kind]}</TableCell>
-                    <TableCell className="text-right tabular-nums">{template.steps.length}</TableCell>
+                    <TableCell className="text-right tabular-nums">{template.steps.length + (template.kitId ? 1 : 0)}</TableCell>
                     <TableCell className="text-right">
                       {canManage ? (
                         <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(template)}>
@@ -269,6 +269,9 @@ function TemplateForm({ template, onDone }: { template: Template | null; onDone:
   const archive = useMutation(api.lifecycle.archiveTemplate);
   const [kind, setKind] = useState<LifecycleKind>(template?.kind ?? "onboarding");
   const [name, setName] = useState(template?.name ?? "");
+  const receipts = useFeature("receipts");
+  const kits = useQuery(api.kits.list, receipts && kind === "onboarding" ? {} : "skip");
+  const [kitId, setKitId] = useState<string>(template?.kitId ?? "");
   const [steps, setSteps] = useState((template?.steps ?? []).map((step) => step.title).join("\n"));
   const [autoStart, setAutoStart] = useState(template?.autoStart ?? false);
   const [pending, setPending] = useState(false);
@@ -280,6 +283,7 @@ function TemplateForm({ template, onDone }: { template: Template | null; onDone:
         ...(template ? { templateId: template.id } : {}),
         kind,
         name,
+        kitId: kind === "onboarding" && receipts && kitId ? kitId as Id<"kits"> : undefined,
         steps: steps
           .split("\n")
           .map((line) => line.trim())
@@ -315,6 +319,17 @@ function TemplateForm({ template, onDone }: { template: Template | null; onDone:
           One step per line.{kind === "offboarding" ? " Collecting assets and freeing license seats are added for you." : ""}
         </FieldDescription>
       </Field>
+      {kits ? (
+        <Field>
+          <FieldLabel htmlFor="template-kit">Equipment kit</FieldLabel>
+          <OptionSelect id="template-kit" value={kitId} onValueChange={setKitId} options={[
+            { value: "", label: "No kit" },
+            ...(kitId && !kits.kits.some(kit => kit.id === kitId) ? [{ value: kitId, label: "Archived kit · choose a replacement" }] : []),
+            ...kits.kits.map(kit => ({ value: kit.id, label: kit.name })),
+          ]} />
+          <FieldDescription>Each new checklist gets a checkout task. Manage kits in Inventory.</FieldDescription>
+        </Field>
+      ) : null}
       <CheckField id="template-auto" label="Start automatically from directory sync" checked={autoStart} onCheckedChange={setAutoStart} />
       <div className="flex justify-between gap-2">
         {template ? (

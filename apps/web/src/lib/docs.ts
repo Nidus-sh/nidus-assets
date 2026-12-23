@@ -545,6 +545,16 @@ export const DOC_PAGES: readonly DocPage[] = [
       "Track quantity stock by SKU and location: receive, issue, and transfer units, set reorder points and unit costs, and get a daily low-stock summary.",
     sections: [
       {
+        id: "kits",
+        heading: "Equipment kits",
+        blocks: [
+          p("With Staff receipts on, open **Inventory → Kits**. In the mobile app, open **Receipts → Kits**. Anyone who can move stock across all locations can create, edit and archive kits."),
+          p("Choose **New kit** and give it a name. Add asset categories and quantities. Leave the model blank for any model, or enter the exact model from the asset record. Add stock by name or SKU and set the units per person. Each tagged asset and each stock line counts toward the 50-line receipt limit."),
+          p("Choose **Check out** beside a kit, or **Check out kit** on a person’s page. Pick or scan a different free tag for each asset. Each stock item must come from one location with enough on hand. You need permission to issue every item."),
+          p("Choose **Check out and sign here** or **Check out and send receipt**. The person gets one receipt. If a tag is taken or stock runs short, nothing is issued."),
+        ],
+      },
+      {
         id: "items",
         heading: "Stock items",
         blocks: [
@@ -785,6 +795,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "An admin turns on **Onboarding and offboarding** in **Administration → Features**. On **Onboarding**, people who can edit people create templates: a name and one step per line. Mark one template of each kind **Start automatically from directory sync**.",
           ),
+          p("Choose an **Equipment kit** in an onboarding template, or use **Add kit** on an open checklist. Use **Check out kit** on the task to issue it to that person. On mobile, open the person, tap **Check out kit** and choose the kit under **Onboarding**. Checkout completes the task and links the receipt. Signing can happen later."),
         ],
       },
       {

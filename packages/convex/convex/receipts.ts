@@ -43,6 +43,7 @@ import {
 import { buildSignature } from "./lib/signatureEvidence";
 import { publicCompanyUrl, signupPolicy } from "./lib/tenets";
 import { assertModuleOn } from "./lib/features";
+import { checkKit } from "./kits";
 import { assignAsset } from "./custody";
 import { applyStockMovement } from "./stock";
 import { receiptStatus } from "./validators";
@@ -476,6 +477,7 @@ export const request = mutation({
 export const checkout = mutation({
   args: {
     ...recipientArgs,
+    kit: v.optional(v.object({ kitId: v.id("kits"), revision: v.number(), taskId: v.optional(v.id("lifecycleTasks")) })),
     /** Assets that nobody holds now. Each is assigned to the recipient. */
     assetIds: v.array(v.id("assets")),
     /** Stock to issue, one line per item and the location it comes from. */
@@ -506,6 +508,7 @@ export const checkout = mutation({
     }
     const recipient = await resolveRecipient(ctx, tenantId, { userId: args.userId, personId: args.personId });
 
+    const kit = args.kit ? await checkKit(ctx, cartAccess, args.kit, args.assetIds, args.stock, args.personId) : null;
     const assignmentIds: Id<"custodyAssignments">[] = [];
     if (args.assetIds.length > 0) {
       const assetAccess = await requireScoped(ctx, "assets.assign");
@@ -547,6 +550,17 @@ export const checkout = mutation({
       note: args.note,
       inPerson: args.signInPerson === true,
     });
+    if (kit) {
+      if (args.kit?.taskId) {
+        await ctx.db.patch(args.kit.taskId, {
+          doneAt: Date.now(), doneByUserId: cartAccess.user._id, kitReceiptId: receipt.receiptId,
+        });
+      }
+      await writeAudit(ctx, {
+        tenantId, actorUserId: cartAccess.user._id, action: "kit.checked_out", entityTable: "kits", entityId: kit._id,
+        afterJson: JSON.stringify({ name: kit.name, revision: kit.revision, receiptId: receipt.receiptId, taskId: args.kit?.taskId }),
+      });
+    }
     return { ...receipt, assignmentIds, stockMovementIds };
   },
 });

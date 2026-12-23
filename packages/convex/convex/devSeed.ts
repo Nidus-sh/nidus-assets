@@ -324,6 +324,7 @@ const RESEED_STEPS: Array<{
     },
   },
   { table: "lifecycleTemplates", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("lifecycleTemplates").withIndex("by_company_and_kind", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "kits", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("kits").withIndex("by_company_and_archived", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "loans", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("loans").withIndex("by_company_and_status", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "loanerAssets", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("loanerAssets").withIndex("by_company", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "maintenanceRecords", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("maintenanceRecords").withIndex("by_company_and_status", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },

@@ -742,3 +742,4 @@ export {
   type EquipmentRequestUrgency,
   type ProblemReportChannel,
 } from "./selfService";
+export { kitCart } from "./kits";

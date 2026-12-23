@@ -1,3 +1,4 @@
+import { KitCheckout } from "./kits";
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
@@ -363,6 +364,7 @@ function PersonReceiptsGated({ userId, personId }: { userId?: Id<"users">; perso
   const access = useMyAccess();
   const listed = useQuery(api.receipts.forPerson, { ...(userId ? { userId } : {}), ...(personId ? { personId } : {}) });
   const [requesting, setRequesting] = useState(false);
+  const [issuingKit, setIssuingKit] = useState(false);
   const [checkingOut, setCheckingOut] = useState(false);
   const permissions = access?.permissions ?? [];
   const canRequest = permissions.some((permission) => permission === "assets.assign" || permission === "inventory.write");
@@ -379,6 +381,7 @@ function PersonReceiptsGated({ userId, personId }: { userId?: Id<"users">; perso
               <ShoppingCart />
               Check out
             </Button>
+            <Button type="button" variant="outline" onClick={() => setIssuingKit(true)}>Check out kit</Button>
             <Button type="button" variant="outline" onClick={() => setRequesting(true)}>
               <FileSignature />
               Request receipt
@@ -389,6 +392,7 @@ function PersonReceiptsGated({ userId, personId }: { userId?: Id<"users">; perso
     >
       <ReceiptsTable receipts={listed?.receipts} showRecipient={false} empty="No receipts yet." />
       {requesting ? <RequestReceiptDialog target={target} onClose={() => setRequesting(false)} /> : null}
+      {issuingKit ? <KitCheckout target={target} close={() => setIssuingKit(false)} /> : null}
       {checkingOut ? <CheckoutDialog target={target} onClose={() => setCheckingOut(false)} /> : null}
     </Section>
   );

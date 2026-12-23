@@ -251,3 +251,10 @@ export const recordKind = v.union(
   v.literal("categories"),
   v.literal("stockItems"),
 );
+
+export const kitAsset = v.object({
+  categoryId: v.id("categories"),
+  model: v.optional(v.string()),
+  quantity: v.number(),
+});
+export const kitStock = v.object({ stockItemId: v.id("stockItems"), quantity: v.number() });

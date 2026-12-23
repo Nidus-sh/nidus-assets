@@ -1,3 +1,5 @@
+import { KitCheckout } from "~/components/kits";
+import { OptionSelect } from "~/components/option-select";
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { LIFECYCLE_KIND_LABELS, readConvexError } from "@itam/shared";
@@ -38,6 +40,10 @@ function ChecklistDetail() {
   const freeSeats = useMutation(api.lifecycle.freeSeats);
   const close = useMutation(api.lifecycle.close);
   const issueReceipt = useMutation(api.lifecycle.issueReturnReceipt);
+  const receiptsOn = useFeature("receipts");
+  const kits = useQuery(api.kits.list, receiptsOn && data?.canManage && data.checklist.kind === "onboarding" ? {} : "skip");
+  const [kitId, setKitId] = useState("");
+  const [handoff, setHandoff] = useState<{ kitId: Id<"kits">; taskId: Id<"lifecycleTasks"> } | null>(null);
   const [newTask, setNewTask] = useState("");
   const [printing, setPrinting] = useState<string | null>(null);
 
@@ -45,6 +51,8 @@ function ChecklistDetail() {
   const { checklist, tasks, progress, canManage } = data;
   const open = checklist.status === "open";
   const editable = canManage && open;
+  const activeKits = new Map(kits?.kits.map(kit => [kit.id, kit]));
+  const awaitingReturns = data.returns.some(item => item.shipment);
 
   return (
     <Page>
@@ -101,7 +109,11 @@ function ChecklistDetail() {
                 <Checkbox
                   id={`task-${task.id}`}
                   checked={task.done}
-                  disabled={!editable || (task.kind === "return_assets" && data.returns.some((item) => item.shipment))}
+                  disabled={
+                    !editable || !!task.kitReceiptId ||
+                    (!!task.kitId && !!receiptsOn && (!kits || activeKits.has(task.kitId))) ||
+                    (task.kind === "return_assets" && awaitingReturns)
+                  }
                   onCheckedChange={(checked) =>
                     void setTaskDone({ taskId: task.id, done: checked === true }).catch((caught: unknown) =>
                       toast.error(readConvexError(caught, "Could not update the task.")),
@@ -117,6 +129,16 @@ function ChecklistDetail() {
                   {task.kind !== "manual" ? <ToneBadge tone="muted" className="mt-1">Tracked automatically</ToneBadge> : null}
                 </div>
               </div>
+              {task.kitReceiptId && receiptsOn ? (
+                <Link className="ml-7 text-sm underline" to="/receipts/$receiptId" params={{ receiptId: task.kitReceiptId }}>View receipt</Link>
+              ) : task.kitId && !task.done && editable && kits ? (
+                activeKits.get(task.kitId)?.canIssue ? (
+                  <Button className="ml-7 self-start" size="sm" variant="outline"
+                    onClick={() => setHandoff({ kitId: task.kitId!, taskId: task.id })}>
+                    Check out kit
+                  </Button>
+                ) : <p className="ml-7 text-sm text-muted-foreground">This kit is unavailable or requires additional permissions.</p>
+              ) : null}
               {task.kind === "return_assets" ? <RemoteReturns data={data} /> : null}
               {task.kind === "free_licenses" && task.heldSeats > 0 ? (
                 <div className="ml-7 flex flex-wrap items-center gap-2 text-sm">
@@ -142,6 +164,18 @@ function ChecklistDetail() {
             </li>
           ))}
         </ul>
+        {handoff ? <KitCheckout initial={handoff.kitId} taskId={handoff.taskId} target={{ personId: checklist.personId }} close={() => setHandoff(null)} /> : null}
+        {editable && kits?.kits.length ? (
+          <div className="flex gap-2">
+            <OptionSelect ariaLabel="Equipment kit" value={kitId} onValueChange={setKitId}
+              options={[{ value: "", label: "Choose kit" }, ...kits.kits.map(kit => ({ value: kit.id, label: kit.name }))]} />
+            <Button variant="outline" disabled={!kitId} onClick={() => {
+              void addTask({ checklistId: id, title: "", kitId: kitId as Id<"kits"> })
+                .then(() => setKitId(""))
+                .catch((error: unknown) => toast.error(readConvexError(error, "Could not add the kit.")));
+            }}><Plus />Add kit</Button>
+          </div>
+        ) : null}
         {editable ? (
           <form
             className="flex gap-2"

@@ -30,6 +30,8 @@ import {
   reportFrequency,
   attachmentKind,
   categoryKind,
+  kitAsset,
+  kitStock,
   countLineKind,
   countReviewStatus,
   custodyStatus,
@@ -508,6 +510,7 @@ export default defineSchema({
     .index("by_asset_tag", ["assetTag"])
     .index("by_company_and_tag", ["tenantId", "assetTag"])
     .index("by_company_and_category", ["tenantId", "categoryId"])
+    .index("by_company_category_available", ["tenantId", "categoryId", "isArchived", "status"])
     .index("by_company_and_status", ["tenantId", "status"])
     .index("by_company_and_location", ["tenantId", "locationId"])
     .index("by_company_and_assignee", ["tenantId", "assigneeId"])
@@ -582,6 +585,15 @@ export default defineSchema({
     .index("by_company_and_created", ["tenantId", "createdAt"])
     .index("by_company_and_idempotency", ["tenantId", "idempotencyKey"])
     .index("by_asset", ["assetId"]),
+
+  kits: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    assets: v.array(kitAsset),
+    stock: v.array(kitStock),
+    revision: v.number(),
+    isArchived: v.boolean(),
+  }).index("by_company_and_archived", ["tenantId", "isArchived"]),
 
   stockItems: defineTable({
     recordFields: v.optional(v.array(customFieldValue)),
@@ -2265,6 +2277,7 @@ export default defineSchema({
 
   /** Onboarding or offboarding steps (module `lifecycle`). `autoStart` templates start when directory sync sees a join or leave. */
   lifecycleTemplates: defineTable({
+    kitId: v.optional(v.id("kits")),
     tenantId: v.id("tenants"),
     kind: v.union(v.literal("onboarding"), v.literal("offboarding")),
     name: v.string(),
@@ -2342,6 +2355,8 @@ export default defineSchema({
     .index("by_tenant", ["tenantId"]),
 
   lifecycleTasks: defineTable({
+    kitId: v.optional(v.id("kits")),
+    kitReceiptId: v.optional(v.id("staffReceipts")),
     tenantId: v.id("tenants"),
     checklistId: v.id("lifecycleChecklists"),
     order: v.number(),

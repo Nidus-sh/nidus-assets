@@ -1,3 +1,5 @@
+import { Kits } from "~/components/kits";
+import { useFeature } from "~/lib/features";
 import { FieldReports } from "~/components/record-fields";
 import { useStockFields } from "~/components/stock-fields";
 import { api } from "@itam/convex/api";
@@ -63,6 +65,8 @@ function InventoryPage() {
   const locations = useQuery(api.locations.list, {});
   const openDiscrepancies = useQuery(api.discrepancies.list, { status: "open" });
   const canWrite = access?.permissions.includes("inventory.write") ?? false;
+  const receipts = useFeature("receipts");
+  const showKits = receipts && (canWrite || access?.permissions.includes("assets.assign"));
   const canWriteAssets = access?.permissions.includes("assets.write") ?? false;
   const canCount = canWrite || canWriteAssets;
   const [tab, setTab] = useState("stock");
@@ -160,6 +164,7 @@ function InventoryPage() {
       <Tabs value={tab} onValueChange={setTab} className="gap-4">
         <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
           <TabsTrigger value="stock">Stock</TabsTrigger>
+          {showKits ? <TabsTrigger value="kits">Kits</TabsTrigger> : null}
           <TabsTrigger value="review">
             Review
             {reviewCount > 0 ? (
@@ -183,6 +188,7 @@ function InventoryPage() {
           />
         </TabsContent>
 
+        {showKits ? <TabsContent value="kits"><Kits /></TabsContent> : null}
         <TabsContent value="review">
           <DiscrepancyReview canAdjust={canWrite} canDismissStock={canWrite} canDismissOther={canCount} />
         </TabsContent>

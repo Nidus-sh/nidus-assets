@@ -394,6 +394,7 @@ const STEPS: Step[] = [
   { table: "returnReceipts", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("returnReceipts").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "lifecycleChecklists", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("lifecycleChecklists").withIndex("by_company_and_status", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "lifecycleTemplates", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("lifecycleTemplates").withIndex("by_company_and_kind", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "kits", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("kits").withIndex("by_company_and_archived", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "licenseSeats", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("licenseSeats").withIndex("by_company_and_asset", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "softwareLicenses", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("softwareLicenses").withIndex("by_company_and_archived", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "contractAssets", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("contractAssets").withIndex("by_company_and_asset", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
