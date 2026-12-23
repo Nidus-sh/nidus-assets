@@ -134,7 +134,7 @@ export function BrandPreview({
     );
   }
   return (
-    <Card style={brand as CSSProperties}>
+    <Card className="brand-tint" style={brand as CSSProperties}>
       <CardHeader>
         <CardTitle>Preview</CardTitle>
         <CardDescription>
@@ -157,7 +157,7 @@ export function BrandPreview({
             Primary action
           </Button>
           <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="size-3.5 rounded-sm border bg-primary" aria-hidden="true" />
+            <span className="size-3.5 rounded-sm border bg-[var(--primary)]" aria-hidden="true" />
             {primary.toUpperCase()}
           </span>
           <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">

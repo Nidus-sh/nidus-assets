@@ -411,7 +411,7 @@ function NavLeaf({ item, pathname, tourPath, sectionLabel }: { item: NavItem; pa
               }
             : item.label
         }
-        className={`max-md:h-11 ${toured ? "ring-2 ring-primary ring-offset-1 ring-offset-sidebar" : ""}`}
+        className={`max-md:h-11 ${toured ? "ring-2 ring-sidebar-ring ring-offset-1 ring-offset-sidebar" : ""}`}
       >
         <Link to={item.to} aria-current={active ? "page" : undefined}>
           <Icon />

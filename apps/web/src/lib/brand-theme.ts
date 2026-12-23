@@ -124,6 +124,10 @@ function focusRing(accent: Rgb): Rgb {
 export type BrandCssVars = Record<
   | "--primary"
   | "--primary-foreground"
+  | "--brand-primary-light"
+  | "--brand-primary-foreground-light"
+  | "--brand-primary-dark"
+  | "--brand-primary-foreground-dark"
   | "--ring"
   | "--sidebar"
   | "--sidebar-foreground"
@@ -140,22 +144,77 @@ export type BrandCssVars = Record<
 
 /**
  * The lightest dark-mode surface and the darkest light-mode surface that
- * brand-colored text sits on (cards, the phone tab bar, muted rows). Text that
- * clears AA on these clears it on every page background too.
+ * brand-colored text and controls sit on (cards, the phone tab bar, muted rows).
  */
 const LIGHT_TEXT_SURFACE: Rgb = { r: 0xec, g: 0xec, b: 0xef };
 const DARK_TEXT_SURFACE: Rgb = { r: 0x26, g: 0x26, b: 0x2c };
 
+/** Shift lightness in OKLCH away from a surface while preserving the brand hue. */
+function shiftOklchOnBackground(rgb: Rgb, background: Rgb, min: number): Rgb {
+  if (contrastRatio(rgb, background) >= min) {
+    return rgb;
+  }
+  const color = rgbToOklch(rgb);
+  const darken = relativeLuminance(background) > 0.18;
+  const limit = darken ? 0.14 : 0.96;
+  const target = min + 0.25;
+  let best = rgb;
+  let bestRatio = contrastRatio(rgb, background);
+  for (let step = 1; step <= 64; step += 1) {
+    const l = color.l + (limit - color.l) * (step / 64);
+    const candidate = oklchToRgb({ l, c: color.c, h: color.h });
+    const ratio = contrastRatio(candidate, background);
+    if (ratio > bestRatio) {
+      best = candidate;
+      bestRatio = ratio;
+    }
+    if (ratio >= target) {
+      return candidate;
+    }
+  }
+  return best;
+}
+
 /**
- * `--primary` is a fill (buttons) and stays the same in light and dark mode,
- * so a dark brand color disappears when used as text on the dark page. These
- * are the primary shifted just far enough to read as text in each mode
- * (`text-brand` in app.css).
+ * Interactive brand fill (`--brand-primary-*`) paired with AA label text.
+ * Keeps the company's raw fill when it already clears `minSurface` against the
+ * surface, and shifts lightness in OKLCH when a dark primary would vanish in
+ * dark mode or a pale primary would vanish on a white card.
+ */
+function readableFillOnBackground(rgb: Rgb, background: Rgb, minSurface: number) {
+  let pair = readablePair(rgb);
+  if (contrastRatio(pair.background, background) >= minSurface) {
+    return pair;
+  }
+  const shifted = shiftOklchOnBackground(rgb, background, minSurface);
+  pair = readablePair(shifted);
+  if (contrastRatio(pair.background, background) >= minSurface) {
+    return pair;
+  }
+  const further = shiftOklchOnBackground(pair.background, background, minSurface + 0.5);
+  return { background: further, foreground: contrastingForeground(further) };
+}
+
+/**
+ * Mode-specific brand fills for buttons, switches, checkboxes, borders, and
+ * selection highlights (`bg-primary`, `border-primary`, etc. in app.css).
+ */
+export function brandPrimaryColors(primary: Rgb) {
+  return {
+    light: readableFillOnBackground(primary, WHITE, MIN_RING_CONTRAST),
+    dark: readableFillOnBackground(primary, DARK_TEXT_SURFACE, MIN_CONTRAST),
+  };
+}
+
+/**
+ * `--primary` is a company's raw brand fill, so a dark brand color disappears
+ * as text on the dark page and a pale one disappears on the light page. These
+ * shift lightness in OKLCH just far enough to clear AA in each mode.
  */
 export function brandTextColors(primary: Rgb) {
   return {
-    light: ensureOnBackground(primary, LIGHT_TEXT_SURFACE, MIN_CONTRAST),
-    dark: ensureOnBackground(primary, DARK_TEXT_SURFACE, MIN_CONTRAST),
+    light: shiftOklchOnBackground(primary, LIGHT_TEXT_SURFACE, MIN_CONTRAST),
+    dark: shiftOklchOnBackground(primary, DARK_TEXT_SURFACE, MIN_CONTRAST),
   };
 }
 
@@ -179,10 +238,15 @@ export function brandCssVars(primary: string, accent: string): BrandCssVars | nu
   }
   const sidebarPrimaryPair = readablePair(sidebarPrimary);
   const sidebarAccentPair = readablePair(mix(primaryPair.background, primaryPair.foreground, 0.16));
+  const brandPrimary = brandPrimaryColors(primaryRgb);
   const brandText = brandTextColors(primaryRgb);
   return {
     "--primary": toHex(primaryPair.background),
     "--primary-foreground": toHex(primaryPair.foreground),
+    "--brand-primary-light": toHex(brandPrimary.light.background),
+    "--brand-primary-foreground-light": toHex(brandPrimary.light.foreground),
+    "--brand-primary-dark": toHex(brandPrimary.dark.background),
+    "--brand-primary-foreground-dark": toHex(brandPrimary.dark.foreground),
     "--ring": toHex(focusRing(accentRgb)),
     "--sidebar": toHex(primaryPair.background),
     "--sidebar-foreground": toHex(primaryPair.foreground),

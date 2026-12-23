@@ -64,7 +64,7 @@ function SignInPersonGated() {
       <Page>
         <div className="mx-auto flex max-w-xl flex-col items-center gap-4 py-10 text-center">
           {outcome.kind === "signed" ? (
-            <CheckCircle2 className="size-12 text-emerald-600" />
+            <CheckCircle2 className="size-12 text-emerald-600 dark:text-emerald-400" />
           ) : (
             <XCircle className="size-12 text-muted-foreground" />
           )}

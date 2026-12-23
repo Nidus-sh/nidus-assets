@@ -212,7 +212,7 @@ function ReceiptPageGated() {
               <span key="integrity" className="flex items-center gap-1">
                 {receipt.verification.intact ? (
                   <>
-                    <ShieldCheck className="size-4 text-emerald-600" /> Matches its fingerprint
+                    <ShieldCheck className="size-4 text-emerald-600 dark:text-emerald-400" /> Matches its fingerprint
                   </>
                 ) : (
                   <>

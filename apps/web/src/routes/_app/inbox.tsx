@@ -197,7 +197,7 @@ function AlertRow({ item, now }: { item: InboxItem; now: number }) {
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          {!item.isRead ? <span className="size-2 rounded-full bg-primary" aria-label="Unread" /> : null}
+          {!item.isRead ? <span className="size-2 rounded-full bg-brand" aria-label="Unread" /> : null}
           <p className={cn("min-w-0 text-sm", item.isRead ? "font-medium" : "font-semibold")}>{item.title}</p>
           {urgent ? <ToneBadge tone="bad">Urgent</ToneBadge> : null}
           {rule ? <ToneBadge tone="muted">{rule}</ToneBadge> : null}

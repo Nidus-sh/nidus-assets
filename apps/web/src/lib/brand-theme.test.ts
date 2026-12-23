@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { compile } from "tailwindcss";
 import {
   NEUTRAL_ACCENT_CHROMA,
   effectiveColors,
@@ -80,6 +82,10 @@ test("brand vars never repaint semantic or neutral surfaces", () => {
   assert.ok(vars);
   const keys = Object.keys(vars).sort();
   assert.deepEqual(keys, [
+    "--brand-primary-dark",
+    "--brand-primary-foreground-dark",
+    "--brand-primary-foreground-light",
+    "--brand-primary-light",
     "--brand-text-dark",
     "--brand-text-light",
     "--primary",
@@ -241,12 +247,65 @@ test("effectiveColors ignores an invalid stored value", () => {
   assert.deepEqual(effectiveColors(sampleCompany, { primaryColor: "nope", accentColor: null }), sampleCompany);
 });
 
+test("primary fills and text resolve to mode-specific brand variables", async () => {
+  const css = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8");
+  const theme = css.match(/@theme inline\s*\{[^}]+\}/)?.[0];
+  assert.ok(theme);
+  const compiler = await compile(theme + "\n@tailwind utilities;");
+  const rule = (name: string) => compiler.build([name]);
+  assert.match(rule("text-primary"), /\.text-primary\s*\{\s*color: var\(--brand-text\)/);
+  assert.match(rule("bg-primary"), /\.bg-primary\s*\{\s*background-color: var\(--brand-primary\)/);
+  assert.match(rule("border-primary"), /\.border-primary\s*\{\s*border-color: var\(--brand-primary\)/);
+  assert.match(rule("text-primary-foreground"), /\.text-primary-foreground\s*\{\s*color: var\(--brand-primary-foreground\)/);
+});
+
+test("mode-specific primary fills and labels stay readable in light and dark mode for extreme brand colors", () => {
+  const white = parseHexColor("#ffffff");
+  const darkSurface = parseHexColor("#26262c");
+  assert.ok(white && darkSurface);
+  const primaries = [
+    "#18181b",
+    "#143531",
+    "#1d3557",
+    "#334155",
+    "#1e4d2b",
+    "#5b2333",
+    "#4a3220",
+    "#0f4c4c",
+    "#1e252e",
+    "#000000",
+    "#ffffff",
+    "#f4f7f6",
+    "#fde047",
+    "#2563eb",
+    "#be3455",
+  ];
+  for (const primary of primaries) {
+    const vars = companyThemeVars(primary, "#4188b3");
+    assert.ok(vars, primary);
+    const lightFill = parseHexColor(vars["--brand-primary-light"]);
+    const lightFg = parseHexColor(vars["--brand-primary-foreground-light"]);
+    const darkFill = parseHexColor(vars["--brand-primary-dark"]);
+    const darkFg = parseHexColor(vars["--brand-primary-foreground-dark"]);
+    const darkCard = parseHexColor(vars["--tint-card"]);
+    assert.ok(lightFill && lightFg && darkFill && darkFg && darkCard);
+    assert.ok(contrastRatio(lightFill, white) >= 3, `${primary} light fill on white`);
+    assert.ok(contrastRatio(lightFill, lightFg) >= 4.5, `${primary} light label`);
+    assert.ok(contrastRatio(darkFill, darkSurface) >= 4.5, `${primary} dark fill on muted`);
+    assert.ok(contrastRatio(darkFill, darkCard) >= 4.5, `${primary} dark fill on tinted card`);
+    assert.ok(contrastRatio(darkFill, darkFg) >= 4.5, `${primary} dark label`);
+  }
+  // Dark/medium primaries keep their exact hex in light mode.
+  assert.equal(brandCssVars("#1e252e", "#4188b3")?.["--brand-primary-light"], "#1e252e");
+  assert.equal(brandCssVars("#2563eb", "#f59e0b")?.["--brand-primary-light"], "#2563eb");
+});
+
 test("brand text stays readable in both modes, even for a dark or a pale brand color", () => {
   const darkSurface = parseHexColor("#26262c");
   const lightSurface = parseHexColor("#ececef");
   const page = parseHexColor("#0f0f11");
   assert.ok(darkSurface && lightSurface && page);
-  for (const primary of ["#334155", "#18181b", "#000000", "#ffffff", "#fde047", "#2563eb"]) {
+  for (const primary of ["#1e252e", "#334155", "#18181b", "#000000", "#ffffff", "#fde047", "#2563eb"]) {
     const vars = brandCssVars(primary, "#f59e0b");
     assert.ok(vars);
     const light = parseHexColor(vars["--brand-text-light"]);
