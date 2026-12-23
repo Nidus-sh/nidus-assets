@@ -270,3 +270,11 @@ export const kitAsset = v.object({
   quantity: v.number(),
 });
 export const kitStock = v.object({ stockItemId: v.id("stockItems"), quantity: v.number() });
+
+export const refreshPolicy = v.object({
+  schedule: v.union(
+    v.object({ basis: v.literal("purchase"), months: v.number() }),
+    v.object({ basis: v.literal("warranty") }),
+  ),
+  replacement: v.optional(v.object({ amountMinor: v.number(), currency: v.string() })),
+});

@@ -369,11 +369,16 @@ describe("fiscal (#70)", () => {
     const summary = await admin.query(api.fiscal.budgets, { fiscalYear });
     expect(summary.rows).toEqual([expect.objectContaining({ costCenter: "Sales", actualMinor: 70000, budgetMinor: null })]);
 
+    const categoryId = (await t.run(async (ctx) => ctx.db.get(assetId)))!.categoryId;
+    await admin.mutation(api.fiscal.setRefreshPolicy, { categoryId, policy: { schedule: { basis: "purchase", months: 48 } } });
+    const refresh = await admin.query(api.fiscal.refreshForecast, { paginationOpts: { numItems: 10, cursor: null } });
+    expect(refresh.page[0]).toMatchObject({ assetId, costCenter: "Sales", fiscalYear: fiscalYear + 4 });
+
     // Editing without the field keeps the asset's cost center; null clears it.
     await admin.mutation(api.assets.update, {
       assetId,
       assetTag: "LAP-9",
-      categoryId: (await t.run(async (ctx) => ctx.db.get(assetId)))!.categoryId,
+      categoryId,
       name: "LAP-9",
       condition: "good",
       status: "assigned",
@@ -433,5 +438,98 @@ describe("fiscal (#70)", () => {
     expect(invoice).toMatchObject({ amountMinor: 259800, currency: "USD", invoiceDate: Date.UTC(2026, 10, 1), vendor: "CDW" });
     const found = await viewer.query(api.invoices.search, { query: "cdw" });
     expect(found.invoices.map((row) => row.id)).toContain(invoiceId);
+  });
+});
+
+describe("hardware refresh (#149)", () => {
+  const first = { paginationOpts: { cursor: null, numItems: 100 } };
+
+  test("purchase age clamps to month end and uses the fiscal year and price currency for budgets", async () => {
+    const { admin, viewer, other } = await boot();
+    await admin.mutation(api.fiscal.setPolicy, { depreciationMonths: 36, fiscalYearStartMonth: 7 });
+    const categoryId = await makeCategory(admin, "Refresh laptops");
+    await makeAsset(admin, {
+      categoryId, assetTag: "R-1", purchaseCostMinor: 70000, purchaseDate: Date.UTC(2024, 1, 29), costCenter: "it ops",
+    });
+    expect((await viewer.query(api.fiscal.refreshForecast, first)).page).toEqual([]);
+    await admin.mutation(api.fiscal.setRefreshPolicy, {
+      categoryId, policy: { schedule: { basis: "purchase", months: 36 }, replacement: { amountMinor: 125000, currency: " eur " } },
+    });
+    await admin.mutation(api.fiscal.setBudget, { fiscalYear: 2027, costCenter: "IT Ops", currency: "USD", amountMinor: 100 });
+    await admin.mutation(api.fiscal.setBudget, { fiscalYear: 2027, costCenter: "IT Ops", currency: "EUR", amountMinor: 90000 });
+    const { page } = await viewer.query(api.fiscal.refreshForecast, first);
+    expect(page).toEqual([expect.objectContaining({
+      due: Date.UTC(2027, 1, 28), fiscalYear: 2027, quarter: 3, costCenter: "IT Ops", currency: "EUR",
+      estimateMinor: 125000, budgetMinor: 90000, priceSource: "category",
+    })]);
+    expect((await other.query(api.fiscal.refreshForecast, first)).page).toEqual([]);
+    await admin.mutation(api.fiscal.setRefreshPolicy, { categoryId, policy: null });
+    expect((await viewer.query(api.fiscal.refreshForecast, first)).page).toEqual([]);
+  });
+
+  test("warranty dates cross the fiscal boundary, with unpriced and undated devices retained", async () => {
+    const { admin, t } = await boot();
+    const { categoryId } = await admin.mutation(api.categories.create, { name: "Mixed devices", kind: "both" });
+    await admin.mutation(api.fiscal.setPolicy, { depreciationMonths: null, fiscalYearStartMonth: 7 });
+    await admin.mutation(api.fiscal.setRefreshPolicy, { categoryId, policy: { schedule: { basis: "warranty" } } });
+    const a = await makeAsset(admin, { categoryId, assetTag: "W-1", purchaseCostMinor: 1000 });
+    const b = await makeAsset(admin, { categoryId, assetTag: "W-2" });
+    await makeAsset(admin, { categoryId, assetTag: "W-3", purchaseDate: Date.UTC(2024, 1, 1) });
+    const retired = await makeAsset(admin, { categoryId, assetTag: "W-4" });
+    const archived = await makeAsset(admin, { categoryId, assetTag: "W-5" });
+    const leased = await makeAsset(admin, { categoryId, assetTag: "W-6" });
+    const lost = await makeAsset(admin, { categoryId, assetTag: "W-7" });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(a, { warrantyExpiresAt: Date.UTC(2027, 5, 30) });
+      await ctx.db.patch(b, { warrantyExpiresAt: Date.UTC(2027, 6, 1) });
+      await ctx.db.patch(retired, { status: "retired" });
+      await ctx.db.patch(archived, { isArchived: true });
+      await ctx.db.patch(leased, { ownership: "leased" });
+      await ctx.db.patch(lost, { status: "lost" });
+    });
+    const { page } = await admin.query(api.fiscal.refreshForecast, first);
+    expect(page).toHaveLength(3);
+    expect(page.find((row) => row.assetId === a)).toMatchObject({
+      fiscalYear: 2027, quarter: 4, estimateMinor: 1000, currency: "USD", priceSource: "purchase", budgetMinor: null,
+    });
+    expect(page.find((row) => row.assetId === b)).toMatchObject({
+      fiscalYear: 2028, quarter: 1, estimateMinor: null, currency: null, priceSource: "unknown",
+    });
+    expect(page.find((row) => row.assetTag === "W-3")).toMatchObject({ due: null, fiscalYear: null, quarter: null });
+  });
+
+  test("a filtered-out page still advances to later eligible devices", async () => {
+    const { admin } = await boot();
+    await makeAsset(admin, { assetTag: "NO-POLICY" });
+    const categoryId = await makeCategory(admin, "Refresh at warranty");
+    await makeAsset(admin, { categoryId, assetTag: "ELIGIBLE" });
+    await admin.mutation(api.fiscal.setRefreshPolicy, { categoryId, policy: { schedule: { basis: "warranty" } } });
+    const next = (cursor: string | null) => admin.query(api.fiscal.refreshForecast, { paginationOpts: { cursor, numItems: 1 } });
+    const empty = await next(null);
+    expect(empty.page).toHaveLength(0);
+    expect(empty.isDone).toBe(false);
+    expect((await next(empty.continueCursor)).page[0]?.assetTag).toBe("ELIGIBLE");
+  });
+
+  test("policies require an admin, a local asset category and a valid price and age", async () => {
+    const { admin, other, viewer, tech, viewerId } = await boot();
+    const categoryId = await makeCategory(admin, "Tablets");
+    const policy = { schedule: { basis: "purchase" as const, months: 48 } };
+    const set = api.fiscal.setRefreshPolicy;
+    await expect(viewer.mutation(set, { categoryId, policy })).rejects.toThrow(/admin.access/);
+    await expect(other.mutation(set, { categoryId, policy })).rejects.toThrow(/not found/);
+    const stock = await admin.mutation(api.categories.create, { name: "Toner", kind: "stock" });
+    await expect(admin.mutation(set, { ...stock, policy })).rejects.toThrow(/holds assets/);
+    for (const months of [0, 1.5, 241]) {
+      await expect(admin.mutation(set, { categoryId, policy: { schedule: { basis: "purchase", months } } })).rejects.toThrow(/months/);
+    }
+    await expect(admin.mutation(set, {
+      categoryId, policy: { ...policy, replacement: { amountMinor: -1, currency: "USD" } },
+    })).rejects.toThrow(/Replacement cost/);
+    await expect(tech.query(api.fiscal.refreshForecast, first)).rejects.toThrow(/reports.read/);
+    const location = await admin.mutation(api.locations.create, { name: "HQ", kind: "office" });
+    await admin.mutation(api.companyUsers.setLocationScope, { userId: viewerId, locationIds: [location.locationId] });
+    await expect(viewer.query(api.fiscal.refreshForecast, first)).rejects.toThrow(/all locations/);
+    await expect(viewer.mutation(api.dataExports.start, { kind: "hardware_refresh" })).rejects.toThrow(/all locations/);
   });
 });

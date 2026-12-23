@@ -75,3 +75,54 @@ export function normalizeCostCenter(raw: string | null | undefined) {
 export function costCenterKey(name: string) {
   return name.trim().replace(/\s+/g, " ").toLowerCase();
 }
+
+/** Quarter 1 starts on the first day of the company's fiscal year. */
+export function fiscalQuarterOf(ms: number, startMonth: number) {
+  const offset = (new Date(ms).getUTCMonth() + 13 - effectiveFiscalStartMonth(startMonth)) % 12;
+  return 1 + Math.floor(offset / 3);
+}
+
+type RefreshEstimate = {
+  costCenter: string | null;
+  currency: string | null;
+  budgetMinor: number | null;
+  estimateMinor: number | null;
+  quarter: number | null;
+};
+
+export function forecastGroupKey(row: RefreshEstimate) {
+  return JSON.stringify([row.costCenter && costCenterKey(row.costCenter), row.currency]);
+}
+
+/** One fiscal year at a time. A budget covers all four quarters and is counted once. */
+export function groupForecast(rows: RefreshEstimate[]) {
+  const groups = new Map<string, {
+    key: string;
+    center: string;
+    currency: string | null;
+    budget: number | null;
+    total: number;
+    quarters: { count: number; cost: number }[];
+  }>();
+  for (const row of rows) {
+    if (row.quarter === null) continue;
+    const key = forecastGroupKey(row);
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        key, center: row.costCenter ?? "No cost center", currency: row.currency, budget: row.budgetMinor,
+        total: 0, quarters: Array.from({ length: 4 }, () => ({ count: 0, cost: 0 })),
+      };
+      groups.set(key, group);
+    }
+    const bucket = group.quarters[row.quarter - 1]!;
+    bucket.count += 1;
+    bucket.cost += row.estimateMinor ?? 0;
+    group.total += row.estimateMinor ?? 0;
+  }
+  return [...groups.values()].sort((a, b) => a.center.localeCompare(b.center) || (a.currency ?? "").localeCompare(b.currency ?? ""));
+}
+
+export function forecastYears(rows: { fiscalYear: number | null }[], currentYear: number) {
+  return [...new Set([currentYear, ...rows.flatMap((row) => row.fiscalYear ?? [])])].sort((a, b) => a - b);
+}

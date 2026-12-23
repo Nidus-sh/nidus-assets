@@ -17,14 +17,17 @@ import {
   normalizeCostCenter,
   validateMoney,
 } from "@itam/shared";
+import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
+import { refreshPolicy } from "./validators";
+import { requireFeature } from "./lib/features";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { requireAnyPermission, requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
-import { costCenterResolver } from "./lib/fiscal";
+import { costCenterResolver, refreshPage, refreshRow } from "./lib/fiscal";
 import { projectBudgetsByCostCenter } from "./projects";
 import { loadDirectorySettings } from "./lib/directoryPeople";
 import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScope";
@@ -53,6 +56,10 @@ export const policy = query({
       timeZone: effectiveTimeZone(company.timeZone),
       timeZoneSet: company.timeZone !== undefined,
       canEdit: access.permissions.includes("admin.access"),
+      refreshCategories: categories
+        .filter((row) => row.kind !== "stock")
+        .map((row) => ({ id: row._id, name: row.name, policy: row.refreshPolicy ?? null }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
       categories: categories
         .filter((row) => row.kind === "asset")
         .map((row) => ({
@@ -392,5 +399,48 @@ export const deleteBudget = mutation({
       }),
     });
     return { removed: true };
+  },
+});
+
+/** Refresh timing is independent of accounting depreciation. Null opts a category out. */
+export const setRefreshPolicy = mutation({
+  args: { categoryId: v.id("categories"), policy: v.union(refreshPolicy, v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { categoryId, policy }) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const tenantId = access.company._id;
+    const category = await requireCompanyDoc(await ctx.db.get(categoryId), tenantId, "Category was not found.");
+    if (category.isArchived || category.kind === "stock") {
+      throw itamError("BAD_REQUEST", "Choose an active category that holds assets.");
+    }
+    if (policy?.schedule.basis === "purchase" && !isValidDepreciationMonths(policy.schedule.months)) {
+      throw itamError("BAD_REQUEST", `Choose a whole number of months from 1 to ${MAX_DEPRECIATION_MONTHS}.`);
+    }
+    const price = policy?.replacement;
+    if (price) {
+      const error = validateMoney(price.amountMinor, price.currency);
+      if (error) throw itamError("BAD_REQUEST", error.replace("Purchase cost", "Replacement cost"));
+      price.currency = price.currency.trim().toUpperCase();
+    }
+    const beforeJson = JSON.stringify(category.refreshPolicy ?? null);
+    const afterJson = JSON.stringify(policy);
+    if (beforeJson !== afterJson) {
+      await ctx.db.patch(categoryId, { refreshPolicy: policy ?? undefined, updatedAt: Date.now() });
+      await writeAudit(ctx, {
+        tenantId, actorUserId: access.user._id, action: "catalog.category_refresh_updated",
+        entityTable: "categories", entityId: categoryId, beforeJson, afterJson,
+      });
+    }
+    return null;
+  },
+});
+
+export const refreshForecast = query({
+  args: { paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(refreshRow),
+  handler: async (ctx, { paginationOpts }) => {
+    const access = await requireFeature(ctx, "reports", "reports.read");
+    assertUnscoped(access.scope, denialFor(access, "budget.read"), "Hardware refresh forecasts");
+    return refreshPage(ctx, access.company, paginationOpts);
   },
 });

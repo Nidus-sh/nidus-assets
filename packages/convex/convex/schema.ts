@@ -28,6 +28,7 @@ import {
   exportJobStatus,
   exportKind,
   reportFrequency,
+  refreshPolicy,
   attachmentKind,
   categoryKind,
   kitAsset,
@@ -332,6 +333,7 @@ export default defineSchema({
     slug: v.string(),
     description: v.optional(v.string()),
     kind: categoryKind,
+    refreshPolicy: v.optional(refreshPolicy),
     /** Depreciation life for assets in this category (#70). Unset follows the company. */
     depreciationMonths: v.optional(v.number()),
     isArchived: v.boolean(),

@@ -57,6 +57,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
+import { refreshPage } from "./lib/fiscal";
 import { requireActor } from "./lib/access";
 import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScope";
 import { writeAudit } from "./lib/audit";
@@ -363,7 +364,7 @@ export const build = internalAction({
         }
         cursor = page.continueCursor;
       }
-      if (job.kind === "locations" || job.kind === "categories" || job.kind === "projects") {
+      if (job.kind === "hardware_refresh" || job.kind === "locations" || job.kind === "categories" || job.kind === "projects") {
         rows.sort((left, right) => left.sort.localeCompare(right.sort));
       }
       const customHeader = (key: string) => (key.startsWith(RECORD_FIELD_COLUMN_PREFIX) ? key : `${CUSTOM_PREFIX}${key}`);
@@ -943,7 +944,26 @@ const projectsPage: PageBuilder = async (ctx, job, opts, lookup) => {
   return { rows, isDone: result.isDone, continueCursor: result.continueCursor };
 };
 
+const hardwareRefreshPage: PageBuilder = async (ctx, job, opts) => {
+  const company = await ctx.db.get(job.tenantId);
+  if (!company) throw itamError("NOT_FOUND", "Company was not found.");
+  const { page, isDone, continueCursor } = await refreshPage(ctx, company, opts);
+  const rows = page.map((row) => ({
+    sort: `${row.fiscalYear ?? 9999}|${row.quarter}|${row.costCenter ?? ""}|${row.currency ?? ""}|${row.assetTag}`,
+    custom: [],
+    cells: [
+      row.fiscalYear?.toString() ?? "", row.quarter ? `Q${row.quarter}` : "", row.costCenter ?? "",
+      row.currency ?? "", row.estimateMinor === null ? "" : minorToAmount(row.estimateMinor),
+      row.budgetMinor === null ? "" : minorToAmount(row.budgetMinor),
+      row.due === null ? "" : isoDate(row.due), row.assetTag, row.name, row.category,
+      row.basis, row.months?.toString() ?? "", row.priceSource,
+    ],
+  }));
+  return { rows, isDone, continueCursor };
+};
+
 const PAGES: Record<ExportKind, PageBuilder> = {
+  hardware_refresh: hardwareRefreshPage,
   assets: assetsPage,
   stock: stockPage,
   tickets: ticketsPage,

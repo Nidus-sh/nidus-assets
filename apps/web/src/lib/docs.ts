@@ -1162,7 +1162,16 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Budgets",
         blocks: [
           p(
-            "**Budgets** compares spend against a budget per cost center and fiscal year. Admins set the budgets and the fiscal year start on **Administration → Finance**. A fiscal year is named for the year it ends in.",
+            "**Budgets** compares spend against a budget per cost center and fiscal year. Admins add budgets here and set the fiscal year start in **Administration → Finance**. A fiscal year is named for the year it ends in.",
+          ),
+          p(
+            "In **Administration → Finance → Hardware refresh**, choose a category and set an age in months from purchase or use the warranty end date. Enter a replacement cost per device or leave it blank to use each purchase price. Choose **Off** to remove a category from the forecast. These settings do not change depreciation.",
+          ),
+          p(
+            "**Budgets → Hardware refresh** shows owned devices due each fiscal quarter. Choose a year, then filter the device list by quarter and cost center. The balance compares the full annual budget with planned replacements in the same currency. Actual purchases stay on Budgets. Archived, lost and retired devices are excluded. Devices without a price are counted separately. Choose **Missing dates** to find devices that need a purchase or warranty date.",
+          ),
+          p(
+            "On mobile, open **Reports → Hardware refresh forecast** to review devices and edit policies as an admin. Use **Export forecast** to download all years. On the web, choose **Export or schedule** for a CSV or Excel file covering all years. Each row represents one device. Sum replacement costs within each currency. The annual budget repeats for each device in the same year, cost center and currency, so count it once.",
           ),
         ],
       },
@@ -1375,7 +1384,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         blocks: [
           list(
             "**Alerts**: alert rules, the Teams webhook, and the default reorder point.",
-            "**Finance**: depreciation life, fiscal year start, and budgets.",
+            "**Finance** sets depreciation, the fiscal year start and hardware refresh policies.",
             "**AI**: your Anthropic or OpenAI key for reading invoices.",
             "**Branding**: company name, logo, colors, and favicon, used on your address and installed app.",
             "**Audit**: every change, who made it, and when, plus a recovery check.",

@@ -1,9 +1,11 @@
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
-import { MONTH_NAMES, readConvexError, timeZoneNames } from "@itam/shared";
+import { formatMinor, MONTH_NAMES, readConvexError, timeZoneNames } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
@@ -70,7 +72,7 @@ function FinancePage() {
       />
       <TimeZoneCard key={policy.timeZone} timeZone={policy.timeZone} timeZoneSet={policy.timeZoneSet} />
       <SettingsSection
-        title="By category"
+        title="Depreciation by category"
         description={<>Give a category its own life, for example 60 months for servers. Blank follows the company ({policy.effectiveMonths}{" "} months).</>}
       >
         <TableFrame>
@@ -101,6 +103,7 @@ function FinancePage() {
           </Table>
         </TableFrame>
       </SettingsSection>
+      <RefreshSettings categories={policy.refreshCategories} maxMonths={policy.maxMonths} />
     </div>
   );
 }
@@ -287,5 +290,107 @@ function CategoryRow({
         </Button>
       </TableCell>
     </TableRow>
+  );
+}
+
+type RefreshCategory = FunctionReturnType<typeof api.fiscal.policy>["refreshCategories"][number];
+
+function RefreshSettings({ categories, maxMonths }: { categories: RefreshCategory[]; maxMonths: number }) {
+  const [id, setId] = useState("");
+  const selected = categories.find((category) => category.id === id) ?? categories[0];
+  return (
+    <SettingsSection
+      title="Hardware refresh"
+      description={<>Choose when to replace owned devices independently of depreciation.{" "}
+        <Link className="text-primary hover:underline" to="/budgets" search={{ view: "refresh" }}>View forecast</Link>
+      </>}
+    >
+      <div className="flex flex-col gap-4 rounded-xl border bg-card p-5">
+        {selected ? (
+          <>
+            <Field>
+              <FieldLabel htmlFor="refresh-category">Asset category</FieldLabel>
+              <OptionSelect
+                id="refresh-category"
+                value={selected.id}
+                onValueChange={setId}
+                options={categories.map(({ id, name, policy }) => {
+                  const timing = !policy ? "Off" : policy.schedule.basis === "warranty" ? "Warranty end" : `${policy.schedule.months} months`;
+                  const price = policy?.replacement;
+                  return { value: id, label: `${name} · ${timing}${price ? " · " + formatMinor(price.amountMinor, price.currency) : ""}` };
+                })}
+              />
+            </Field>
+            <RefreshForm key={selected.id + JSON.stringify(selected.policy)} category={selected} maxMonths={maxMonths} />
+          </>
+        ) : <p className="text-sm text-muted-foreground">Add an asset category to set a refresh policy.</p>}
+      </div>
+    </SettingsSection>
+  );
+}
+
+function RefreshForm({ category, maxMonths }: { category: RefreshCategory; maxMonths: number }) {
+  const save = useMutation(api.fiscal.setRefreshPolicy);
+  const { policy } = category;
+  const [basis, setBasis] = useState<string>(policy?.schedule.basis ?? "off");
+  const [months, setMonths] = useState(policy?.schedule.basis === "purchase" ? String(policy.schedule.months) : "");
+  const [price, setPrice] = useState(() => moneyDraft(policy?.replacement?.amountMinor, policy?.replacement?.currency));
+  const [pending, setPending] = useState(false);
+  const money = readMoney(price, "Replacement cost");
+  const age = readMonths(months, maxMonths);
+  const invalidAge = basis === "purchase" && (!age.ok || age.value === null);
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (invalidAge || (basis !== "off" && !money.ok)) return;
+        setPending(true);
+        void save({
+          categoryId: category.id,
+          policy: basis === "off" ? null : {
+            schedule: basis === "purchase" ? { basis, months: Number(months) } : { basis: "warranty" },
+            ...(money.ok && money.value ? { replacement: { amountMinor: money.value.minor, currency: money.value.currency } } : {}),
+          },
+        })
+          .then(() => toast.success(`Saved the refresh policy for ${category.name}.`))
+          .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the refresh policy.")))
+          .finally(() => setPending(false));
+      }}
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field>
+          <FieldLabel htmlFor="refresh-basis">Replace at</FieldLabel>
+          <OptionSelect
+            id="refresh-basis"
+            value={basis}
+            onValueChange={setBasis}
+            options={[
+              { value: "off", label: "Off" },
+              { value: "purchase", label: "Age since purchase" },
+              { value: "warranty", label: "Warranty end" },
+            ]}
+          />
+        </Field>
+        {basis === "purchase" ? (
+          <Field>
+            <FieldLabel htmlFor="refresh-age">Months after purchase</FieldLabel>
+            <Input id="refresh-age" inputMode="numeric" placeholder="48" value={months}
+              aria-invalid={invalidAge || undefined} onChange={(event) => setMonths(event.target.value)} />
+            <FieldDescription>Enter 1 to {maxMonths} whole months.</FieldDescription>
+          </Field>
+        ) : null}
+      </div>
+      {basis !== "off" ? (
+        <div className="flex flex-col gap-2">
+          <MoneyFields id="refresh-price" label="Replacement cost per device" value={price} onChange={setPrice} />
+          <FieldDescription>Leave blank to use each device&apos;s purchase cost and currency.</FieldDescription>
+          {!money.ok ? <p role="alert" className="text-sm text-destructive">{money.error}</p> : null}
+        </div>
+      ) : null}
+      <Button className="self-start" type="submit" disabled={pending || invalidAge || (basis !== "off" && !money.ok)}>
+        Save refresh policy
+      </Button>
+    </form>
   );
 }

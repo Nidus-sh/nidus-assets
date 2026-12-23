@@ -381,3 +381,34 @@ describe("export jobs", () => {
     expect(files.objects.has(job.fileKey!)).toBe(false);
   });
 });
+
+test("a hardware refresh schedule generates the same device, cost and annual budget as the forecast", async () => {
+  const { t, admin } = await boot();
+  const { categoryId } = await admin.mutation(api.categories.create, { name: "Phones", kind: "asset" });
+  await admin.mutation(api.fiscal.setRefreshPolicy, { categoryId, policy: { schedule: { basis: "purchase", months: 48 } } });
+  await admin.mutation(api.assets.create, {
+    categoryId, assetTag: "PH-1", name: "Phone", status: "in_stock", condition: "good",
+    serials: [], customFields: [], purchaseDate: Date.UTC(2024, 3, 1),
+    costCenter: "Sales", purchaseCostMinor: 59999, purchaseCurrency: "USD",
+  });
+  await admin.mutation(api.fiscal.setBudget, { fiscalYear: 2028, costCenter: "Sales", currency: "USD", amountMinor: 70000 });
+  const { scheduleId } = await admin.mutation(api.reportSchedules.create, {
+    kind: "hardware_refresh", format: "csv", name: "Refresh", includeArchived: true,
+    frequency: "monthly", dayOfMonth: 1, hourUtc: 6, emailOwner: false,
+  });
+  const { jobId } = await admin.mutation(api.reportSchedules.runNow, { scheduleId });
+  const { header, rows, job } = await finished(t, jobId);
+  expect(job).toMatchObject({ includeArchived: false, scheduleId, rowCount: 1 });
+  expect(header).toEqual(EXPORT_COLUMNS.hardware_refresh);
+  expect(rows[0]).toEqual(["2028", "Q2", "Sales", "USD", "599.99", "700.00", "2028-04-01", "PH-1", "Phone", "Phones", "purchase", "48", "purchase"]);
+
+  const excel = await admin.mutation(api.dataExports.start, { kind: "hardware_refresh", format: "xlsx" });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  const workbook = await t.run((ctx) => ctx.db.get(excel.jobId));
+  expect(workbook).toMatchObject({ status: "ready", format: "xlsx", rowCount: 1 });
+  const { bytes } = await files.read(workbook!.fileKey!);
+  // The XLSX writer stores its worksheet XML uncompressed.
+  const xml = new TextDecoder().decode(bytes);
+  expect(xml).toContain('<c r="E2"><v>599.99</v></c>');
+  expect(xml).toContain('<c r="F2"><v>700</v></c>');
+});
