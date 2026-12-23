@@ -70,6 +70,50 @@ export function isValidOAuthRedirectUri(raw: string): boolean {
   return false;
 }
 
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "localhost";
+}
+
+/**
+ * Matches a requested redirect_uri against a client's registered redirect_uris.
+ * Follows RFC 8252 §7.3 for native/desktop loopback clients: any ephemeral port
+ * is allowed on http://127.0.0.1, http://[::1], or http://localhost when
+ * protocol, hostname, pathname, and search match exactly.
+ */
+export function redirectUriMatches(registeredUris: readonly string[], requestedUri: string): boolean {
+  if (!isValidOAuthRedirectUri(requestedUri)) return false;
+  if (registeredUris.includes(requestedUri)) return true;
+  let req: URL;
+  try {
+    req = new URL(requestedUri);
+  } catch {
+    return false;
+  }
+  if (req.protocol !== "http:" || !isLoopbackHost(req.hostname) || req.username || req.password || req.hash) {
+    return false;
+  }
+  for (const candidate of registeredUris) {
+    let reg: URL;
+    try {
+      reg = new URL(candidate);
+    } catch {
+      continue;
+    }
+    if (
+      reg.protocol === "http:" &&
+      reg.hostname === req.hostname &&
+      reg.pathname === req.pathname &&
+      reg.search === req.search &&
+      !reg.username &&
+      !reg.password &&
+      !reg.hash
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Validates an OAuth Client ID Metadata Document (CIMD) URL per MCP / IETF draft:
  * HTTPS on a public DNS host, non-root path, no query/fragment/dot-segments.
@@ -380,7 +424,7 @@ export const describeAuthorization = query({
       }
       return { ok: false as const, error: "This application is not registered.", ...sessionInfo };
     }
-    if (!client.redirectUris.includes(args.redirectUri)) {
+    if (!redirectUriMatches(client.redirectUris, args.redirectUri)) {
       return {
         ok: false as const,
         error: "The redirect URI does not match this registered application.",
@@ -440,7 +484,7 @@ export const approveAuthorization = mutation({
       .query("mcpOAuthClients")
       .withIndex("by_client_id", (q) => q.eq("clientId", args.clientId))
       .unique();
-    if (!client || !client.redirectUris.includes(args.redirectUri)) {
+    if (!client || !redirectUriMatches(client.redirectUris, args.redirectUri)) {
       throw itamError("BAD_REQUEST", "Invalid client or redirect URI.");
     }
     if ((args.codeChallengeMethod ?? "S256") !== "S256" || !PKCE_CHALLENGE_RE.test(args.codeChallenge)) {

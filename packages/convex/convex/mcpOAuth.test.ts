@@ -354,3 +354,91 @@ test("OAuth 2.1 CIMD (Client ID Metadata Documents) and Basic auth client_id on 
   const tokens = (await tokenRes.json()) as { access_token: string };
   expect(tokens.access_token.startsWith("ndo_")).toBe(true);
 });
+
+test("OAuth 2.1 allows RFC 8252 ephemeral ports on loopback redirect URIs", async () => {
+  const { t, admin } = await bootTwoCompanies(["api"]);
+  const runner = runnerFor(t);
+  const cimdUrl = "https://chatgpt.com/oauth/codex/abc123/client.json";
+  const registeredLoopback = "http://127.0.0.1/callback/abc123";
+  const runtimeRedirect = "http://127.0.0.1:54321/callback/abc123";
+  const verifier = "nidus-loopback-pkce-verifier-0123456789abcdefghijklmnopqrstuvwxyz";
+  const challenge = await s256(verifier);
+
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          client_id: cimdUrl,
+          client_name: "Codex",
+          redirect_uris: [registeredLoopback, "http://localhost/callback/abc123"],
+          token_endpoint_auth_method: "none",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )) as typeof fetch;
+
+    const resolved = await admin.action(api.mcpOAuth.resolveCimdClient, { clientId: cimdUrl });
+    expect(resolved.ok).toBe(true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // Different path on loopback is still rejected
+  const badPath = await admin.query(api.mcpOAuth.describeAuthorization, {
+    clientId: cimdUrl,
+    redirectUri: "http://127.0.0.1:54321/callback/other",
+    codeChallenge: challenge,
+    codeChallengeMethod: "S256",
+  });
+  expect(badPath.ok).toBe(false);
+
+  // Ephemeral port on matching loopback path succeeds
+  const ok = await admin.query(api.mcpOAuth.describeAuthorization, {
+    clientId: cimdUrl,
+    redirectUri: runtimeRedirect,
+    codeChallenge: challenge,
+    codeChallengeMethod: "S256",
+  });
+  expect(ok.ok).toBe(true);
+
+  const { code } = await admin.mutation(api.mcpOAuth.approveAuthorization, {
+    clientId: cimdUrl,
+    redirectUri: runtimeRedirect,
+    codeChallenge: challenge,
+    codeChallengeMethod: "S256",
+    scopes: ["assets.read"],
+  });
+
+  // Token exchange must match the exact runtime redirect_uri (with port)
+  const wrongPort = await handleOAuthHttp(
+    runner,
+    new Request("https://nidus.sh/oauth/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: cimdUrl,
+        code,
+        redirect_uri: registeredLoopback,
+        code_verifier: verifier,
+      }).toString(),
+    }),
+  );
+  expect(wrongPort.status).toBe(400);
+
+  const tokenRes = await handleOAuthHttp(
+    runner,
+    new Request("https://nidus.sh/oauth/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: cimdUrl,
+        code,
+        redirect_uri: runtimeRedirect,
+        code_verifier: verifier,
+      }).toString(),
+    }),
+  );
+  expect(tokenRes.status).toBe(200);
+});
