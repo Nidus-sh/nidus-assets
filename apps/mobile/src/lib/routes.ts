@@ -22,6 +22,7 @@ export const routes = {
   inbox: h("/inbox"),
   counts: h("/counts"),
   discovery: (bucket = "new") => h(({ pathname: "/discovery", params: { bucket } })),
+  ask: h("/ask"),
   saas: h("/saas"),
   saasApp: (appId: string) => h({ pathname: "/saas", params: { appId } }),
   discoveryDevice: (id: string) => h(`/discovery-device/${id}`),
@@ -94,6 +95,8 @@ export function linkTarget(href: string | null | undefined): LinkTarget | null {
     case "people":
       if (id === "directory") return parts[2] ? route(routes.directoryPerson(parts[2])) : { kind: "tab", tab: "people" };
       return id ? route(routes.person(id)) : { kind: "tab", tab: "people" };
+    case "ask":
+      return route(routes.ask);
     case "discovery":
       if (query.get("view") === "saas") return route(routes.saas);
       return route(routes.discovery(query.get("bucket") ?? "new"));

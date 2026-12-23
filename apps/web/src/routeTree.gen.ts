@@ -39,6 +39,7 @@ import { Route as DotwellKnownAppleAppSiteAssociationRouteImport } from './route
 import { Route as DotwellKnownAssetlinksDotjsonRouteImport } from './routes/[.]well-known.assetlinks[.]json'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
 import { Route as AppApprovalsRouteImport } from './routes/_app/approvals'
+import { Route as AppAskRouteImport } from './routes/_app/ask'
 import { Route as AppAssetsRouteImport } from './routes/_app/assets'
 import { Route as AppBudgetsRouteImport } from './routes/_app/budgets'
 import { Route as AppBugReportsRouteImport } from './routes/_app/bug-reports'
@@ -287,6 +288,11 @@ const AppAdminRouteRoute = AppAdminRouteRouteImport.update({
 const AppApprovalsRoute = AppApprovalsRouteImport.update({
   id: '/approvals',
   path: '/approvals',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAskRoute = AppAskRouteImport.update({
+  id: '/ask',
+  path: '/ask',
   getParentRoute: () => AppRoute,
 } as any)
 const AppAssetsRoute = AppAssetsRouteImport.update({
@@ -820,6 +826,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/approvals': typeof AppApprovalsRoute
+  '/ask': typeof AppAskRoute
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
   '/bug-reports': typeof AppBugReportsRoute
@@ -949,6 +956,7 @@ export interface FileRoutesByTo {
   '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/approvals': typeof AppApprovalsRoute
+  '/ask': typeof AppAskRoute
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
   '/bug-reports': typeof AppBugReportsRoute
@@ -1079,6 +1087,7 @@ export interface FileRoutesById {
   '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/_app/approvals': typeof AppApprovalsRoute
+  '/_app/ask': typeof AppAskRoute
   '/_app/assets': typeof AppAssetsRouteWithChildren
   '/_app/budgets': typeof AppBudgetsRoute
   '/_app/bug-reports': typeof AppBugReportsRoute
@@ -1210,6 +1219,7 @@ export interface FileRouteTypes {
     | '/.well-known/apple-app-site-association'
     | '/.well-known/assetlinks.json'
     | '/approvals'
+    | '/ask'
     | '/assets'
     | '/budgets'
     | '/bug-reports'
@@ -1339,6 +1349,7 @@ export interface FileRouteTypes {
     | '/.well-known/apple-app-site-association'
     | '/.well-known/assetlinks.json'
     | '/approvals'
+    | '/ask'
     | '/assets'
     | '/budgets'
     | '/bug-reports'
@@ -1468,6 +1479,7 @@ export interface FileRouteTypes {
     | '/.well-known/apple-app-site-association'
     | '/.well-known/assetlinks.json'
     | '/_app/approvals'
+    | '/_app/ask'
     | '/_app/assets'
     | '/_app/budgets'
     | '/_app/bug-reports'
@@ -1829,6 +1841,13 @@ declare module '@tanstack/react-router' {
       path: '/approvals'
       fullPath: '/approvals'
       preLoaderRoute: typeof AppApprovalsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/ask': {
+      id: '/_app/ask'
+      path: '/ask'
+      fullPath: '/ask'
+      preLoaderRoute: typeof AppAskRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/assets': {
@@ -2661,6 +2680,7 @@ const AppReceiptsRouteWithChildren = AppReceiptsRoute._addFileChildren(
 interface AppRouteChildren {
   AppAdminRouteRoute: typeof AppAdminRouteRouteWithChildren
   AppApprovalsRoute: typeof AppApprovalsRoute
+  AppAskRoute: typeof AppAskRoute
   AppAssetsRoute: typeof AppAssetsRouteWithChildren
   AppBudgetsRoute: typeof AppBudgetsRoute
   AppBugReportsRoute: typeof AppBugReportsRoute
@@ -2707,6 +2727,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppAdminRouteRoute: AppAdminRouteRouteWithChildren,
   AppApprovalsRoute: AppApprovalsRoute,
+  AppAskRoute: AppAskRoute,
   AppAssetsRoute: AppAssetsRouteWithChildren,
   AppBudgetsRoute: AppBudgetsRoute,
   AppBugReportsRoute: AppBugReportsRoute,

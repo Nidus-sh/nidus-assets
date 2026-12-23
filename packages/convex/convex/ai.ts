@@ -19,9 +19,12 @@ export const settings = query({
   handler: async (ctx) => {
     const access = await requirePermission(ctx, "admin.access");
     const row = await aiSettingsRow(ctx, access.company._id);
-    const resolved = resolveAi(row);
+    const resolved = resolveAi(row, "test");
     return {
       invoiceReading: row?.invoiceReading ?? false,
+      askNidus: row?.askNidus ?? false,
+      askRates: row?.askRates ?? null,
+      askUsage: row?.askUsage ?? null,
       provider: row?.provider ?? ("anthropic" as const),
       model: row?.model ?? null,
       keyProvider: row?.apiKeyProvider ?? null,
@@ -43,6 +46,8 @@ export const settings = query({
 export const save = mutation({
   args: {
     invoiceReading: v.boolean(),
+    askNidus: v.optional(v.boolean()),
+    askRates: v.optional(v.union(v.null(), v.object({ input: v.number(), output: v.number() }))),
     provider: aiProvider,
     model: v.union(v.string(), v.null()),
     apiKey: v.optional(v.string()),
@@ -66,12 +71,21 @@ export const save = mutation({
       : kept
         ? { apiKey: kept.apiKey, apiKeyProvider: kept.apiKeyProvider, apiKeyLast4: kept.apiKeyLast4 }
         : { apiKey: undefined, apiKeyProvider: undefined, apiKeyLast4: undefined };
-    if (args.invoiceReading && !key.apiKey) {
-      throw itamError("BAD_REQUEST", `Enter ${args.provider === "gemini" ? "a" : "an"} ${AI_PROVIDER_LABELS[args.provider]} API key to turn invoice reading on.`);
+    const sameModel = existing?.provider === args.provider && existing.model === model;
+    const askNidus = args.askNidus ?? existing?.askNidus ?? false;
+    const rates = args.askRates === undefined ? (sameModel ? existing?.askRates : undefined) : args.askRates ?? undefined;
+    if (rates && Object.values(rates).some((n) => !Number.isFinite(n) || n < 0 || n > 1_000_000)) {
+      throw itamError("BAD_REQUEST", "Enter valid non-negative token prices.");
+    }
+    if ((args.invoiceReading || askNidus) && !key.apiKey) {
+      throw itamError("BAD_REQUEST", `Enter ${args.provider === "gemini" ? "a" : "an"} ${AI_PROVIDER_LABELS[args.provider]} API key to enable AI.`);
     }
     const next = {
       tenantId,
       invoiceReading: args.invoiceReading,
+      askNidus,
+      askRates: rates,
+      askUsage: sameModel ? existing?.askUsage : undefined,
       provider: args.provider,
       model,
       ...key,
@@ -91,12 +105,14 @@ export const save = mutation({
       entityId: tenantId,
       beforeJson: JSON.stringify({
         invoiceReading: existing?.invoiceReading ?? false,
+        askNidus: existing?.askNidus ?? false,
         provider: existing?.provider ?? null,
         model: existing?.model ?? null,
         keyLast4: existing?.apiKeyLast4 ?? null,
       }),
       afterJson: JSON.stringify({
         invoiceReading: next.invoiceReading,
+        askNidus,
         provider: next.provider,
         model: next.model ?? DEFAULT_AI_MODELS[next.provider],
         keyLast4: next.apiKeyLast4 ?? null,
@@ -119,6 +135,7 @@ export const removeKey = mutation({
       apiKeyProvider: undefined,
       apiKeyLast4: undefined,
       invoiceReading: false,
+      askNidus: false,
       updatedByUserId: access.user._id,
       updatedAt: Date.now(),
     });
@@ -139,7 +156,7 @@ export const testTarget = internalQuery({
   args: {},
   handler: async (ctx) => {
     const access = await requirePermission(ctx, "admin.access");
-    const resolved = resolveAi(await aiSettingsRow(ctx, access.company._id));
+    const resolved = resolveAi(await aiSettingsRow(ctx, access.company._id), "test");
     return resolved.enabled ? { ok: true as const, call: resolved.call } : { ok: false as const, reason: resolved.reason };
   },
 });

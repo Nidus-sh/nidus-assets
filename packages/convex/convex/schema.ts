@@ -1899,6 +1899,11 @@ export default defineSchema({
   aiSettings: defineTable({
     tenantId: v.id("tenants"),
     invoiceReading: v.boolean(),
+    askNidus: v.optional(v.boolean()),
+    askRates: v.optional(v.object({ input: v.number(), output: v.number() })),
+    askUsage: v.optional(v.object({
+      requests: v.number(), metered: v.number(), input: v.number(), output: v.number(),
+    })),
     provider: aiProvider,
     model: v.optional(v.string()),
     apiKey: v.optional(v.string()),

@@ -18,6 +18,8 @@ import type * as appReview from "../appReview.js";
 import type * as appStore from "../appStore.js";
 import type * as appStoreNotify from "../appStoreNotify.js";
 import type * as approvals from "../approvals.js";
+import type * as ask from "../ask.js";
+import type * as askData from "../askData.js";
 import type * as assets from "../assets.js";
 import type * as attachments from "../attachments.js";
 import type * as auth from "../auth.js";
@@ -236,6 +238,8 @@ declare const fullApi: ApiFromModules<{
   appStore: typeof appStore;
   appStoreNotify: typeof appStoreNotify;
   approvals: typeof approvals;
+  ask: typeof ask;
+  askData: typeof askData;
   assets: typeof assets;
   attachments: typeof attachments;
   auth: typeof auth;

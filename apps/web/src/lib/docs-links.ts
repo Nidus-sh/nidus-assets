@@ -18,6 +18,7 @@ export function docPath(slug?: string): string {
 export const APP_PATH_DOCS: readonly [string, string][] = [
   ["/admin/billing", "billing"],
   ["/admin", "admin"],
+  ["/ask", "admin"],
   ["/assets", "assets"],
   ["/inventory", "inventory"],
   ["/scan", "scanning-labels"],

@@ -1364,6 +1364,16 @@ export const DOC_PAGES: readonly DocPage[] = [
       "Add users, connect Microsoft Entra, device sources, and Freshdesk, choose features, set branding and finance options, and review the audit log.",
     sections: [
       {
+        id: "ask-nidus",
+        heading: "Ask Nidus",
+        blocks: [
+          p("In **Administration → AI**, enable Ask Nidus, save your provider key and test the connection. Open **Ask Nidus** in the sidebar or **Search → Ask Nidus** on mobile. Choose a sample question or write your own. Each question stands alone."),
+          p("Try **Which warranties expire in the next 90 days?** or **How many laptops are at each location?** You can ask about equipment, purchases, warranties, hardware refresh dates, stock, repairs and software licenses. Access follows your role, enabled features and locations. Forecasts and license questions require company-wide access."),
+          p("Your AI provider receives your question, including any names or details you type. Avoid secrets. Nidus checks the suggested filters and calculates the answer from your records. Check the filters and open a record to confirm the result. Dates use UTC. Counts include every match, with up to 50 records and ten groups shown. Ask Nidus cannot edit records."),
+          p("Admins can see request and token counts for the current model. Enter optional USD prices per million input and output tokens to estimate cost at those rates. The estimate covers measured tokens only. Check your provider for actual charges."),
+        ],
+      },
+      {
         id: "users",
         heading: "Users",
         blocks: [
@@ -1406,7 +1416,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           list(
             "**Alerts**: alert rules, the Teams webhook, and the default reorder point.",
             "**Finance** sets depreciation, the fiscal year start and hardware refresh policies.",
-            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for reading invoices. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
+            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for Ask Nidus and invoice reading. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
             "**Branding**: company name, logo, colors, and favicon, used on your address and installed app.",
             "**Audit**: every change, who made it, and when, plus a recovery check.",
             "**Owner recovery**: a way back in for the company owner if sign-in breaks.",

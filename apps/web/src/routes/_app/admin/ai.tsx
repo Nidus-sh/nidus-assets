@@ -49,7 +49,7 @@ function AiPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="AI"
-        description="Use your Anthropic, OpenAI, or Google Gemini account to read invoices. Review each line before creating assets or stock."
+        description="Use your Anthropic, OpenAI, or Google Gemini account for Ask Nidus and invoice reading."
       />
       <SettingsForm key={`${settings.updatedAt ?? "new"}`} settings={settings} />
     </div>
@@ -58,6 +58,9 @@ function AiPage() {
 
 type Settings = {
   invoiceReading: boolean;
+  askNidus: boolean;
+  askRates: { input: number; output: number } | null;
+  askUsage: { requests: number; metered: number; input: number; output: number } | null;
   provider: AiProvider;
   model: string | null;
   keyProvider: AiProvider | null;
@@ -72,6 +75,10 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const removeKey = useMutation(api.ai.removeKey);
   const test = useAction(api.aiTest.testConnection);
   const [invoiceReading, setInvoiceReading] = useState(settings.invoiceReading);
+  const [askNidus, setAskNidus] = useState(settings.askNidus);
+  const [inputPrice, setInputPrice] = useState(settings.askRates?.input.toString() ?? "");
+  const [outputPrice, setOutputPrice] = useState(settings.askRates?.output.toString() ?? "");
+  const { askUsage: usage, askRates: rates } = settings;
   const [provider, setProvider] = useState<AiProvider>(settings.provider);
   const [model, setModel] = useState(settings.model ?? "");
   const [apiKey, setApiKey] = useState("");
@@ -79,14 +86,24 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const [testing, setTesting] = useState(false);
   const savedKeyFits = settings.keyProvider === provider && settings.keyLast4;
   const canTest =
-    settings.enabled && invoiceReading && provider === settings.provider && !apiKey.trim() && model.trim() === (settings.model ?? "");
+    settings.enabled && (invoiceReading || askNidus) && provider === settings.provider && !apiKey.trim() && model.trim() === (settings.model ?? "");
   const providerOptions = AI_PROVIDERS.map((value) => ({ value, label: AI_PROVIDER_LABELS[value] }));
 
   return (
     <>
       <SettingsSection
-        title="Invoice reading"
-        description={<><p className="text-sm text-muted-foreground"> Nidus does not include an AI service. Invoices are sent to the provider you choose, under your account and its terms, and usage is billed to that account. </p> <p className="text-sm"> {settings.enabled ? ( <> Reading with <span className="font-mono">{settings.readBy}</span>. </> ) : ( <span className="text-muted-foreground">{settings.disabledReason}</span> )} </p></>}
+        title="AI features"
+        description={
+          <div className="space-y-3 text-sm text-muted-foreground">
+            <p>Your provider bills your account for both features. Invoice reading sends the selected file and category names. Ask Nidus sends the question and keeps matching records in Nidus.</p>
+            {settings.enabled && <p>Using <span className="font-mono">{settings.readBy}</span></p>}
+            {usage && <div>
+              <p>Ask Nidus · {usage.requests} requests with this model · {usage.metered} with token counts</p>
+              <p>{usage.input.toLocaleString()} input tokens · {usage.output.toLocaleString()} output tokens</p>
+              {rates && <p>Estimated cost at saved rates for measured tokens · USD {((usage.input * rates.input + usage.output * rates.output) / 1_000_000).toFixed(4)}</p>}
+            </div>}
+          </div>
+        }
       >
         <form
           className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5"
@@ -95,6 +112,8 @@ function SettingsForm({ settings }: { settings: Settings }) {
             setBusy(true);
             void save({
               invoiceReading,
+              askNidus,
+              askRates: inputPrice && outputPrice ? { input: Number(inputPrice), output: Number(outputPrice) } : null,
               provider,
               model: model.trim() || null,
               ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
@@ -107,6 +126,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
               .finally(() => setBusy(false));
           }}
         >
+          <SwitchField id="ai-ask" label="Let people ask read-only questions with Ask Nidus" checked={askNidus} onCheckedChange={setAskNidus} />
           <SwitchField
             id="ai-invoice-reading"
             label="Let people read invoices with AI"
@@ -123,6 +143,8 @@ function SettingsForm({ settings }: { settings: Settings }) {
                   const next = value as AiProvider;
                   if (next === provider) return;
                   setApiKey("");
+                  setInputPrice("");
+                  setOutputPrice("");
                   setModel(next === settings.provider ? settings.model ?? "" : "");
                   setProvider(next);
                 }}
@@ -138,14 +160,14 @@ function SettingsForm({ settings }: { settings: Settings }) {
                   placeholder={DEFAULT_AI_MODELS[provider]}
                   autoComplete="off"
                   spellCheck={false}
-                  onChange={(event) => setModel(event.target.value)}
+                  onChange={(event) => { setModel(event.target.value); setInputPrice(""); setOutputPrice(""); }}
                 />
                 <datalist id="ai-model-suggestions">
                   {AI_MODEL_SUGGESTIONS[provider].map((id) => (
                     <option key={id} value={id} />
                   ))}
                 </datalist>
-                <FieldDescription>Blank uses {DEFAULT_AI_MODELS[provider]}. The model must read PDFs and images.</FieldDescription>
+                <FieldDescription>Blank uses {DEFAULT_AI_MODELS[provider]}. Choose a model with structured output. Invoice reading also needs PDF and image support.</FieldDescription>
             </Field>
           </div>
           <Field>
@@ -172,6 +194,22 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 ) : null}
               </FieldDescription>
           </Field>
+          {askNidus && (
+            <details className="text-sm">
+              <summary className="cursor-pointer font-medium">Estimate Ask Nidus costs</summary>
+              <p className="mt-2 text-muted-foreground">Optional USD prices per million tokens. Usage resets when you save a different provider or model.</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="ai-rate-in">Input price</FieldLabel>
+                  <Input id="ai-rate-in" type="number" min="0" step="any" required={!!outputPrice} value={inputPrice} onChange={(event) => setInputPrice(event.target.value)} />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="ai-rate-out">Output price</FieldLabel>
+                  <Input id="ai-rate-out" type="number" min="0" step="any" required={!!inputPrice} value={outputPrice} onChange={(event) => setOutputPrice(event.target.value)} />
+                </Field>
+              </div>
+            </details>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={busy}>
               {busy ? <Spinner /> : null}
@@ -181,7 +219,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
               type="button"
               variant="outline"
               disabled={testing || busy || !canTest}
-              title={canTest ? undefined : "Enable invoice reading and save your settings first"}
+              title={canTest ? undefined : "Enable a feature and save your settings first"}
               onClick={() => {
                 setTesting(true);
                 void test({})
@@ -200,7 +238,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 className="text-destructive"
                 onClick={() => {
                   void removeKey({})
-                    .then(() => toast.success("Key removed. Invoice reading is off."))
+                    .then(() => toast.success("Key removed. Both AI features are off."))
                     .catch((error: unknown) => toast.error(readConvexError(error, "Could not remove the key.")));
                 }}
               >
