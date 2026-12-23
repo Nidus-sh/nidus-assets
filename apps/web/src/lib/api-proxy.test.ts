@@ -159,6 +159,31 @@ test("forwardMcp handles CORS preflight, enforces 100 KB cap, strips cookies, an
   assert.equal(ok.headers.get("mcp-protocol-version"), "2025-06-18");
   assert.equal(ok.headers.get("access-control-allow-origin"), "*");
   assert.equal(ok.headers.get("cache-control"), "no-store");
+
+  // On 401, forwardMcp rewrites WWW-Authenticate to the Worker's public origin
+  // even if Convex returned its own *.convex.site origin.
+  const unauth = await forwardMcp(
+    new Request("https://nidus.sh/api/mcp", {
+      method: "POST",
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    }),
+    {
+      siteUrl: "https://example.convex.site",
+      getProof: async () => "mcp-proof",
+      fetchImpl: (async () =>
+        new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32001, message: "Auth required" } }), {
+          status: 401,
+          headers: {
+            "www-authenticate": 'Bearer resource_metadata="https://example.convex.site/.well-known/oauth-protected-resource"',
+          },
+        })) as typeof fetch,
+    },
+  );
+  assert.equal(unauth.status, 401);
+  assert.equal(
+    unauth.headers.get("www-authenticate"),
+    'Bearer resource_metadata="https://nidus.sh/.well-known/oauth-protected-resource"',
+  );
 });
 
 test("OAuth metadata helpers and forwardOAuth preserve form-urlencoded bodies and CORS", async () => {

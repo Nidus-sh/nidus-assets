@@ -211,7 +211,13 @@ export async function forwardMcp(request: Request, deps: ProxyDeps): Promise<Res
   const empty = upstream.status === 202 || upstream.status === 204;
   const upstreamProtocol = upstream.headers.get("mcp-protocol-version");
   const allow = upstream.headers.get("allow");
-  const wwwAuth = upstream.headers.get("www-authenticate");
+  // Always advertise the Worker's public origin on 401: Convex's ingress proxy
+  // can overwrite x-forwarded-host with *.convex.site, which does not host
+  // /.well-known/oauth-protected-resource.
+  const wwwAuth =
+    upstream.status === 401
+      ? `Bearer resource_metadata="${url.origin}/.well-known/oauth-protected-resource"`
+      : upstream.headers.get("www-authenticate");
   return new Response(empty ? null : upstream.body, {
     status: upstream.status,
     headers: {
