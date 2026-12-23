@@ -1,5 +1,6 @@
 import {
   ADDON_KEYS,
+  AI_PROVIDERS,
   BILLING_INTERVALS,
   BILLING_STATUSES,
   PLAN_KEYS,
@@ -112,6 +113,7 @@ function literals<const T extends readonly [string, string, ...string[]]>(
   ) as Validator<T[number]>;
 }
 
+export const aiProvider = literals(AI_PROVIDERS);
 export const roleKey = literals(ROLE_KEYS);
 export const permission = literals(PERMISSIONS);
 export const assetStatus = literals(ASSET_STATUSES);
@@ -278,3 +280,13 @@ export const refreshPolicy = v.object({
   ),
   replacement: v.optional(v.object({ amountMinor: v.number(), currency: v.string() })),
 });
+
+export const saasApp = {
+  appId: v.string(), name: v.string(), publisher: v.optional(v.string()),
+  grants: v.number(), tenantConsent: v.boolean(), scopes: v.array(v.string()), scopeCount: v.number(),
+  users: v.number(), lastUsed: v.optional(v.number()),
+};
+export const saasActivity = {
+  appId: v.string(),
+  users: v.array(v.object({ objectId: v.string(), lastUsed: v.number() })),
+};

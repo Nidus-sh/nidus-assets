@@ -1,3 +1,5 @@
+import { api } from "@itam/convex/api";
+import { useQuery } from "convex/react";
 import { MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useCanGoBack, useRouter, useRouterState } from "@tanstack/react-router";
@@ -107,7 +109,9 @@ export function AppShell({
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const scoped = useScoped();
   const modules = useCompanyModules();
-  const visible = visibleNavItems(permissions, company?.ssoAddonEnabled, scoped, modules?.features);
+  const ask = useQuery(api.askData.status, permissions.includes("assets.read") || permissions.includes("inventory.read") ? {} : "skip");
+  const visible = visibleNavItems(permissions, company?.ssoAddonEnabled, scoped, modules?.features)
+    .filter((item) => item.to !== "/ask" || ask?.enabled);
   const [preview, setPreview] = useState<{ primaryColor: string; accentColor: string } | null>(null);
   const brand = useCompanyTheme(preview ?? company);
   const myColors = useMemo<MyColorsValue | null>(

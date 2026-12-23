@@ -57,6 +57,7 @@ export const NAV_DEFAULT_FEATURES: readonly CompanyFeature[] = [
 
 export type NavPath =
   | "/dashboard"
+  | "/ask"
   | "/my-equipment"
   | "/inbox"
   | "/assets"
@@ -170,7 +171,7 @@ export const ADMIN_SECTIONS = [
     to: "/admin/ai",
     label: "AI",
     sectionLabel: "AI",
-    description: "Invoice reading provider and API key",
+    description: "Ask Nidus, invoice reading and provider key",
     icon: Sparkles,
   },
   {
@@ -256,6 +257,13 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Dashboard",
     description: "Tasks, access, and integration health",
     icon: LayoutDashboard,
+  },
+  {
+    to: "/ask",
+    label: "Ask Nidus",
+    description: "Ask questions about equipment, stock and licenses",
+    icon: Sparkles,
+    anyPermission: ["assets.read", "inventory.read"],
   },
   {
     to: "/my-equipment",
@@ -557,6 +565,7 @@ export type NavSection = { key: NavSectionKey; label: string; items: NavItem[] }
 
 const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
   "/dashboard": "overview",
+  "/ask": "overview",
   "/my-equipment": "overview",
   "/inbox": "overview",
   "/scan": "overview",

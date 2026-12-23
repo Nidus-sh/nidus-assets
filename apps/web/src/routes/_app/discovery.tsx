@@ -1,4 +1,6 @@
 import { api } from "@itam/convex/api";
+import { SaasDiscovery } from "~/components/saas-discovery";
+import { useScoped } from "~/components/scope-notice";
 import { useMyAccess } from "~/components/access-gate";
 import { readConvexError, EXTERNAL_SOURCES, EXTERNAL_SOURCE_LABELS, type ExternalSource } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -48,6 +50,8 @@ import { Button } from "~/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 
 export const Route = createFileRoute("/_app/discovery")({
+  validateSearch: (search: Record<string, unknown>): { view?: "saas" } =>
+    search.view === "saas" ? { view: "saas" } : {},
   component: DiscoveryPage,
 });
 
@@ -67,6 +71,14 @@ type Filters = { search: string; source: SourceFilter; manufacturer: string };
 const NO_FILTERS: Filters = { search: "", source: "", manufacturer: "" };
 
 function DiscoveryPage() {
+  const { view } = Route.useSearch();
+  const scoped = useScoped();
+  const access = useMyAccess();
+  if (view === "saas" && access?.permissions.includes("discovery.read") && !scoped) return <SaasDiscovery />;
+  return <DeviceDiscovery />;
+}
+
+function DeviceDiscovery() {
   const access = useMyAccess();
   const allowed = access?.permissions.includes("discovery.read") ?? false;
   const [bucket, setBucket] = useState<Bucket>("new");
@@ -153,6 +165,7 @@ function DiscoveryQueue({
     (provider) => provider.enabled && (provider.lastStatus === "failed" || provider.problem),
   );
 
+  const scoped = useScoped();
   // Only sources that are turned on and fully set up get a sync button and a status tile.
   const activeSources = EXTERNAL_SOURCES.filter((source) => queue.health[source].enabled && queue.health[source].configured);
   const syncButtons = canAdmin ? (
@@ -183,6 +196,7 @@ function DiscoveryQueue({
         description="Devices your MDM and RMM tools report (Intune, Datto, Jamf, Kandji, Google Workspace). Nothing becomes an official asset until someone approves it."
         actions={
           <>
+            {!scoped ? <Button asChild variant="outline"><Link to="/discovery" search={{ view: "saas" }}>SaaS apps</Link></Button> : null}
             {canApprove && queue.sampleSyncAllowed ? (
               <Tip label="Load demo devices to try the review flow. No assets are created.">
                 <Button

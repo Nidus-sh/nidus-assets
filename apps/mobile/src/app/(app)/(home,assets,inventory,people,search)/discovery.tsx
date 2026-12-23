@@ -8,6 +8,7 @@ import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, InfoRow, Loading, Message, NavRow, Section } from "~/components/ui";
 import { useLive, useMutation, useRun } from "~/lib/data";
 import { relativeTime } from "~/lib/format";
+import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
 import { ScreenOptions, useListRouter } from "~/lib/wide";
@@ -31,7 +32,7 @@ export default function DiscoveryScreen() {
   const params = useLocalSearchParams<{ bucket?: Bucket }>();
   const router = useListRouter();
   const theme = useTheme();
-  const { can } = useSession();
+  const { can, access } = useSession();
   const { run } = useRun();
   const [bucket, setBucket] = useState<Bucket>(params.bucket ?? "new");
   const [query, setQuery] = useState("");
@@ -90,6 +91,9 @@ export default function DiscoveryScreen() {
         <Message icon="warning" title="Couldn't load" message={queue.error} />
       ) : (
         <FormScreen>
+          {access && can("discovery.read") && !("locationScope" in access && access.locationScope) ? (
+            <Section><NavRow title="SaaS apps" subtitle="Entra sign-ins and consent" onPress={() => router.push(routes.saas)} /></Section>
+          ) : null}
           <Section>
             <Picker selectedValue={bucket} onValueChange={(value) => setBucket(value as Bucket)}>
               {BUCKETS.map(([value, label]) => (

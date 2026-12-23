@@ -18,6 +18,7 @@ export function docPath(slug?: string): string {
 export const APP_PATH_DOCS: readonly [string, string][] = [
   ["/admin/billing", "billing"],
   ["/admin", "admin"],
+  ["/ask", "admin"],
   ["/assets", "assets"],
   ["/inventory", "inventory"],
   ["/scan", "scanning-labels"],
@@ -164,9 +165,9 @@ export const DOC_PAGE_META: readonly DocPageMeta[] = [
   },
   {
     slug: "discovery",
-    title: "Discovery: Intune, Datto, Jamf, Kandji and Google",
+    title: "Device and SaaS discovery",
     summary:
-      "Connect Intune, Datto, Jamf, Kandji or Google Workspace. Devices whose serial matches an asset link automatically; approve the rest as new assets or matches.",
+      "Review devices from Intune, Datto, Jamf, Kandji or Google Workspace. Discover SaaS apps in Microsoft Entra and match them to software licenses.",
   },
   {
     slug: "support",

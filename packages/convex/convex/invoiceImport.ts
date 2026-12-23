@@ -208,6 +208,10 @@ export const loadForRead = internalQuery({
       .withIndex("by_company_and_archived", (q) => q.eq("tenantId", row.tenantId).eq("isArchived", false))
       .take(200);
     const ai = await resolveAiFor(ctx, row.tenantId);
+    // Never send a queued invoice to a different provider or mislabel its reader.
+    if (ai.enabled && row.readBy !== `${ai.call.provider}:${ai.call.model}`) {
+      return { ai: null, aiDisabledReason: "The AI provider or model changed. Start the read again." };
+    }
     return {
       ai: ai.enabled ? ai.call : null,
       aiDisabledReason: ai.enabled ? null : ai.reason,

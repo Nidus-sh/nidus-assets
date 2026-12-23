@@ -10,6 +10,7 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { internal } from "./_generated/api";
 import { internalAction } from "./_generated/server";
+import { GeminiError, geminiRequest } from "./lib/gemini";
 import { outboundFetch } from "./lib/outbound";
 
 /** Claude models that take `output_config.effort` and server-side refusal fallbacks. */
@@ -103,11 +104,9 @@ export const read = internalAction({
       "",
       "Extract this invoice.",
     ].join("\n");
-    const whose = "your company's";
-    const outcome =
-      job.ai.provider === "openai"
-        ? await readWithOpenAI(job.ai.apiKey, job.ai.model, file, prompt, whose)
-        : await readWithClaude(job.ai.apiKey, job.ai.model, file, prompt, whose);
+    const { provider, apiKey, model } = job.ai;
+    const reader = { anthropic: readWithClaude, openai: readWithOpenAI, gemini: readWithGemini }[provider];
+    const outcome = await reader(apiKey, model, file, prompt, "your company's");
     if (!outcome.ok) {
       await fail(outcome.error);
       return;
@@ -119,6 +118,43 @@ export const read = internalAction({
     });
   },
 });
+
+const GeminiResponse = z.object({
+  candidates: z.array(z.object({
+    finishReason: z.string(),
+    content: z.object({
+      parts: z.array(z.object({ text: z.string().optional(), thought: z.boolean().optional() })),
+    }).optional(),
+  })),
+});
+
+async function readWithGemini(apiKey: string, model: string, file: FileInput, prompt: string): Promise<ReadOutcome> {
+  const unreadable = { ok: false, error: "Gemini could not return a complete invoice. Check the file and try again." } as const;
+  try {
+    const schema = z.toJSONSchema(InvoiceSchema);
+    delete schema.$schema;
+    const response = await geminiRequest(apiKey, model, {
+      systemInstruction: { parts: [{ text: SYSTEM }] },
+      contents: [{
+        role: "user",
+        parts: [{ inlineData: { mimeType: file.contentType, data: file.data } }, { text: prompt }],
+      }],
+      generationConfig: { maxOutputTokens: 16000, responseMimeType: "application/json", responseJsonSchema: schema },
+    });
+    const candidate = GeminiResponse.safeParse(response).data?.candidates[0];
+    if (candidate?.finishReason === "MAX_TOKENS") {
+      return { ok: false, error: "The invoice has too many lines to read at once." };
+    }
+    if (candidate?.finishReason !== "STOP" || !candidate.content) return unreadable;
+    const text = candidate.content.parts.filter((part) => !part.thought).map((part) => part.text).join("");
+    const parsed = InvoiceSchema.safeParse(JSON.parse(text));
+    return parsed.success ? { ok: true, parsed: parsed.data } : unreadable;
+  } catch (error) {
+    if (error instanceof GeminiError) return { ok: false, error: error.message };
+    if (error instanceof SyntaxError) return unreadable;
+    return { ok: false, error: "Could not reach Google Gemini. Try again." };
+  }
+}
 
 async function readWithClaude(apiKey: string, model: string, file: FileInput, prompt: string, whose: string): Promise<ReadOutcome> {
   const block: Anthropic.Beta.BetaContentBlockParam =

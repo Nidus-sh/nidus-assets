@@ -60,7 +60,7 @@ export const COMPANY_FEATURE_DETAILS: Record<
   },
   discovery: {
     label: "Discovery",
-    description: "Intune and Datto device discovery and the approval queue. Off removes the discovery permissions.",
+    description: "Device discovery, the approval queue and optional Entra SaaS discovery. Off removes the discovery permissions.",
     requires: [],
     defaultOn: true,
     group: "core",

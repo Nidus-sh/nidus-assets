@@ -1,7 +1,9 @@
+import { useMyAccess } from "~/components/access-gate";
+import { useScoped } from "~/components/scope-notice";
 import { FieldReports } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import { LICENSE_KIND_LABELS, formatMinor, type RenewalState } from "@itam/shared";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";
@@ -39,6 +41,8 @@ export function renewalText(state: RenewalState, days: number | null, day: strin
 
 function LicenseList() {
   const navigate = useNavigate();
+  const access = useMyAccess();
+  const scoped = useScoped();
   const [archived, setArchived] = useState(false);
   const [adding, setAdding] = useState(false);
   const listed = useQuery(api.licenses.list, archived ? { includeArchived: true } : {});
@@ -49,12 +53,17 @@ function LicenseList() {
         title="Licenses"
         description="Software licenses and SaaS subscriptions: how many seats you pay for, who holds them, and when each renews."
         actions={
-          listed?.canManage ? (
-            <Button type="button" onClick={() => setAdding(true)}>
-              <Plus />
-              Add license
-            </Button>
-          ) : null
+          <>
+            {!scoped && access?.permissions.includes("discovery.read") ? (
+              <Button asChild variant="outline"><Link to="/discovery" search={{ view: "saas" }}>SaaS apps</Link></Button>
+            ) : null}
+            {listed?.canManage ? (
+              <Button type="button" onClick={() => setAdding(true)}>
+                <Plus />
+                Add license
+              </Button>
+            ) : null}
+          </>
         }
       />
       {listed ? (

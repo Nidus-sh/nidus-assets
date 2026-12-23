@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
   recordKind,
+  aiProvider,
   addonKey,
   billingInterval,
   billingStatus,
@@ -29,6 +30,8 @@ import {
   exportKind,
   reportFrequency,
   refreshPolicy,
+  saasApp,
+  saasActivity,
   attachmentKind,
   categoryKind,
   kitAsset,
@@ -937,6 +940,25 @@ export default defineSchema({
     .index("by_company_person_requested", ["tenantId", "recipientPersonId", "requestedAt"])
     .index("by_company_person_status", ["tenantId", "recipientPersonId", "status"])
     .index("by_link_token_hash", ["linkTokenHash"]),
+
+  // Publish all three Graph feeds together by swapping the current snapshot ID.
+  saasSettings: defineTable({
+    tenantId: v.id("tenants"), directoryId: v.string(), enabled: v.boolean(),
+    running: v.optional(v.string()), startedAt: v.number(), error: v.optional(v.string()),
+    snapshot: v.optional(v.string()), asOf: v.optional(v.number()), count: v.optional(v.number()),
+  }).index("by_company", ["tenantId"]).index("by_enabled", ["enabled"]),
+  saasApps: defineTable({
+    tenantId: v.id("tenants"), snapshot: v.string(), ...saasApp,
+  }).index("by_snapshot", ["tenantId", "snapshot", "name"])
+    .index("by_app", ["tenantId", "snapshot", "appId"]),
+  saasActivity: defineTable({
+    tenantId: v.id("tenants"), snapshot: v.string(), ...saasActivity,
+  }).index("by_app", ["tenantId", "snapshot", "appId"]),
+  saasReviews: defineTable({
+    tenantId: v.id("tenants"), directoryId: v.string(), appId: v.string(),
+    licenseId: v.optional(v.id("softwareLicenses")), unapproved: v.boolean(),
+  }).index("by_app", ["tenantId", "directoryId", "appId"])
+    .index("by_license", ["tenantId", "directoryId", "licenseId"]),
 
   discoveryCandidates: defineTable({
     tenantId: v.id("tenants"),
@@ -1877,11 +1899,16 @@ export default defineSchema({
   aiSettings: defineTable({
     tenantId: v.id("tenants"),
     invoiceReading: v.boolean(),
-    provider: v.union(v.literal("anthropic"), v.literal("openai")),
+    askNidus: v.optional(v.boolean()),
+    askRates: v.optional(v.object({ input: v.number(), output: v.number() })),
+    askUsage: v.optional(v.object({
+      requests: v.number(), metered: v.number(), input: v.number(), output: v.number(),
+    })),
+    provider: aiProvider,
     model: v.optional(v.string()),
     apiKey: v.optional(v.string()),
     /** Which provider `apiKey` belongs to, so a key is never sent to the other one. */
-    apiKeyProvider: v.optional(v.union(v.literal("anthropic"), v.literal("openai"))),
+    apiKeyProvider: v.optional(aiProvider),
     apiKeyLast4: v.optional(v.string()),
     updatedByUserId: v.optional(v.id("users")),
     updatedAt: v.number(),

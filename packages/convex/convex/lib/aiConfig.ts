@@ -1,11 +1,11 @@
-import { DEFAULT_AI_MODELS } from "@itam/shared";
+import { DEFAULT_AI_MODELS, type AiProvider } from "@itam/shared";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { openSecret } from "./secretBox";
 
 type Reader = QueryCtx | MutationCtx;
 
-export type AiCall = { provider: "anthropic" | "openai"; model: string; apiKey: string };
+export type AiCall = { provider: AiProvider; model: string; apiKey: string };
 
 export type AiResolution =
   | { enabled: true; call: AiCall }
@@ -23,9 +23,10 @@ export async function aiSettingsRow(ctx: Reader, tenantId: Id<"tenants">) {
  * no AI, so without the company's own key reading is off. Holds the key, so
  * only internal functions (the read action) may hand it on.
  */
-export function resolveAi(row: Doc<"aiSettings"> | null): AiResolution {
-  if (!row?.invoiceReading) {
-    return { enabled: false, reason: "Invoice reading is off. An admin can turn it on with an Anthropic or OpenAI key in Administration → AI." };
+export function resolveAi(row: Doc<"aiSettings"> | null, feature: "invoice" | "ask" | "test" = "invoice"): AiResolution {
+  if (feature === "ask" && !row?.askNidus) return { enabled: false, reason: "Ask Nidus is off." };
+  if (!row?.invoiceReading && !(feature !== "invoice" && row?.askNidus)) {
+    return { enabled: false, reason: "Invoice reading is off. An admin can turn it on with a provider API key in Administration → AI." };
   }
   if (!row.apiKey || row.apiKeyProvider !== row.provider) {
     return { enabled: false, reason: "Add an API key in Administration → AI." };

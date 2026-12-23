@@ -588,3 +588,183 @@ describe("invoice reading (#70 follow-up)", () => {
     }
   });
 });
+
+const GEMINI_TEST_KEY = "test-gemini-key-00009876";
+const geminiSettings = { provider: "gemini", invoiceReading: true, model: null, apiKey: GEMINI_TEST_KEY } as const;
+const geminiModel = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite";
+
+describe("Google Gemini invoice reader", () => {
+  test("keeps the key private and tests the saved model without sending an invoice", async () => {
+    const { admin, other, viewer } = await boot();
+    await useKey(admin, "openai");
+    await expect(admin.mutation(api.ai.save, { ...geminiSettings, apiKey: "" })).rejects.toThrow(/Google Gemini API key/);
+    await expect(admin.mutation(api.ai.save, { ...geminiSettings, model: "../other" })).rejects.toThrow(/model id/);
+    await admin.mutation(api.ai.save, { ...geminiSettings, model: "models/gemini-4-neon" });
+    const saved = await admin.query(api.ai.settings, {});
+    expect(saved).toMatchObject({
+      provider: "gemini",
+      keyProvider: "gemini",
+      keyLast4: "9876",
+      readBy: "gemini:gemini-4-neon",
+    });
+    expect(JSON.stringify(saved)).not.toContain(GEMINI_TEST_KEY);
+    expect((await other.query(api.ai.settings, {})).enabled).toBe(false);
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ supportedGenerationMethods: ["generateContent"] }))
+      .mockResolvedValueOnce(Response.json({ supportedGenerationMethods: ["embedContent"] }))
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            error: { message: GEMINI_TEST_KEY, details: [{ reason: "API_KEY_INVALID" }] },
+          },
+          { status: 400 },
+        ),
+      );
+    try {
+      await expect(viewer.action(api.aiTest.testConnection, {})).rejects.toThrow();
+      expect(fetch).not.toHaveBeenCalled();
+      expect((await admin.action(api.aiTest.testConnection, {})).ok).toBe(true);
+      expect(fetch.mock.calls[0]![0]).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon");
+      expect(fetch.mock.calls[0]![1]).toMatchObject({
+        method: "GET",
+        redirect: "manual",
+        headers: { "x-goog-api-key": GEMINI_TEST_KEY },
+      });
+      expect(fetch.mock.calls[0]![1]?.body).toBeUndefined();
+      expect((await admin.action(api.aiTest.testConnection, {})).ok).toBe(false);
+      expect(await admin.action(api.aiTest.testConnection, {})).toEqual({
+        ok: false,
+        message: "Google Gemini rejected the API key.",
+      });
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  test.each(["application/pdf", "image/png"])(
+    "reads %s with the company's Gemini key and validates structured output",
+    async (contentType) => {
+      const { t, admin, companyA } = await boot();
+      await admin.mutation(api.ai.save, geminiSettings);
+      const invoiceId = await makeInvoice(t, companyA);
+      await t.run(async (ctx) => {
+        const storageId = await ctx.storage.store(new Blob(["file"], { type: contentType }));
+        await ctx.db.patch(invoiceId, { storageId, contentType });
+      });
+      const result = {
+        vendor: "Insight",
+        invoiceNumber: "INV-17",
+        purchaseOrderNumber: "PO-22",
+        invoiceDate: null,
+        currency: "USD",
+        total: 29.95,
+        lines: [
+          {
+            description: "Cable",
+            kind: "stock",
+            quantity: 1,
+            unitPrice: 29.95,
+            lineTotal: 29.95,
+            manufacturer: null,
+            model: null,
+            partNumber: "HDMI",
+            serialNumbers: [],
+            categoryName: null,
+            warrantyMonths: null,
+            warrantyExpires: null,
+          },
+        ],
+      };
+      const fetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(new Response("file"))
+        .mockResolvedValueOnce(
+          Response.json({
+            candidates: [
+              {
+                finishReason: "STOP",
+                content: { parts: [{ thought: true, text: "ignore" }, { text: JSON.stringify(result) }] },
+              },
+            ],
+          }),
+        );
+      try {
+        const { extractionId } = await admin.mutation(api.invoiceImport.start, { invoiceId });
+        await t.action(internal.invoiceImportRead.read, { extractionId });
+        expect(fetch).toHaveBeenCalledTimes(2);
+        const [url, init] = fetch.mock.calls[1]!;
+        expect(url).toBe(geminiModel + ":generateContent");
+        expect(init).toMatchObject({ method: "POST", redirect: "manual", headers: { "x-goog-api-key": GEMINI_TEST_KEY } });
+        expect(JSON.parse(String(init?.body))).toMatchObject({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { inlineData: { mimeType: contentType, data: "ZmlsZQ==" } },
+                { text: expect.stringContaining("Asset categories") },
+              ],
+            },
+          ],
+          generationConfig: {
+            responseMimeType: "application/json",
+            responseJsonSchema: { type: "object", properties: { lines: { type: "array", items: { type: "object" } } } },
+          },
+        });
+        expect((await admin.query(api.invoiceImport.latest, { invoiceId }))?.extraction).toMatchObject({
+          status: "ready",
+          readBy: "gemini:gemini-3.5-flash-lite",
+          result: {
+            vendor: "Insight",
+            purchaseOrderNumber: "PO-22",
+            totalMinor: 2995,
+            lines: [{ kind: "stock", unitPriceMinor: 2995 }],
+          },
+        });
+      } finally {
+        fetch.mockRestore();
+      }
+    },
+  );
+
+  test("rejects incomplete or blocked output and never stores raw Gemini errors", async () => {
+    const { t, admin, companyA } = await boot();
+    await admin.mutation(api.ai.save, geminiSettings);
+    const invoiceId = await makeInvoice(t, companyA);
+    await t.run(async (ctx) => {
+      const storageId = await ctx.storage.store(new Blob(["file"], { type: "application/pdf" }));
+      await ctx.db.patch(invoiceId, { storageId });
+    });
+    const fetch = vi.spyOn(globalThis, "fetch");
+    try {
+      for (const response of [
+        Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: '{"lines":[]}' }] } }] }),
+        Response.json({ candidates: [{ finishReason: "MAX_TOKENS" }] }),
+        Response.json({ promptFeedback: { blockReason: "SAFETY" } }),
+        Response.json({ error: { message: GEMINI_TEST_KEY } }, { status: 429 }),
+      ]) {
+        fetch.mockResolvedValueOnce(new Response("file")).mockResolvedValueOnce(response);
+        const { extractionId } = await admin.mutation(api.invoiceImport.start, { invoiceId });
+        await t.action(internal.invoiceImportRead.read, { extractionId });
+        const latest = await admin.query(api.invoiceImport.latest, { invoiceId });
+        expect(latest?.extraction).toMatchObject({ status: "failed", result: null, error: expect.any(String) });
+        expect(latest?.extraction?.error).not.toContain(GEMINI_TEST_KEY);
+      }
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  test("a queued read cannot switch to Gemini after the user requests it", async () => {
+    const { t, admin, companyA } = await boot();
+    await useKey(admin);
+    const invoiceId = await makeInvoice(t, companyA);
+    const { extractionId } = await admin.mutation(api.invoiceImport.start, { invoiceId });
+    await admin.mutation(api.ai.save, geminiSettings);
+    await t.action(internal.invoiceImportRead.read, { extractionId });
+    expect((await admin.query(api.invoiceImport.latest, { invoiceId }))?.extraction).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("provider or model changed"),
+    });
+  });
+});

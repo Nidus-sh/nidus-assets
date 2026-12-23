@@ -1,7 +1,9 @@
+import { useMyAccess } from "~/components/access-gate";
+import { useScoped } from "~/components/scope-notice";
 import { RecordFields } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { LICENSE_BILLING_LABELS, LICENSE_KIND_LABELS, formatMinor, readConvexError } from "@itam/shared";
+import { SAAS_USAGE, SEAT_ACTIVITY, LICENSE_BILLING_LABELS, LICENSE_KIND_LABELS, formatMinor, readConvexError } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { Archive, ArchiveRestore, Pencil, UserPlus } from "lucide-react";
@@ -39,6 +41,11 @@ function LicenseDetail() {
   const { licenseId } = Route.useParams();
   const id = licenseId as Id<"softwareLicenses">;
   const data = useQuery(api.licenses.get, { licenseId: id });
+  const scoped = useScoped();
+  const access = useMyAccess();
+  const usage = useQuery(api.saas.usage,
+    !scoped && access?.permissions.includes("discovery.approve") ? { licenseId: id } : "skip");
+  const activity = new Map(usage?.seats.map(seat => [seat.id, seat]));
   const setArchived = useMutation(api.licenses.setArchived);
   const release = useMutation(api.licenses.releaseSeat);
   const [editing, setEditing] = useState(false);
@@ -120,6 +127,13 @@ function LicenseDetail() {
           ) : null
         }
       >
+        {usage ? (
+          <div className="text-sm text-muted-foreground">
+            <Link to="/discovery" search={{ view: "saas" }} className="text-primary hover:underline">SaaS apps</Link>
+            {" · "}{usage.apps.join(", ")} · {formatWhen(usage.asOf)}
+            <p>{usage.warning ?? `${usage.seats.filter(seat => seat.status === "unused").length} potentially unused. ${SAAS_USAGE}`}</p>
+          </div>
+        ) : null}
         <TableFrame>
           <Table>
             <TableHeader>
@@ -134,41 +148,50 @@ function LicenseDetail() {
               {seats.length === 0 ? (
                 <TableMessage colSpan={4}>No seats assigned.</TableMessage>
               ) : (
-                seats.map((seat) => (
-                  <TableRow key={seat.id}>
-                    <TableCell>
-                      {seat.assetId ? (
-                        <Link to="/assets/$assetId" params={{ assetId: seat.assetId }} className="text-primary hover:underline">
-                          {seat.holderName}
-                        </Link>
-                      ) : seat.userId ? (
-                        <Link to="/people/$userId" params={{ userId: seat.userId }} className="text-primary hover:underline">
-                          {seat.holderName}
-                        </Link>
-                      ) : (
-                        seat.holderName
-                      )}
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell text-sm text-muted-foreground">{seat.note ?? "—"}</TableCell>
-                    <TableCell className="hidden md:table-cell text-xs text-muted-foreground">{formatWhen(seat.assignedAt)}</TableCell>
-                    <TableCell className="text-right">
-                      {canManage ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() =>
-                            void release({ seatId: seat.id })
-                              .then(() => toast.success("Seat freed."))
-                              .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not free the seat.")))
-                          }
-                        >
-                          Free seat
-                        </Button>
-                      ) : null}
-                    </TableCell>
-                  </TableRow>
-                ))
+                seats.map((seat) => {
+                  const signal = activity.get(seat.id);
+                  return (
+                    <TableRow key={seat.id}>
+                      <TableCell>
+                        {seat.assetId ? (
+                          <Link to="/assets/$assetId" params={{ assetId: seat.assetId }} className="text-primary hover:underline">
+                            {seat.holderName}
+                          </Link>
+                        ) : seat.userId ? (
+                          <Link to="/people/$userId" params={{ userId: seat.userId }} className="text-primary hover:underline">
+                            {seat.holderName}
+                          </Link>
+                        ) : (
+                          seat.holderName
+                        )}
+                        {signal ? (
+                          <div className="mt-1 text-xs text-muted-foreground">
+                            <ToneBadge tone={signal.status === "unused" ? "warn" : "muted"}>{SEAT_ACTIVITY[signal.status]}</ToneBadge>
+                            {signal.lastUsed ? ` · ${formatWhen(signal.lastUsed)}` : ""}
+                          </div>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="hidden sm:table-cell text-sm text-muted-foreground">{seat.note ?? "—"}</TableCell>
+                      <TableCell className="hidden md:table-cell text-xs text-muted-foreground">{formatWhen(seat.assignedAt)}</TableCell>
+                      <TableCell className="text-right">
+                        {canManage ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              void release({ seatId: seat.id })
+                                .then(() => toast.success("Seat freed."))
+                                .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not free the seat.")))
+                            }
+                          >
+                            Free seat
+                          </Button>
+                        ) : null}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
               )}
             </TableBody>
           </Table>
