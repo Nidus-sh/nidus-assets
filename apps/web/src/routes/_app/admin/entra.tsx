@@ -1,3 +1,4 @@
+import { SAAS_SETUP } from "@itam/shared";
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -52,6 +53,15 @@ function EntraSettingsPage() {
         settings={settings}
       />
       <DirectorySyncCard />
+      {access?.permissions.includes("discovery.read") ? (
+        <SettingsSection title="SaaS discovery" description={SAAS_SETUP}>
+          <div className="rounded-xl border bg-card p-5">
+            <Button asChild variant="outline">
+              <Link to="/discovery" search={{ view: "saas" }}>Manage SaaS discovery</Link>
+            </Button>
+          </div>
+        </SettingsSection>
+      ) : null}
     </div>
   );
 }

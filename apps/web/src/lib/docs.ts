@@ -838,9 +838,9 @@ export const DOC_PAGES: readonly DocPage[] = [
   {
     slug: "discovery",
     group: "data",
-    title: "Discovery: Intune, Datto, Jamf, Kandji and Google",
+    title: "Device and SaaS discovery",
     summary:
-      "Connect Intune, Datto, Jamf, Kandji or Google Workspace. Devices whose serial matches an asset link automatically; approve the rest as new assets or matches.",
+      "Review devices from Intune, Datto, Jamf, Kandji or Google Workspace. Discover SaaS apps in Microsoft Entra and match them to software licenses.",
     sections: [
       {
         id: "how",
@@ -854,6 +854,24 @@ export const DOC_PAGES: readonly DocPage[] = [
             "A new device can be approved as a new asset, named and tagged after its device name.",
             "Two matches, no serial, or a field that disagrees stays in the queue for a person to decide.",
             "**Ignore** hides a device you don't track.",
+          ),
+        ],
+      },
+      {
+        id: "saas-discovery",
+        heading: "Discover SaaS apps with Microsoft Entra",
+        blocks: [
+          p(
+            "Open **Discovery → SaaS apps** on the web or phone. An admin can enable daily sync or sync now. Use the company’s Entra SSO app. Grant admin consent for the Microsoft Graph **application** permissions `Directory.Read.All` and `AuditLog.Read.All`. Reading sign-in logs requires Entra ID P1 or P2. People sync is independent.",
+          ),
+          p(
+            "The Users column counts each person once per app if they signed in successfully in the last 30 days. Last sign-in is the most recent success in that window. OAuth grants show delegated consent and whether it covers the whole company. Consent alone does not count as use.",
+          ),
+          p(
+            "With approval rights and access to all locations, choose **Review**. Link an active software license, mark the app **Unapproved**, or return it to **Needs review**. Unapproved records your decision in Nidus and leaves Microsoft access unchanged. Turn on **Software licenses** for license matching.",
+          ),
+          p(
+            "A failed sync keeps the last complete list. Turning off SaaS discovery removes synced activity and keeps your review decisions and license links for the same directory.",
           ),
         ],
       },
@@ -970,6 +988,9 @@ export const DOC_PAGES: readonly DocPage[] = [
         id: "seats",
         heading: "Seats",
         blocks: [
+          p(
+            "Link a license in **Discovery → SaaS apps** to review Entra activity on the license page or in the linked app on mobile. A seat held for at least 30 days with no successful sign-in to any linked app is **Potentially unused**. Device seats and people without a matching Entra identity show **Unknown**. Some people stay signed in or use other login methods. Check with them before freeing a seat.",
+          ),
           p(
             "Open a license and choose **Assign seat** to give a seat to a person (including people who only exist in your Microsoft directory) or to a device for device-based licenses. Leave **Seats** blank for an unlimited license.",
           ),

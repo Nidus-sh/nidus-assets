@@ -278,3 +278,13 @@ export const refreshPolicy = v.object({
   ),
   replacement: v.optional(v.object({ amountMinor: v.number(), currency: v.string() })),
 });
+
+export const saasApp = {
+  appId: v.string(), name: v.string(), publisher: v.optional(v.string()),
+  grants: v.number(), tenantConsent: v.boolean(), scopes: v.array(v.string()), scopeCount: v.number(),
+  users: v.number(), lastUsed: v.optional(v.number()),
+};
+export const saasActivity = {
+  appId: v.string(),
+  users: v.array(v.object({ objectId: v.string(), lastUsed: v.number() })),
+};

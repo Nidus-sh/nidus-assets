@@ -165,6 +165,8 @@ import type * as lib_warrantyFetch from "../lib/warrantyFetch.js";
 import type * as lib_warrantySettings from "../lib/warrantySettings.js";
 import type * as lib_webauthn from "../lib/webauthn.js";
 import type * as lib_webhooks from "../lib/webhooks.js";
+import type * as saas from "../saas.js";
+import type * as lib_saasGraph from "../lib/saasGraph.js";
 import type * as licenses from "../licenses.js";
 import type * as remoteReturns from "../remoteReturns.js";
 import type * as lifecycle from "../lifecycle.js";
@@ -380,6 +382,8 @@ declare const fullApi: ApiFromModules<{
   "lib/warrantySettings": typeof lib_warrantySettings;
   "lib/webauthn": typeof lib_webauthn;
   "lib/webhooks": typeof lib_webhooks;
+  "saas": typeof saas;
+  "lib/saasGraph": typeof lib_saasGraph;
   licenses: typeof licenses;
   remoteReturns: typeof remoteReturns;
   lifecycle: typeof lifecycle;
