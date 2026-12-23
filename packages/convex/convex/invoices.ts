@@ -239,6 +239,7 @@ export const unlink = mutation({
     if (!existing) {
       return { removed: false };
     }
+    if (existing.purchaseOrderId) throw itamError("BAD_REQUEST", "Unlink the purchase order to remove this item.");
     await ctx.db.delete(existing._id);
     await writeAudit(ctx, {
       tenantId: access.company._id,
@@ -751,18 +752,19 @@ async function present(ctx: QueryCtx, invoice: Doc<"invoices">, viewer: InvoiceV
   for (const link of assetLinks.slice(0, LINKED_CAP)) {
     const asset = await ctx.db.get(link.assetId);
     if (asset && asset.tenantId === invoice.tenantId && inScope(viewer.scope, asset.locationId)) {
-      assets.push({ id: asset._id, assetTag: asset.assetTag, name: asset.name });
+      assets.push({ id: asset._id, assetTag: asset.assetTag, name: asset.name, ...(link.purchaseOrderId ? { fromOrder: true } : {}) });
     }
   }
   const stock = [];
   for (const link of stockLinks.slice(0, LINKED_CAP)) {
     const item = await ctx.db.get(link.stockItemId);
     if (item && item.tenantId === invoice.tenantId) {
-      stock.push({ id: item._id, sku: item.sku, name: item.name });
+      stock.push({ id: item._id, sku: item.sku, name: item.name, ...(link.purchaseOrderId ? { fromOrder: true } : {}) });
     }
   }
   return {
     id: invoice._id,
+    hasPurchaseOrder: Boolean(invoice.purchaseOrderId),
     invoiceNumber: invoice.invoiceNumber ?? null,
     fileName: invoice.fileName,
     contentType: invoice.contentType,
@@ -838,7 +840,7 @@ async function requireLinkTarget(
   return { kind: "stock" as const, stock };
 }
 
-async function ensureStockLink(ctx: MutationCtx, access: InvoiceActor, invoiceId: Id<"invoices">, stockItemId: Id<"stockItems">) {
+export async function ensureStockLink(ctx: MutationCtx, access: InvoiceActor, invoiceId: Id<"invoices">, stockItemId: Id<"stockItems">, purchaseOrderId?: Id<"purchaseOrders">) {
   const existing = await ctx.db
     .query("invoiceStockLinks")
     .withIndex("by_company_invoice_stock", (q) =>
@@ -849,6 +851,7 @@ async function ensureStockLink(ctx: MutationCtx, access: InvoiceActor, invoiceId
     return "already" as const;
   }
   await ctx.db.insert("invoiceStockLinks", {
+    purchaseOrderId,
     tenantId: access.company._id,
     invoiceId,
     stockItemId,
@@ -866,11 +869,12 @@ async function ensureStockLink(ctx: MutationCtx, access: InvoiceActor, invoiceId
   return "linked" as const;
 }
 
-async function ensureLink(
+export async function ensureLink(
   ctx: MutationCtx,
   access: InvoiceActor,
   invoiceId: Id<"invoices">,
   assetId: Id<"assets">,
+  purchaseOrderId?: Id<"purchaseOrders">,
 ) {
   const existing = await ctx.db
     .query("invoiceAssetLinks")
@@ -882,6 +886,7 @@ async function ensureLink(
     return "already" as const;
   }
   await ctx.db.insert("invoiceAssetLinks", {
+    purchaseOrderId,
     tenantId: access.company._id,
     invoiceId,
     assetId,

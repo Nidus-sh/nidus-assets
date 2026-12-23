@@ -73,6 +73,7 @@ export const saveDeviceRead = mutation({
     read: v.object({
       vendor: nullableString,
       invoiceNumber: nullableString,
+      purchaseOrderNumber: v.optional(nullableString),
       invoiceDate: nullableString,
       currency: nullableString,
       total: nullableNumber,

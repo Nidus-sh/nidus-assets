@@ -283,6 +283,7 @@ const RESEED_STEPS: Array<{
   { table: "invoiceExtractions", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("invoiceExtractions").withIndex("by_company_invoice", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "invoiceAssetLinks", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("invoiceAssetLinks").withIndex("by_company_invoice_asset", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "invoiceStockLinks", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("invoiceStockLinks").withIndex("by_company_invoice_stock", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "purchaseOrders", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("purchaseOrders").withIndex("by_company", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "invoices", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("invoices").withIndex("by_company", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "countLines", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("countLines").withIndex("by_company_session_line", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "countSessions", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("countSessions").withIndex("by_company_and_client_key", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },

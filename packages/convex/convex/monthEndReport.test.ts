@@ -520,6 +520,27 @@ describe("month-end report", () => {
     ).rejects.toThrow(/Only a receipt/);
   });
 
+  test("an invoice linked after delivery follows the order into the receipt month", async () => {
+    const { t, admin, refs } = await story();
+    at("2026-11-10T12:00:00Z");
+    const orderId = await admin.mutation(api.purchaseOrders.create, {
+      number: "PO-1", vendor: "Parts", currency: "USD", costCenter: "IT", expectedDay: "2026-11-10",
+      lines: [{ stockItemId: refs.itemId, quantity: 2, unitCostMinor: 250 }],
+    });
+    await admin.mutation(api.purchaseOrders.receive, {
+      orderId, locationId: refs.hq._id, revision: 1, lines: [{ quantity: 2, serials: [] }],
+    });
+    at("2026-12-02T12:00:00Z");
+    const invoiceId = await t.run((ctx) => ctx.db.insert("invoices", {
+      tenantId: refs.tenantId, invoiceNumber: "LATE", fileName: "late.pdf", contentType: "application/pdf",
+      fileKey: "test/late", contentSha256: "late", invoiceDate: Date.now(), searchText: "late", createdAt: Date.now(),
+    }));
+    await admin.mutation(api.purchaseOrders.setInvoice, { orderId, invoiceId, unlink: false });
+    const { jobId } = await admin.mutation(api.dataExports.start, { kind: "month_end", format: "csv", period: "2026-11" });
+    const { out } = sections((await fileText(t, jobId)).text);
+    expect(out.received!.find((row) => row.date === "2026-11-10")).toMatchObject({ invoice: "LATE" });
+  });
+
   test("a receipt on an older invoice, with nothing given out, names the invoice but leaves its file out", async () => {
     const { t, admin, refs } = await story();
     // November: 2 cables received against INV-3, dated in October; none handed out in November.

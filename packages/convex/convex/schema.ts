@@ -31,6 +31,8 @@ import {
   attachmentKind,
   categoryKind,
   kitAsset,
+  purchaseLine,
+  purchaseStatus,
   kitStock,
   countLineKind,
   countReviewStatus,
@@ -586,6 +588,25 @@ export default defineSchema({
     .index("by_company_and_idempotency", ["tenantId", "idempotencyKey"])
     .index("by_asset", ["assetId"]),
 
+  purchaseOrders: defineTable({
+    tenantId: v.id("tenants"),
+    number: v.string(),
+    vendor: v.string(),
+    expectedDay: v.string(),
+    costCenter: v.string(),
+    currency: v.string(),
+    totalMinor: v.number(),
+    lines: v.array(purchaseLine),
+    status: purchaseStatus,
+    revision: v.number(),
+    invoiceId: v.optional(v.id("invoices")),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company", ["tenantId"])
+    .index("by_company_number", ["tenantId", "number"]),
+
   kits: defineTable({
     tenantId: v.id("tenants"),
     name: v.string(),
@@ -655,6 +676,8 @@ export default defineSchema({
     recipientUserId: v.optional(v.id("users")),
     /** Receipts only: the invoice this stock was bought on, so issued units trace back to it (#72). */
     invoiceId: v.optional(v.id("invoices")),
+    /** Resolve the current invoice through the order, even when linked after delivery. */
+    purchaseOrderId: v.optional(v.id("purchaseOrders")),
     recipientPersonId: v.optional(v.id("directoryPeople")),
     /** Issues only: where the stock went to be used (a room, a site). Not stock on hand there; balances never read it. */
     issuedToLocationId: v.optional(v.id("locations")),
@@ -1794,6 +1817,7 @@ export default defineSchema({
    * stock items point at it through link rows, so one invoice can cover many of each.
    */
   invoices: defineTable({
+    purchaseOrderId: v.optional(v.id("purchaseOrders")),
     tenantId: v.id("tenants"),
     invoiceNumber: v.optional(v.string()),
     fileName: v.string(),
@@ -1880,9 +1904,11 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   })
-    .index("by_company_invoice", ["tenantId", "invoiceId"]),
+    .index("by_company_invoice", ["tenantId", "invoiceId"])
+    .index("by_company_invoice_status", ["tenantId", "invoiceId", "status"]),
 
   invoiceAssetLinks: defineTable({
+    purchaseOrderId: v.optional(v.id("purchaseOrders")),
     tenantId: v.id("tenants"),
     invoiceId: v.id("invoices"),
     assetId: v.id("assets"),
@@ -1894,6 +1920,7 @@ export default defineSchema({
     .index("by_company_and_invoice", ["tenantId", "invoiceId"]),
 
   invoiceStockLinks: defineTable({
+    purchaseOrderId: v.optional(v.id("purchaseOrders")),
     tenantId: v.id("tenants"),
     invoiceId: v.id("invoices"),
     stockItemId: v.id("stockItems"),

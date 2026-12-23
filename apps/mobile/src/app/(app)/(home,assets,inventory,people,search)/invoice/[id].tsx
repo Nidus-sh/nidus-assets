@@ -1,3 +1,4 @@
+import { OrderInvoice } from "~/components/order-invoice";
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { Row } from "@expo/ui";
@@ -49,9 +50,9 @@ export default function InvoiceDetailScreen() {
   useEffect(() => {
     if (openReviewWhenReady.current && extraction?.status === "ready") {
       openReviewWhenReady.current = false;
-      router.push({ pathname: "/invoice-review", params: { invoiceId, mode: "read" } });
+      if (!invoice.data?.hasPurchaseOrder) router.push({ pathname: "/invoice-review", params: { invoiceId, mode: "read" } });
     }
-  }, [extraction?.status, invoiceId, router]);
+  }, [extraction?.status, invoiceId, invoice.data?.hasPurchaseOrder, router]);
 
   if (invoice.status === "loading") return <Loading />;
   if (invoice.status === "error") return <Message icon="warning" title="Couldn't load" message={invoice.error} />;
@@ -138,6 +139,7 @@ export default function InvoiceDetailScreen() {
           {inv.url ? <NavRow icon="share" title="Share" onPress={() => void Share.share({ url: inv.url!, message: inv.url! })} /> : null}
         </Section>
 
+        <OrderInvoice invoiceId={invoiceId} linked={inv.hasPurchaseOrder} />
         <Section title="Items on this invoice">
           {progress ? <NavRow icon="sparkles" title={progress} subtitle="On this device. The file is not sent anywhere to be read." /> : null}
           {!progress && extraction?.status === "reading" ? (
@@ -151,7 +153,7 @@ export default function InvoiceDetailScreen() {
               title={`Confirmed ${formatDate(extraction.createdAt)}: ${applied?.assets ?? 0} assets created, ${applied?.linked ?? 0} linked, ${applied?.stockLines ?? 0} stock lines received.`}
             />
           ) : null}
-          {!reading && extraction?.status === "ready" && extraction.result ? (
+          {!inv.hasPurchaseOrder && !reading && extraction?.status === "ready" && extraction.result ? (
             <NavRow
               title={`Review ${extraction.result.lines.length} ${extraction.result.lines.length === 1 ? "line" : "lines"}`}
               subtitle={readByLabel(extraction.readBy) ? `Read by ${readByLabel(extraction.readBy)}` : undefined}
@@ -176,11 +178,11 @@ export default function InvoiceDetailScreen() {
                   }
                 />
               ) : null}
-              <ActionRow
+              {!inv.hasPurchaseOrder ? <ActionRow
                 icon="list"
                 label={extraction?.status === "applied" ? "Add more items by hand" : "Add items by hand"}
                 onPress={() => router.push({ pathname: "/invoice-review", params: { invoiceId, mode: "hand" } })}
-              />
+              /> : null}
             </>
           ) : null}
           {canWrite && !reading && (!extraction || extraction.status === "failed") ? (
@@ -206,7 +208,7 @@ export default function InvoiceDetailScreen() {
               onPress={() =>
                 Alert.alert(asset.name, asset.assetTag, [
                   { text: "Open asset", onPress: () => router.push(routes.asset(asset.id)) },
-                  ...(can("assets.write") ? [{ text: "Unlink", style: "destructive" as const, onPress: () => void run(() => unlink({ invoiceId, assetId: asset.id })) }] : []),
+                  ...(can("assets.write") && !asset.fromOrder ? [{ text: "Unlink", style: "destructive" as const, onPress: () => void run(() => unlink({ invoiceId, assetId: asset.id })) }] : []),
                   { text: "Cancel", style: "cancel" as const },
                 ])
               }
@@ -232,7 +234,7 @@ export default function InvoiceDetailScreen() {
               onPress={() =>
                 Alert.alert(item.name, item.sku, [
                   { text: "Open stock item", onPress: () => router.push(routes.stock(item.id)) },
-                  ...(can("inventory.write") ? [{ text: "Unlink", style: "destructive" as const, onPress: () => void run(() => unlink({ invoiceId, stockItemId: item.id })) }] : []),
+                  ...(can("inventory.write") && !item.fromOrder ? [{ text: "Unlink", style: "destructive" as const, onPress: () => void run(() => unlink({ invoiceId, stockItemId: item.id })) }] : []),
                   { text: "Cancel", style: "cancel" as const },
                 ])
               }

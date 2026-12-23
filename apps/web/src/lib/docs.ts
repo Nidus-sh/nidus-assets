@@ -907,6 +907,27 @@ export const DOC_PAGES: readonly DocPage[] = [
       "Upload purchase invoices, link them to assets and stock, record amounts and vendors, and have AI (your own key, or Apple Intelligence on a device) read the details.",
     sections: [
       {
+        id: "purchase-orders",
+        heading: "Purchase orders and deliveries",
+        blocks: [
+          p(
+            "On web or mobile, open **Invoices → Purchase orders → New order**. Enter a unique order number, vendor, cost center, expected date and currency. For each line, choose an existing stock item or enter an asset category and model, then add the quantity and unit cost. Saving records the order in Nidus. Send it to the vendor separately.",
+          ),
+          p(
+            "You need access to all locations and write permission for each kind of item on the order. An order can have up to 50 lines and 250 tagged assets. You can cancel an order before the first delivery if no invoice is linked.",
+          ),
+          p(
+            "Open the order and select the delivery location. Enter only the stock quantities that arrived. Scan or enter one serial per asset, up to 25 assets per delivery. Receiving creates tagged assets and updates stock counts. Repeat for any remaining items.",
+          ),
+          p(
+            "Open the invoice and read it or search for the order by number. Check the suggested match and any differences in vendor, currency, total, model, SKU, quantity or price against the full order. Confirm the link yourself. Each order takes one invoice, which can arrive before or after the goods.",
+          ),
+          p(
+            "Receive items through the linked order to avoid duplicates. Unlinking removes the invoice links the order created and keeps your deliveries and manual links intact.",
+          ),
+        ],
+      },
+      {
         id: "upload",
         heading: "Uploading and linking",
         blocks: [

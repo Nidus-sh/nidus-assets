@@ -22,6 +22,7 @@ export type InvoiceExtractionLine = {
 export type InvoiceExtraction = {
   vendor: string | null;
   invoiceNumber: string | null;
+  purchaseOrderNumber?: string | null;
   /** UTC midnight. */
   invoiceDate: number | null;
   currency: string | null;
@@ -57,6 +58,7 @@ export function cleanQuantity(value: number | null | undefined) {
 export type RawInvoiceRead = {
   vendor: string | null;
   invoiceNumber: string | null;
+  purchaseOrderNumber?: string | null;
   invoiceDate: string | null;
   currency: string | null;
   total: number | null;
@@ -96,6 +98,7 @@ export function normalizeInvoiceRead(parsed: RawInvoiceRead): InvoiceExtraction 
   return {
     vendor: cleanText(parsed.vendor, 120),
     invoiceNumber: cleanText(parsed.invoiceNumber, 64),
+    ...(parsed.purchaseOrderNumber ? { purchaseOrderNumber: cleanText(parsed.purchaseOrderNumber, 64) } : {}),
     invoiceDate: isoDateToUtc(parsed.invoiceDate),
     currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : null,
     totalMinor: majorToMinor(parsed.total),

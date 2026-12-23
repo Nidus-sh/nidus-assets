@@ -1,3 +1,4 @@
+import { OrderInvoice } from "~/components/order-invoice";
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { computeWarrantyEndFromPurchase } from "@itam/shared";
@@ -165,6 +166,15 @@ export default function InvoiceReviewSheet() {
   const invoice = useLive(api.invoices.get, { invoiceId: invoiceId as Id<"invoices"> });
   const read = useLive(api.invoiceImport.latest, mode === "read" ? { invoiceId: invoiceId as Id<"invoices"> } : "skip");
   if (!invoice.data || (mode === "read" && !read.data)) return <Loading />;
+  if (invoice.data.hasPurchaseOrder) return (
+    <>
+      <SheetHeader title="Purchase order" cancelLabel="Close" />
+      <FormScreen>
+        <OrderInvoice invoiceId={invoice.data.id} linked />
+        <Section><NavRow title="Receive items from the order to avoid creating them twice." /></Section>
+      </FormScreen>
+    </>
+  );
   const extraction = mode === "read" ? (read.data?.extraction ?? null) : null;
   return <Review invoice={invoice.data} extraction={extraction?.result ? extraction : null} />;
 }
@@ -385,6 +395,7 @@ function Review({ invoice, extraction }: { invoice: Invoice; extraction: Extract
     <>
       <SheetHeader title={extraction ? "Review invoice" : "Add invoice items"} confirm={pending === 0 ? "Finish" : "Create"} busy={busy} onConfirm={() => void apply()} />
       <FormScreen key={formKey}>
+        <OrderInvoice invoiceId={invoice.id} linked={false} />
         {extraction ? (
           <Section title="What was read">
             <InfoRow label="Vendor" value={result.vendor ?? "—"} />

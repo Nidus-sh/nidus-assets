@@ -359,6 +359,7 @@ const STEPS: Step[] = [
   { table: "invoiceExtractions", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("invoiceExtractions").withIndex("by_company_invoice", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "invoiceAssetLinks", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("invoiceAssetLinks").withIndex("by_company_and_invoice", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "invoiceStockLinks", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("invoiceStockLinks").withIndex("by_company_and_invoice", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "purchaseOrders", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("purchaseOrders").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   {
     table: "invoices",
     run: async (ctx, id) => {

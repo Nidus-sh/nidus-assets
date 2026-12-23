@@ -61,6 +61,7 @@ import { Route as AppMyEquipmentRouteImport } from './routes/_app/my-equipment'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
 import { Route as AppProfileRouteImport } from './routes/_app/profile'
 import { Route as AppProjectsRouteImport } from './routes/_app/projects'
+import { Route as AppPurchaseOrdersRouteImport } from './routes/_app/purchase-orders'
 import { Route as AppReceiptsRouteImport } from './routes/_app/receipts'
 import { Route as AppRepairsRouteImport } from './routes/_app/repairs'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
@@ -396,6 +397,11 @@ const AppProfileRoute = AppProfileRouteImport.update({
 const AppProjectsRoute = AppProjectsRouteImport.update({
   id: '/projects',
   path: '/projects',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPurchaseOrdersRoute = AppPurchaseOrdersRouteImport.update({
+  id: '/purchase-orders',
+  path: '/purchase-orders',
   getParentRoute: () => AppRoute,
 } as any)
 const AppReceiptsRoute = AppReceiptsRouteImport.update({
@@ -836,6 +842,7 @@ export interface FileRoutesByFullPath {
   '/people': typeof AppPeopleRouteWithChildren
   '/profile': typeof AppProfileRoute
   '/projects': typeof AppProjectsRoute
+  '/purchase-orders': typeof AppPurchaseOrdersRoute
   '/receipts': typeof AppReceiptsRouteWithChildren
   '/repairs': typeof AppRepairsRoute
   '/reports': typeof AppReportsRoute
@@ -964,6 +971,7 @@ export interface FileRoutesByTo {
   '/people': typeof AppPeopleRouteWithChildren
   '/profile': typeof AppProfileRoute
   '/projects': typeof AppProjectsRoute
+  '/purchase-orders': typeof AppPurchaseOrdersRoute
   '/receipts': typeof AppReceiptsRouteWithChildren
   '/repairs': typeof AppRepairsRoute
   '/reports': typeof AppReportsRoute
@@ -1093,6 +1101,7 @@ export interface FileRoutesById {
   '/_app/people': typeof AppPeopleRouteWithChildren
   '/_app/profile': typeof AppProfileRoute
   '/_app/projects': typeof AppProjectsRoute
+  '/_app/purchase-orders': typeof AppPurchaseOrdersRoute
   '/_app/receipts': typeof AppReceiptsRouteWithChildren
   '/_app/repairs': typeof AppRepairsRoute
   '/_app/reports': typeof AppReportsRoute
@@ -1223,6 +1232,7 @@ export interface FileRouteTypes {
     | '/people'
     | '/profile'
     | '/projects'
+    | '/purchase-orders'
     | '/receipts'
     | '/repairs'
     | '/reports'
@@ -1351,6 +1361,7 @@ export interface FileRouteTypes {
     | '/people'
     | '/profile'
     | '/projects'
+    | '/purchase-orders'
     | '/receipts'
     | '/repairs'
     | '/reports'
@@ -1479,6 +1490,7 @@ export interface FileRouteTypes {
     | '/_app/people'
     | '/_app/profile'
     | '/_app/projects'
+    | '/_app/purchase-orders'
     | '/_app/receipts'
     | '/_app/repairs'
     | '/_app/reports'
@@ -1971,6 +1983,13 @@ declare module '@tanstack/react-router' {
       path: '/projects'
       fullPath: '/projects'
       preLoaderRoute: typeof AppProjectsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/purchase-orders': {
+      id: '/_app/purchase-orders'
+      path: '/purchase-orders'
+      fullPath: '/purchase-orders'
+      preLoaderRoute: typeof AppPurchaseOrdersRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/receipts': {
@@ -2664,6 +2683,7 @@ interface AppRouteChildren {
   AppPeopleRoute: typeof AppPeopleRouteWithChildren
   AppProfileRoute: typeof AppProfileRoute
   AppProjectsRoute: typeof AppProjectsRoute
+  AppPurchaseOrdersRoute: typeof AppPurchaseOrdersRoute
   AppReceiptsRoute: typeof AppReceiptsRouteWithChildren
   AppRepairsRoute: typeof AppRepairsRoute
   AppReportsRoute: typeof AppReportsRoute
@@ -2709,6 +2729,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPeopleRoute: AppPeopleRouteWithChildren,
   AppProfileRoute: AppProfileRoute,
   AppProjectsRoute: AppProjectsRoute,
+  AppPurchaseOrdersRoute: AppPurchaseOrdersRoute,
   AppReceiptsRoute: AppReceiptsRouteWithChildren,
   AppRepairsRoute: AppRepairsRoute,
   AppReportsRoute: AppReportsRoute,

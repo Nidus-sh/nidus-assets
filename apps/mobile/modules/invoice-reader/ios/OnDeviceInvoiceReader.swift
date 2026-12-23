@@ -46,16 +46,18 @@ nonisolated struct DeviceInvoiceRead: Encodable, Sendable {
 
     var vendor: String?
     var invoiceNumber: String?
+    var purchaseOrderNumber: String?
     var invoiceDate: String?
     var currency: String?
     var total: Double?
     var lines: [Line]
 
     func encode(to encoder: Encoder) throws {
-        enum K: String, CodingKey { case vendor, invoiceNumber, invoiceDate, currency, total, lines }
+        enum K: String, CodingKey { case vendor, invoiceNumber, purchaseOrderNumber, invoiceDate, currency, total, lines }
         var c = encoder.container(keyedBy: K.self)
         try c.encode(vendor, forKey: .vendor)
         try c.encode(invoiceNumber, forKey: .invoiceNumber)
+        try c.encode(purchaseOrderNumber, forKey: .purchaseOrderNumber)
         try c.encode(invoiceDate, forKey: .invoiceDate)
         try c.encode(currency, forKey: .currency)
         try c.encode(total, forKey: .total)
@@ -69,8 +71,10 @@ nonisolated struct DeviceInvoiceRead: Encodable, Sendable {
 nonisolated struct InvoiceHeaderOutput {
     @Guide(description: "The seller or supplier company that issued the invoice. Empty when not shown.")
     var vendor: String
-    @Guide(description: "The invoice or order number exactly as printed. Empty when not shown.")
+    @Guide(description: "The seller’s invoice number exactly as printed. Empty when not shown.")
     var invoiceNumber: String
+    @Guide(description: "The buyer’s purchase order or PO number exactly as printed. Empty when absent.")
+    var purchaseOrderNumber: String
     @Guide(description: "The invoice date as yyyy-mm-dd. Empty when not shown.")
     var invoiceDate: String
     @Guide(description: "The 3-letter ISO currency code, such as USD, EUR or GBP. Empty when unclear.")
@@ -350,6 +354,7 @@ enum OnDeviceInvoiceReader {
         return DeviceInvoiceRead(
             vendor: text(header.vendor),
             invoiceNumber: text(header.invoiceNumber).flatMap { appears($0) ? $0 : nil },
+            purchaseOrderNumber: text(header.purchaseOrderNumber).flatMap { appears($0) ? $0 : nil },
             invoiceDate: date,
             currency: currency.flatMap { $0.wholeMatch(of: /[A-Z]{3}/) != nil ? $0 : nil },
             total: amount(header.total),
