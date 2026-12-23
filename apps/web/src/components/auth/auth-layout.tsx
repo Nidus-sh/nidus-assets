@@ -201,7 +201,7 @@ export function CompanyAside({
   address: string;
 }) {
   return (
-    <Panel className="bg-primary text-primary-foreground">
+    <Panel className="bg-sidebar text-sidebar-foreground">
       <div aria-hidden className="absolute -top-24 -right-24 size-96 rounded-full bg-white/10" />
       <div aria-hidden className="absolute -bottom-32 -left-16 size-80 rounded-full bg-black/10" />
       <div className="relative">

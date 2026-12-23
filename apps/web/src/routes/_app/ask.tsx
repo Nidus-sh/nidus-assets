@@ -106,11 +106,7 @@ function Questions({ provider, version, examples }: { provider: string; version:
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <Sparkles className="size-4 shrink-0" /> {provider} receives your question. Matching records stay in Nidus.
           </p>
-          <Button
-            type="submit"
-            disabled={busy || !text.trim()}
-            className="border border-brand focus-visible:ring-brand disabled:border-muted-foreground/50 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
-          >
+          <Button type="submit" disabled={busy || !text.trim()}>
             {busy ? <Spinner /> : <ArrowUp />} Ask
           </Button>
         </div>

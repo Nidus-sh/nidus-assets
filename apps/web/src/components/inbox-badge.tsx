@@ -17,7 +17,7 @@ export function InboxNavBadge() {
   const label = useUnreadAlerts();
   if (!label) return null;
   return (
-    <SidebarMenuBadge className="bg-primary text-primary-foreground peer-hover/menu-button:text-primary-foreground peer-data-[active=true]/menu-button:text-primary-foreground">
+    <SidebarMenuBadge className="bg-sidebar-primary text-sidebar-primary-foreground peer-hover/menu-button:text-sidebar-primary-foreground peer-data-[active=true]/menu-button:text-sidebar-primary-foreground">
       {label}
     </SidebarMenuBadge>
   );

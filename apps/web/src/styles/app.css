@@ -53,9 +53,9 @@
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  /* Keep text-primary and its hover variants readable without changing brand fills. */
+  --color-primary: var(--brand-primary);
+  --color-primary-foreground: var(--brand-primary-foreground);
+  /* Keep text-primary and its hover variants readable in both modes. */
   --text-color-primary: var(--brand-text);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -114,18 +114,23 @@
 }
 
 /*
- * Brand-colored text (`text-brand`). `--primary` is a fill and the company
- * sets one value for both modes, so a dark brand color vanishes as text on the
- * dark page. `--brand-text-light`/`-dark` come from `brandCssVars` (shifted to
- * clear AA in each mode); without a company it is the default primary.
+ * Mode-aware brand fills and text (`bg-primary`, `border-primary`, `text-primary`,
+ * `text-brand`). A company picks one primary color for both modes, so dark brand
+ * colors vanish on dark surfaces and pale brand colors vanish on white cards.
+ * `brandCssVars` emits `--brand-primary-*` and `--brand-text-*` for each mode;
+ * without a company these fall back to the default `--primary` pair.
  */
 :root,
 .brand-tint {
+  --brand-primary: var(--brand-primary-light, var(--primary));
+  --brand-primary-foreground: var(--brand-primary-foreground-light, var(--primary-foreground));
   --brand-text: var(--brand-text-light, var(--primary));
 }
 .dark,
 .dark .brand-tint,
 .dark.brand-tint {
+  --brand-primary: var(--brand-primary-dark, var(--primary));
+  --brand-primary-foreground: var(--brand-primary-foreground-dark, var(--primary-foreground));
   --brand-text: var(--brand-text-dark, var(--primary));
 }
 
