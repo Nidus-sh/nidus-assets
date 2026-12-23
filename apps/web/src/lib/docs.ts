@@ -1457,7 +1457,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "With **Public API and webhooks** on, Nidus exposes a Streamable HTTP Model Context Protocol (MCP) server at `https://<your company>.nidus.sh/api/mcp`. Connect with **Sign in with Nidus (OAuth 2.1 + PKCE)** — which works with your existing Microsoft Entra SSO or password login and enforces each person's live roles and location scope — or create a company API key (`Authorization: Bearer nds_…`) on **Administration → API and webhooks**.",
           ),
           p(
-            "Works with ChatGPT Apps and Custom Connectors, Claude, Cursor, Codex, T3 Code, and any standard MCP client. Discovery metadata is published at `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` with Dynamic Client Registration (`/oauth/register`) and Client ID Metadata Documents (CIMD). Inline detail cards render in Apps SDK hosts for asset and project lookups. Admins can review and revoke connected OAuth apps on **Administration → API and webhooks**. Every write is logged in the audit log.",
+            "Works with ChatGPT Apps and Custom Connectors, Claude, Cursor, Codex, T3 Code, and any standard MCP client. Discovery metadata is published at `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` with Dynamic Client Registration (`/oauth/register`) and Client ID Metadata Documents (CIMD). Admins can review and revoke connected OAuth apps on **Administration → API and webhooks**. Every write is logged in the audit log.",
           ),
         ],
       },

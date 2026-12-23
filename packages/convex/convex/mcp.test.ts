@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { bootTwoCompanies, makeAsset } from "../test/kit";
 import { api } from "./_generated/api";
 import { handleMcpHttp, type McpRunner } from "./lib/mcpHttp";
+import { MCP_WIDGETS_ENABLED, mcpWidgetResourceContent, mcpWidgetToolMeta } from "./lib/mcpWidgets";
 
 type TestCtx = Awaited<ReturnType<typeof bootTwoCompanies>>["t"];
 
@@ -232,52 +233,45 @@ test("full-scope MCP agent can create, search, assign, return assets, manage pro
   expect(JSON.stringify(prompt.json?.result)).toContain("Mary's");
 });
 
-test("MCP exposes inline Apps SDK widgets via tool _meta and ui:// resources", async () => {
+test("MCP keeps inline Apps SDK widgets disabled by default while preserving widget helpers", async () => {
   const { t, admin } = await bootTwoCompanies(["api", "projects"]);
   const { key } = await admin.mutation(api.publicApi.createKey, {
     name: "ChatGPT App",
     scopes: ["assets.read", "projects.read"],
   });
 
+  expect(MCP_WIDGETS_ENABLED).toBe(false);
+
   const list = await mcpPost(t, key, { jsonrpc: "2.0", id: 1, method: "tools/list" });
   const tools = (list.json?.result?.tools ?? []) as Array<{ name: string; _meta?: Record<string, unknown> }>;
-  const getAsset = tools.find((tool) => tool.name === "get_asset");
-  const searchAssets = tools.find((tool) => tool.name === "search_assets");
-  const getProject = tools.find((tool) => tool.name === "get_project");
-  expect(getAsset?._meta).toMatchObject({
-    ui: { resourceUri: "ui://nidus/asset-card.html" },
-    "openai/outputTemplate": "ui://nidus/asset-card.html",
-  });
-  expect(searchAssets?._meta).toMatchObject({
-    ui: { resourceUri: "ui://nidus/asset-list.html" },
-    "openai/outputTemplate": "ui://nidus/asset-list.html",
-  });
-  expect(getProject?._meta).toMatchObject({
-    ui: { resourceUri: "ui://nidus/project-card.html" },
-    "openai/outputTemplate": "ui://nidus/project-card.html",
-  });
+  expect(tools.find((tool) => tool.name === "get_asset")?._meta).toBeUndefined();
+  expect(tools.find((tool) => tool.name === "search_assets")?._meta).toBeUndefined();
+  expect(tools.find((tool) => tool.name === "get_project")?._meta).toBeUndefined();
 
   const resources = await mcpPost(t, key, { jsonrpc: "2.0", id: 2, method: "resources/list" });
   const resList = (resources.json?.result?.resources ?? []) as Array<{ uri: string; mimeType: string }>;
-  expect(resList.find((r) => r.uri === "ui://nidus/asset-card.html")?.mimeType).toBe("text/html;profile=mcp-app");
-  expect(resList.find((r) => r.uri === "ui://nidus/asset-list.html")?.mimeType).toBe("text/html;profile=mcp-app");
-  expect(resList.find((r) => r.uri === "ui://nidus/project-card.html")?.mimeType).toBe("text/html;profile=mcp-app");
+  expect(resList.some((r) => r.uri.startsWith("ui://"))).toBe(false);
 
+  const readDisabled = await mcpPost(t, key, {
+    jsonrpc: "2.0",
+    id: 3,
+    method: "resources/read",
+    params: { uri: "ui://nidus/asset-card.html" },
+  });
+  expect(readDisabled.json?.error?.code).toBe(-32602);
+
+  // Preserved widget templates remain valid when enabled
+  expect(mcpWidgetToolMeta("get_asset", true)).toMatchObject({
+    ui: { resourceUri: "ui://nidus/asset-card.html" },
+    "openai/outputTemplate": "ui://nidus/asset-card.html",
+  });
   for (const uri of ["ui://nidus/asset-card.html", "ui://nidus/asset-list.html", "ui://nidus/project-card.html"]) {
-    const read = await mcpPost(t, key, { jsonrpc: "2.0", id: uri, method: "resources/read", params: { uri } });
-    expect(read.status).toBe(200);
-    const contents = (read.json?.result?.contents ?? []) as Array<{
-      uri: string;
-      mimeType: string;
-      text: string;
-      _meta?: Record<string, unknown>;
-    }>;
-    expect(contents[0]?.mimeType).toBe("text/html;profile=mcp-app");
-    expect(contents[0]?.text).toContain("<!doctype html>");
-    expect(contents[0]?.text).toContain("ui/notifications/initialized");
-    expect(contents[0]?.text).toContain("ui/notifications/tool-result");
-    expect(contents[0]?.text).toContain("window.openai");
-    expect(contents[0]?._meta).toMatchObject({
+    const content = mcpWidgetResourceContent(uri, true);
+    expect(content?.mimeType).toBe("text/html;profile=mcp-app");
+    expect(content?.text).toContain("<!doctype html>");
+    expect(content?.text).toContain("ui/notifications/initialized");
+    expect(content?.text).toContain("ui/notifications/tool-result");
+    expect(content?._meta).toMatchObject({
       "openai/widgetCSP": { connect_domains: [], resource_domains: [] },
     });
   }

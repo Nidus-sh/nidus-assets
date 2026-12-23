@@ -11,7 +11,7 @@ import {
   mcpToolByName,
   negotiateProtocolVersion,
 } from "./mcpSpec";
-import { MCP_UI_RESOURCES, mcpWidgetResourceContent, mcpWidgetToolMeta } from "./mcpWidgets";
+import { mcpWidgetResourceContent, mcpWidgetResources, mcpWidgetToolMeta } from "./mcpWidgets";
 import { scimOriginFor } from "./scimModel";
 
 export const MCP_BODY_MAX = 100_000;
@@ -287,7 +287,7 @@ export async function handleMcpHttp(ctx: McpRunner, request: Request): Promise<R
     }
 
     if (rpcMethod === "resources/list") {
-      responses.push({ jsonrpc: "2.0", id, result: { resources: [...MCP_RESOURCES, ...MCP_UI_RESOURCES] } });
+      responses.push({ jsonrpc: "2.0", id, result: { resources: [...MCP_RESOURCES, ...mcpWidgetResources()] } });
       continue;
     }
 
