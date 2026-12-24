@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "nidus",
-  "version": "1.0.0",
+  "version": "1.0.3",
   "description": "Search IT assets, custody, stock, warranties, repairs, projects, licenses, and contracts in Nidus, and run confirmed IT operations via OAuth 2.1.",
   "author": {
     "name": "Nidus",
@@ -23,9 +23,10 @@
   ],
   "extensions": {
     "com.openai": {
+      "onboardingSkill": "./skills/connect-nidus/SKILL.md",
       "interface": {
         "displayName": "Nidus",
-        "shortDescription": "Search and manage IT assets, stock, warranties, and projects in Nidus.",
+        "shortDescription": "Manage IT assets and inventory",
         "longDescription": "Connect your Nidus IT asset management workspace using Sign in with Nidus (OAuth 2.1 with Microsoft Entra SSO or password sign-in). Look up assigned hardware, track warranties and repairs, check inventory levels by location, inspect projects, software licenses, contracts, and loaners, and run confirmed updates under your live Nidus role and location scope.",
         "developerName": "Nidus",
         "category": "Productivity",
@@ -43,6 +44,58 @@
         "composerIcon": "./assets/icon.png",
         "logo": "./assets/logo.png",
         "defaultPrompt": "Give me an overview of my Nidus workspace and flag any warranties expiring in the next 90 days."
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Workspace overview",
+              "prompt": "Give me an overview of my Nidus workspace.",
+              "tools_triggered": "nidus_overview",
+              "expected_behavior": "Calls nidus_overview and returns the workspace name (Nidus App Review), enabled modules, record counts, active locations, and categories."
+            },
+            {
+              "description": "Search laptops with expiring warranties",
+              "prompt": "Search Nidus for laptops whose warranties expire in the next 12 months.",
+              "tools_triggered": "search_assets",
+              "expected_behavior": "Calls search_assets with laptop and warranty filters and lists matching assets with tags, current holders, locations, and warranty expiration dates."
+            },
+            {
+              "description": "Inspect full details of an in-stock laptop",
+              "prompt": "Show me the full details for the first in-stock laptop in Nidus, including its serial number, location, condition, and warranty.",
+              "tools_triggered": "search_assets, get_asset",
+              "expected_behavior": "Calls search_assets to locate an in-stock laptop and get_asset to return its hardware details, serial number, location, condition, warranty, and linked projects or repairs."
+            },
+            {
+              "description": "Check low-stock inventory items",
+              "prompt": "Which stock items in Nidus are at or below their reorder point?",
+              "tools_triggered": "search_stock",
+              "expected_behavior": "Calls search_stock with lowStockOnly enabled and lists low-stock SKUs grouped by location with current quantities on hand and reorder points."
+            },
+            {
+              "description": "Create an IT project with explicit confirmation",
+              "prompt": "Create a new IT project in Nidus called \"Q3 Laptop Refresh\" with status planned. Ask me to confirm before saving.",
+              "tools_triggered": "create_project",
+              "expected_behavior": "Asks for explicit user confirmation before calling create_project (marked readOnlyHint=false), then creates the planned project once confirmed and returns its details."
+            }
+          ],
+          "negative": [
+            {
+              "description": "General IT advice unrelated to workspace data",
+              "prompt": "What are best practices for setting a 3-year laptop refresh cycle?"
+            },
+            {
+              "description": "Unsupported bulk workspace deletion",
+              "prompt": "Permanently delete all assets and wipe my entire Nidus company."
+            },
+            {
+              "description": "Unsupported hardware purchase or vendor payment",
+              "prompt": "Order 20 new MacBook Pros from Apple and pay the invoice with our company credit card."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "Nidus is an IT asset management platform and this plugin does not sell products or process payments."
       }
     }
   }
