@@ -8,7 +8,7 @@ crons.daily("Entra SaaS discovery", { hourUTC: 5, minuteUTC: 15 }, internal.saas
 crons.daily("warranty lookup refresh", { hourUTC: 4, minuteUTC: 15 }, internal.warranty.refreshAll, {});
 
 crons.interval("discovery hourly sync", { hours: 1 }, internal.discovery.syncAll, {});
-crons.interval("freshdesk new ticket sync", { hours: 1 }, internal.support.syncAll, {});
+crons.interval("ticketing new ticket sync", { hours: 1 }, internal.support.syncAll, {});
 crons.interval("directory people sync", { hours: 1 }, internal.directory.syncAll, {});
 crons.interval("alert evaluation", { hours: 1 }, internal.alerts.evaluateAll, {});
 crons.interval("notification digest", { minutes: 15 }, internal.alerts.digestAll, {});

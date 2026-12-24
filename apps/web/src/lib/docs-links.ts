@@ -172,7 +172,7 @@ export const DOC_PAGE_META: readonly DocPageMeta[] = [
     slug: "support",
     title: "Support tickets",
     summary:
-      "Connect Freshdesk to see each asset's tickets on its Support tab, link tickets by hand, and review devices that keep coming back for repairs.",
+      "Connect Freshdesk, HaloPSA, ConnectWise, Autotask, Zendesk, or Jira Service Management to link tickets to assets and review repeat repairs.",
   },
   {
     slug: "invoices",
@@ -238,7 +238,7 @@ export const DOC_PAGE_META: readonly DocPageMeta[] = [
     slug: "admin",
     title: "Company administration",
     summary:
-      "Add users, connect Microsoft Entra, device sources, and Freshdesk, choose features, set branding and finance options, and review the audit log.",
+      "Add users, connect Microsoft Entra, device sources, and ticketing, choose features, set branding and finance options, and review the audit log.",
   },
   {
     slug: "api",

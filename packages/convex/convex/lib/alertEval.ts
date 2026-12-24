@@ -3,7 +3,9 @@ import {
   ALERT_LIST_CAP,
   ALERT_RULE_AUDIENCE,
   ALERT_RULE_DEFAULTS,
+  EXTERNAL_SOURCES,
   PRODUCT_NAME,
+  TICKETING_PROVIDERS,
   WARRANTY_ALERT_DAYS,
   channelsForRule,
   effectiveReorderPoint,
@@ -397,7 +399,7 @@ async function integrationFailures(
     return 0;
   }
   let created = 0;
-  for (const provider of ["intune", "datto", "freshdesk"] as const) {
+  for (const provider of [...EXTERNAL_SOURCES, ...TICKETING_PROVIDERS] as const) {
     const runs = await ctx.db
       .query("integrationSyncRuns")
       .withIndex("by_company_provider_started", (q) => q.eq("tenantId", tenantId).eq("provider", provider))

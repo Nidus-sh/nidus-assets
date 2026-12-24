@@ -15,6 +15,8 @@ import {
   contractState,
   EXTERNAL_SOURCE_LABELS,
   EXTERNAL_SOURCES,
+  TICKETING_PROVIDER_LABELS,
+  TICKETING_PROVIDERS,
   formatMinor,
   isOwnedAsset,
   isoDate,
@@ -709,7 +711,7 @@ async function reliabilitySummary(ctx: Reader, tenantId: Id<"tenants">) {
 }
 
 async function integrationHealth(ctx: Reader, tenantId: Id<"tenants">) {
-  const providers = [...EXTERNAL_SOURCES, "freshdesk"] as const;
+  const providers = [...EXTERNAL_SOURCES, ...TICKETING_PROVIDERS] as const;
   const health = [];
   for (const provider of providers) {
     // Newest row first, the same one the settings pages show.
@@ -725,9 +727,13 @@ async function integrationHealth(ctx: Reader, tenantId: Id<"tenants">) {
       .order("desc")
       .take(1);
     const run = runs[0] ?? null;
+    const label =
+      provider in TICKETING_PROVIDER_LABELS
+        ? TICKETING_PROVIDER_LABELS[provider as keyof typeof TICKETING_PROVIDER_LABELS]
+        : EXTERNAL_SOURCE_LABELS[provider as keyof typeof EXTERNAL_SOURCE_LABELS];
     health.push({
       provider,
-      label: provider === "freshdesk" ? "Freshdesk" : EXTERNAL_SOURCE_LABELS[provider],
+      label,
       enabled: configs[0]?.enabled ?? false,
       configured: Boolean(configs[0]),
       lastStatus: run?.status ?? null,

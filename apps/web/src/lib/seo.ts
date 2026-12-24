@@ -198,7 +198,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Docs",
     title: "Nidus docs · How to use Nidus",
     description:
-      "The Nidus user guide: sign in, track assets and stock, scan and print labels, assign devices, connect Intune, Datto, and Freshdesk, and run your company.",
+      "The Nidus user guide: sign in, track assets and stock, scan and print labels, assign devices, connect Intune, Datto, and ticketing, and run your company.",
     parent: "/",
     changefreq: "weekly",
     priority: 0.7,

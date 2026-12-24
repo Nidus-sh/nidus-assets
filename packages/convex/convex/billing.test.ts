@@ -323,7 +323,7 @@ describe("feature gates", () => {
     ).rejects.toThrow(/Device management add-on/);
     await expect(
       admin.mutation(api.support.updateSettings, { enabled: true, domain: "acme.freshdesk.com", apiKey: "key" }),
-    ).rejects.toThrow(/Freshdesk add-on/);
+    ).rejects.toThrow(/Ticketing add-on/);
     // Saving the settings switched off is allowed, so nothing is lost.
     await admin.mutation(api.support.updateSettings, { enabled: false, domain: "acme.freshdesk.com" });
   });
@@ -504,7 +504,7 @@ describe("operator grants", () => {
     ).rejects.toThrow(/Choose an add-on/);
     const { grantId } = await operator.mutation(api.billing.addGrant, { slug: "acme", kind: "addon", addon: "freshdesk", endsAt: null, reason: "Partner" });
     let mine = await admin.query(api.billing.mine, {});
-    expect(mine.activeGrants).toMatchObject([{ label: "Freshdesk add-on", endsAt: null }]);
+    expect(mine.activeGrants).toMatchObject([{ label: "Ticketing add-on", endsAt: null }]);
     // The paid Freshdesk add-on is covered by the grant, so it is not billed twice.
     expect(mine.quote?.lines.find((line) => line.key === "freshdesk")).toMatchObject({ chargedMinor: 0, coveredBy: "grant" });
     await t.mutation(internal.billing.processGrants, {});

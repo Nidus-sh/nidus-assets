@@ -1,6 +1,9 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
+import { TICKETING_PROVIDER_LABELS, type TicketingProvider } from "@itam/shared";
+import { Picker } from "@expo/ui";
 import { Stack } from "expo-router";
+import { useState } from "react";
 import { Alert } from "react-native";
 import { TicketRow } from "~/components/tickets";
 import { toolbarIcons } from "~/components/toolbar";
@@ -14,32 +17,75 @@ import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
-/** Freshdesk tickets linked to assets, five-in-90 replacement reviews and recurring issues. */
+/** Support tickets linked to assets across all ticketing providers, replacement reviews, and recurring issues. */
 export default function SupportScreen() {
   const router = useListRouter();
   const isSelected = useIsSelected();
   const theme = useTheme();
   const { can } = useSession();
   const { run } = useRun();
-  const overview = useLive(api.support.overview, {});
+  const [providerFilter, setProviderFilter] = useState<"all" | TicketingProvider>("all");
+  const overview = useLive(api.support.overview, providerFilter === "all" ? {} : { provider: providerFilter });
   const recommend = useMutation(api.support.recommendReplacement);
   const dismiss = useMutation(api.support.dismissReview);
   if (overview.status === "loading") return <Loading />;
   if (overview.status === "error") return <Message icon="warning" title="Couldn't load" message={overview.error} />;
   const o = overview.data;
   const open = o.reviews.filter((review) => review.status === "open");
+  const connected = o.connectedProviders ?? [];
+  const hasConnectedProvider = connected.length > 0 || o.connector.enabled;
+
+  // Build provider filter options from connected providers plus any providers already on tickets.
+  const filterProviders = new Map<TicketingProvider, string>();
+  for (const item of connected) {
+    filterProviders.set(item.provider, item.label);
+  }
+  for (const ticket of o.tickets) {
+    if (ticket.provider) {
+      filterProviders.set(ticket.provider, ticket.providerLabel ?? TICKETING_PROVIDER_LABELS[ticket.provider]);
+    }
+  }
+  if (providerFilter !== "all" && !filterProviders.has(providerFilter)) {
+    filterProviders.set(providerFilter, TICKETING_PROVIDER_LABELS[providerFilter]);
+  }
+  const showFilter = filterProviders.size > 1 || providerFilter !== "all";
+
   return (
     <>
       <ScreenOptions options={{ title: "Support" }} />
       {can("support.write") ? (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button icon={toolbarIcons.link()} accessibilityLabel="Link ticket" onPress={() => router.push("/link-ticket")} />
+          <Stack.Toolbar.Button
+            icon={toolbarIcons.link()}
+            accessibilityLabel="Link ticket"
+            onPress={() =>
+              router.push(
+                routes.linkTicket(providerFilter === "all" ? undefined : { provider: providerFilter }),
+              )
+            }
+          />
         </Stack.Toolbar>
       ) : null}
       <FormScreen>
-        {!o.connector.enabled ? (
+        {!hasConnectedProvider ? (
           <Section>
-            <NavRow icon="info" title="Freshdesk is not connected. An admin can set it up under Admin → Integrations." />
+            <NavRow
+              icon="info"
+              title="No ticketing provider is connected. An admin can set one up under Admin → Integrations."
+            />
+          </Section>
+        ) : null}
+        {showFilter ? (
+          <Section>
+            <Picker
+              selectedValue={providerFilter}
+              onValueChange={(value) => setProviderFilter(String(value) as "all" | TicketingProvider)}
+            >
+              <Picker.Item label="Provider: All" value="all" />
+              {Array.from(filterProviders.entries()).map(([provider, label]) => (
+                <Picker.Item key={provider} label={`Provider: ${label}`} value={provider} />
+              ))}
+            </Picker>
           </Section>
         ) : null}
         {open.length > 0 ? (
@@ -74,7 +120,8 @@ export default function SupportScreen() {
                 key={signal.assetId}
                 title={`${signal.assetTag} · ${signal.assetName}`}
                 value={`${whole(signal.recurringIncidentCount)} ${signal.recurringClassification ?? ""}`.trim()}
-                onPress={() => router.push(routes.asset(signal.assetId))} selected={isSelected(routes.asset(signal.assetId))}
+                onPress={() => router.push(routes.asset(signal.assetId))}
+                selected={isSelected(routes.asset(signal.assetId))}
               />
             ))}
           </Section>

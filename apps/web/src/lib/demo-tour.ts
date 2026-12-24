@@ -53,7 +53,7 @@ export const DEMO_TOUR_STEPS: readonly DemoTourStep[] = [
     path: "/support",
     page: "Support",
     title: "Support",
-    body: "Freshdesk tickets linked to the assets they're about. A laptop with too many hardware tickets gets flagged for replacement.",
+    body: "Support tickets linked to the assets they're about. A laptop with too many hardware tickets gets flagged for replacement.",
   },
   {
     id: "discovery",

@@ -10,6 +10,7 @@ import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
 import { useTrips } from "~/lib/trips";
+import { isTicketingProvider } from "~/lib/ticketing";
 import { useWide } from "~/lib/wide";
 import { DashboardCard, DashboardRow, KpiTile, WideDashboard } from "~/components/wide-home";
 import { RECENT_ICONS, recentHref, useRecents } from "~/lib/recents";
@@ -34,6 +35,14 @@ export default function HomeScreen() {
   const todo = (board.data?.tasks ?? []).filter((task) => task.count > 0);
   const unread = board.data?.alertSummary?.unread ?? 0;
   const openIntegrations = (board.data?.integrations ?? []).filter((item) => item.enabled && item.configured);
+  const integrationHref = (provider: string) =>
+    isTicketingProvider(provider)
+      ? can("support.read")
+        ? routes.support
+        : null
+      : can("discovery.read")
+        ? routes.discovery()
+        : null;
   const taskHref = (key: string) =>
     key === "discovery" ? routes.discovery() : key === "discrepancies" ? routes.inventoryActivity : key === "reviews" ? routes.support : null;
 
@@ -136,15 +145,18 @@ export default function HomeScreen() {
           ) : null}
           {openIntegrations.length > 0 ? (
             <DashboardCard title="Integrations" icon="puzzle">
-              {openIntegrations.map((item) => (
-                <DashboardRow
-                  key={item.provider}
-                  title={item.label}
-                  subtitle={item.lastStatus === "failed" ? item.lastError : undefined}
-                  value={item.lastStatus == null ? "No run yet" : item.lastStatus === "succeeded" ? "Synced" : item.lastStatus.charAt(0).toUpperCase() + item.lastStatus.slice(1)}
-                  onPress={item.provider !== "freshdesk" && can("discovery.read") ? () => router.push(routes.discovery()) : undefined}
-                />
-              ))}
+              {openIntegrations.map((item) => {
+                const href = integrationHref(item.provider);
+                return (
+                  <DashboardRow
+                    key={item.provider}
+                    title={item.label}
+                    subtitle={item.lastStatus === "failed" ? item.lastError : undefined}
+                    value={item.lastStatus == null ? "No run yet" : item.lastStatus === "succeeded" ? "Synced" : item.lastStatus.charAt(0).toUpperCase() + item.lastStatus.slice(1)}
+                    onPress={href ? () => router.push(href) : undefined}
+                  />
+                );
+              })}
             </DashboardCard>
           ) : null}
           <DashboardCard title="Quick actions" icon="bolt">
@@ -263,15 +275,18 @@ export default function HomeScreen() {
 
         {openIntegrations.length > 0 ? (
           <Section title="Integrations">
-            {openIntegrations.map((item) => (
-              <NavRow
-                key={item.provider}
-                title={item.label}
-                subtitle={item.lastStatus === "failed" ? (item.lastError ?? undefined) : undefined}
-                value={item.lastStatus == null ? "No run yet" : item.lastStatus === "succeeded" ? "Synced" : item.lastStatus.charAt(0).toUpperCase() + item.lastStatus.slice(1)}
-                onPress={item.provider !== "freshdesk" && can("discovery.read") ? () => router.push(routes.discovery()) : undefined}
-              />
-            ))}
+            {openIntegrations.map((item) => {
+              const href = integrationHref(item.provider);
+              return (
+                <NavRow
+                  key={item.provider}
+                  title={item.label}
+                  subtitle={item.lastStatus === "failed" ? (item.lastError ?? undefined) : undefined}
+                  value={item.lastStatus == null ? "No run yet" : item.lastStatus === "succeeded" ? "Synced" : item.lastStatus.charAt(0).toUpperCase() + item.lastStatus.slice(1)}
+                  onPress={href ? () => router.push(href) : undefined}
+                />
+              );
+            })}
           </Section>
         ) : null}
 

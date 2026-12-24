@@ -13,6 +13,7 @@ import {
   isDay,
   normalizeCostCenter,
   normalizeProjectCode,
+  normalizeTicketingProvider,
   PROJECT_DESCRIPTION_MAX,
   PROJECT_LOCATIONS_MAX,
   PROJECT_MEMBERS_MAX,
@@ -21,6 +22,7 @@ import {
   projectCodeError,
   projectIsOpen,
   TASK_TITLE_MAX,
+  TICKETING_PROVIDER_LABELS,
   NOTES_MAX,
   validateMoney,
   type CostLine,
@@ -289,9 +291,13 @@ export const links = query({
       for (const link of await linkRows(ctx, project._id, "ticket")) {
         const ticket = await ctx.db.get(link.targetId as Id<"tickets">);
         if (!ticket || ticket.tenantId !== tenantId) continue;
+        const provider = normalizeTicketingProvider(ticket.provider);
         tickets.push({
           linkId: link._id,
           ticketId: ticket._id,
+          provider,
+          providerLabel: TICKETING_PROVIDER_LABELS[provider],
+          externalTicketId: ticket.freshdeskTicketId,
           freshdeskTicketId: ticket.freshdeskTicketId,
           subject: ticket.subject,
           status: ticket.status,
@@ -719,9 +725,28 @@ export const ticketOptions = query({
     const needle = args.search?.trim().toLowerCase() ?? "";
     return {
       tickets: rows
-        .filter((row) => !needle || row.subject.toLowerCase().includes(needle) || row.freshdeskTicketId.includes(needle))
+        .filter((row) => {
+          if (!needle) return true;
+          const provider = normalizeTicketingProvider(row.provider);
+          return (
+            row.subject.toLowerCase().includes(needle) ||
+            row.freshdeskTicketId.toLowerCase().includes(needle) ||
+            TICKETING_PROVIDER_LABELS[provider].toLowerCase().includes(needle)
+          );
+        })
         .slice(0, 25)
-        .map((row) => ({ id: row._id, number: row.freshdeskTicketId, subject: row.subject, status: row.status })),
+        .map((row) => {
+          const provider = normalizeTicketingProvider(row.provider);
+          return {
+            id: row._id,
+            provider,
+            providerLabel: TICKETING_PROVIDER_LABELS[provider],
+            externalTicketId: row.freshdeskTicketId,
+            number: row.freshdeskTicketId,
+            subject: row.subject,
+            status: row.status,
+          };
+        }),
     };
   },
 });

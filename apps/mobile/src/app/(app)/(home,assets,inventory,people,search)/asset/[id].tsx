@@ -19,6 +19,7 @@ import { useRecents } from "~/lib/recents";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { statusColor, useTheme } from "~/lib/theme";
+import { formatTicketNumber, openInProviderLabel, ticketingProviderLabel } from "~/lib/ticketing";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
@@ -57,6 +58,7 @@ export default function AssetDetailScreen() {
   const uploadUrl = useMutation(api.attachments.generateUploadUrl);
   const record = useMutation(api.attachments.record);
   const classify = useMutation(api.support.classify);
+  const unlinkTicket = useMutation(api.support.unlinkAsset);
   const undoReturn = useMutation(api.leaseReturns.undoReturn);
   const undoDisposal = useMutation(api.maintenance.undoDisposal);
 
@@ -456,7 +458,10 @@ export default function AssetDetailScreen() {
           </Section>
         ) : null}
 
-        {tickets.data && (tickets.data.tickets.length > 0 || tickets.data.connector.connected) ? (
+        {tickets.data &&
+        (tickets.data.tickets.length > 0 ||
+          (tickets.data.connectedProviders?.length ?? 0) > 0 ||
+          tickets.data.connector.connected) ? (
           <Section title="Tickets">
             {tickets.data.reviews
               .filter((review) => review.status === "open")
@@ -469,35 +474,104 @@ export default function AssetDetailScreen() {
                 />
               ))}
             {tickets.data.tickets.length === 0 ? <InfoRow label="No linked tickets" value="" /> : null}
-            {tickets.data.tickets.map((ticket) => (
+            {tickets.data.tickets.map((ticket) => {
+              const ticketNum = formatTicketNumber(ticket.external.ticketId ?? ticket.external.freshdeskTicketId, ticket.provider);
+              const providerName = ticketingProviderLabel(ticket.provider, ticket.providerLabel);
+              const href = ticket.href ?? ticket.external.url ?? null;
+              const assetLink = ticket.itam.links.find((link) => link.assetId === assetId);
+              return (
+                <NavRow
+                  key={ticket.id}
+                  title={ticket.external.subject}
+                  subtitle={[
+                    providerName,
+                    ticketNum,
+                    TICKET_CLASSIFICATION_LABELS[ticket.itam.classification],
+                    formatDateTime(ticket.external.openedAt),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  onPress={
+                    href || can("support.write")
+                      ? () =>
+                          Alert.alert(ticket.external.subject, `${providerName} · ${ticketNum}`, [
+                            ...(href
+                              ? [{ text: openInProviderLabel(ticket.provider, ticket.providerLabel), onPress: () => void Linking.openURL(href) }]
+                              : []),
+                            ...(can("support.write")
+                              ? TICKET_CLASSIFICATIONS.filter((value) => value !== "unclassified").map((value) => ({
+                                  text: `Mark as ${TICKET_CLASSIFICATION_LABELS[value]}`,
+                                  onPress: () => void run(() => classify({ ticketId: ticket.id, classification: value })),
+                                }))
+                              : []),
+                            ...(can("support.write") && assetLink
+                              ? [
+                                  {
+                                    text: "Unlink from asset",
+                                    style: "destructive" as const,
+                                    onPress: () => void run(() => unlinkTicket({ linkId: assetLink.id })),
+                                  },
+                                ]
+                              : []),
+                            { text: "Cancel", style: "cancel" as const },
+                          ])
+                      : undefined
+                  }
+                />
+              );
+            })}
+            {can("support.write") && (tickets.data.connectedProviders ?? []).some((provider) => provider.supportsCreate) ? (
               <NavRow
-                key={ticket.id}
-                title={ticket.external.subject}
-                subtitle={[
-                  `#${ticket.external.freshdeskTicketId}`,
-                  TICKET_CLASSIFICATION_LABELS[ticket.itam.classification],
-                  formatDateTime(ticket.external.openedAt),
-                ].join(" · ")}
-                onPress={
-                  can("support.write")
-                    ? () =>
-                        Alert.alert("Classify ticket", ticket.external.subject, [
-                          ...TICKET_CLASSIFICATIONS.filter((value) => value !== "unclassified").map((value) => ({
-                            text: TICKET_CLASSIFICATION_LABELS[value],
-                            onPress: () => void run(() => classify({ ticketId: ticket.id, classification: value })),
-                          })),
-                          { text: "Cancel", style: "cancel" as const },
-                        ])
-                    : undefined
+                icon="add"
+                title="Open a ticket"
+                onPress={() =>
+                  router.push(routes.createTicket({ assetId, assetTag: a.assetTag, assetName: a.name }))
                 }
               />
-            ))}
+            ) : null}
             {can("support.write") ? (
-              <NavRow icon="link" title="Link a ticket" onPress={() => router.push({ pathname: "/link-ticket", params: { assetTag: a.assetTag } })} />
+              <NavRow icon="link" title="Link a ticket" onPress={() => router.push(routes.linkTicket({ assetTag: a.assetTag }))} />
             ) : null}
-            {tickets.data.connector.newTicketUrl ? (
-              <NavRow icon="add" title="New Freshdesk ticket" onPress={() => void Linking.openURL(tickets.data!.connector.newTicketUrl!)} />
-            ) : null}
+            {(() => {
+              const portalProviders = (tickets.data!.connectedProviders ?? []).filter((provider) => provider.newTicketUrl);
+              if (portalProviders.length === 1) {
+                const only = portalProviders[0];
+                return (
+                  <NavRow
+                    icon="link"
+                    title={`New ${only.label} ticket`}
+                    onPress={() => void Linking.openURL(only.newTicketUrl!)}
+                  />
+                );
+              }
+              if (portalProviders.length > 1) {
+                return (
+                  <NavRow
+                    icon="link"
+                    title="New ticket in portal"
+                    onPress={() =>
+                      Alert.alert("Open new ticket in…", undefined, [
+                        ...portalProviders.map((provider) => ({
+                          text: provider.label,
+                          onPress: () => void Linking.openURL(provider.newTicketUrl!),
+                        })),
+                        { text: "Cancel", style: "cancel" as const },
+                      ])
+                    }
+                  />
+                );
+              }
+              if (tickets.data!.connector.newTicketUrl) {
+                return (
+                  <NavRow
+                    icon="link"
+                    title="New Freshdesk ticket"
+                    onPress={() => void Linking.openURL(tickets.data!.connector.newTicketUrl!)}
+                  />
+                );
+              }
+              return null;
+            })()}
           </Section>
         ) : null}
 

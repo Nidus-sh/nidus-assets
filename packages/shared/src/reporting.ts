@@ -115,7 +115,7 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
   {
     key: "integration_failed",
     label: "Integration failure",
-    description: "One alert per failed Intune, Datto, or Freshdesk sync run.",
+    description: "One alert per failed device discovery or ticketing sync run.",
     severity: "urgent",
     email: true,
     teams: true,

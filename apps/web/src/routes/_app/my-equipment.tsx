@@ -14,6 +14,7 @@ import {
   type EquipmentRequestStatus,
   type EquipmentRequestUrgency,
   type ProblemReportChannel,
+  type TicketingProvider,
 } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
@@ -80,6 +81,7 @@ function MyEquipmentPage() {
 
   const [problemAsset, setProblemAsset] = useState<{ assetId: Id<"assets">; assetTag: string; name: string } | null>(null);
   const [problemChannel, setProblemChannel] = useState<ProblemReportChannel>("repair");
+  const [problemProvider, setProblemProvider] = useState<TicketingProvider | "">("");
   const [problemSummary, setProblemSummary] = useState("");
   const [problemDetails, setProblemDetails] = useState("");
   const [problemBusy, setProblemBusy] = useState(false);
@@ -105,9 +107,16 @@ function MyEquipmentPage() {
     setRequestOpen(true);
   }
 
+  const ticketingProviders = data.problemReporting.ticketingProviders;
+  const ticketingAvailable = data.problemReporting.ticketingAvailable || data.problemReporting.freshdeskAvailable;
+  const activeTicketingProvider =
+    ticketingProviders.find((item) => item.provider === problemProvider) ?? ticketingProviders[0] ?? null;
+
   function openProblemDialog(target: { assetId: Id<"assets">; assetTag: string; name: string }) {
     setProblemAsset(target);
-    setProblemChannel(data?.problemReporting.freshdeskAvailable && !data.problemReporting.maintenanceOn ? "freshdesk" : "repair");
+    const defaultToTicket = ticketingAvailable && !data?.problemReporting.maintenanceOn;
+    setProblemChannel(defaultToTicket ? "ticket" : "repair");
+    setProblemProvider(ticketingProviders[0]?.provider ?? "");
     setProblemSummary("");
     setProblemDetails("");
   }
@@ -597,6 +606,9 @@ function MyEquipmentPage() {
               void reportProblem({
                 assetId: problemAsset.assetId,
                 channel: problemChannel,
+                ...(problemChannel !== "repair" && activeTicketingProvider
+                  ? { provider: activeTicketingProvider.provider }
+                  : {}),
                 summary: problemSummary,
                 ...(problemDetails.trim() ? { details: problemDetails.trim() } : {}),
               })
@@ -609,24 +621,45 @@ function MyEquipmentPage() {
             }}
           >
             <FieldGroup>
-              {data.problemReporting.freshdeskAvailable ? (
-                <Field>
-                  <FieldLabel htmlFor="problem-channel">Send to</FieldLabel>
-                  <OptionSelect
-                    id="problem-channel"
-                    value={problemChannel}
-                    onValueChange={(value) => setProblemChannel(value as ProblemReportChannel)}
-                    options={[
-                      { value: "repair", label: PROBLEM_REPORT_CHANNEL_LABELS.repair },
-                      { value: "freshdesk", label: PROBLEM_REPORT_CHANNEL_LABELS.freshdesk },
-                    ]}
-                  />
-                  <FieldDescription>
-                    {problemChannel === "freshdesk"
-                      ? "Creates a Freshdesk ticket linked to this asset and alerts IT."
-                      : "Opens a repair record on this asset and notifies IT."}
-                  </FieldDescription>
-                </Field>
+              {ticketingAvailable ? (
+                <>
+                  <Field>
+                    <FieldLabel htmlFor="problem-channel">Send to</FieldLabel>
+                    <OptionSelect
+                      id="problem-channel"
+                      value={problemChannel}
+                      onValueChange={(value) => setProblemChannel(value as ProblemReportChannel)}
+                      options={[
+                        { value: "repair", label: PROBLEM_REPORT_CHANNEL_LABELS.repair },
+                        {
+                          value: "ticket",
+                          label:
+                            ticketingProviders.length === 1
+                              ? `${ticketingProviders[0]!.label} ticket`
+                              : PROBLEM_REPORT_CHANNEL_LABELS.ticket,
+                        },
+                      ]}
+                    />
+                    <FieldDescription>
+                      {problemChannel === "repair"
+                        ? "Opens a repair record on this asset and notifies IT."
+                        : activeTicketingProvider
+                          ? `Creates a ${activeTicketingProvider.label} ticket linked to this asset and alerts IT.`
+                          : "Creates a support ticket linked to this asset and alerts IT."}
+                    </FieldDescription>
+                  </Field>
+                  {problemChannel !== "repair" && ticketingProviders.length > 1 ? (
+                    <Field>
+                      <FieldLabel htmlFor="problem-provider">Ticketing system</FieldLabel>
+                      <OptionSelect
+                        id="problem-provider"
+                        value={activeTicketingProvider?.provider ?? ""}
+                        onValueChange={(value) => setProblemProvider(value as TicketingProvider)}
+                        options={ticketingProviders.map((item) => ({ value: item.provider, label: item.label }))}
+                      />
+                    </Field>
+                  ) : null}
+                </>
               ) : (
                 <p className="text-sm text-muted-foreground">
                   This opens a repair record on the asset and notifies IT.

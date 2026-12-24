@@ -35,7 +35,7 @@ export default function AdminScreen() {
         </Section>
         <Section title="Connections">
           <NavRow icon="bank" title="Microsoft Entra" onPress={() => router.push(routes.adminPage("entra"))} selected={isSelected(routes.adminPage("entra"))} />
-          <NavRow icon="discovery" title="Device sources and Freshdesk" onPress={() => router.push(routes.adminPage("integrations"))} selected={isSelected(routes.adminPage("integrations"))} />
+          <NavRow icon="discovery" title="Device sources and ticketing" onPress={() => router.push(routes.adminPage("integrations"))} selected={isSelected(routes.adminPage("integrations"))} />
         </Section>
         <Section>
           <NavRow icon="idea" title="Feature requests" onPress={() => router.push(routes.adminPage("feature-requests"))} selected={isSelected(routes.adminPage("feature-requests"))} />

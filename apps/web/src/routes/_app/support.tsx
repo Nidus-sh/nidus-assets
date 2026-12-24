@@ -6,8 +6,11 @@ import {
   RELIABILITY_WINDOW_DAYS,
   TICKET_CLASSIFICATION_LABELS,
   TICKET_CLASSIFICATIONS,
+  TICKETING_PROVIDER_LABELS,
+  TICKETING_PROVIDERS,
   readConvexError,
   type TicketClassification,
+  type TicketingProvider,
 } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
@@ -37,6 +40,12 @@ import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import {
+  TICKETING_PROVIDER_COPY,
+  defaultTicketingProvider,
+  formatTicketRef,
+  summarizeConnectedProviders,
+} from "~/lib/ticketing";
 
 export const Route = createFileRoute("/_app/support")({
   component: SupportPage,
@@ -50,6 +59,7 @@ function SupportPage() {
   const [tab, setTab] = useState("tickets");
   const [linking, setLinking] = useState(false);
   const [search, setSearch] = useState("");
+  const [providerFilter, setProviderFilter] = useState<TicketingProvider | "">("");
   const [classification, setClassification] = useState<TicketClassification | "">("");
   const [unmatchedOnly, setUnmatchedOnly] = useState(false);
 
@@ -60,7 +70,7 @@ function SupportPage() {
     return (
       <Alert>
         <AlertTitle>Support is closed</AlertTitle>
-        <AlertDescription>Linked Freshdesk tickets require the support read permission.</AlertDescription>
+        <AlertDescription>Linked support tickets require the support read permission.</AlertDescription>
       </Alert>
     );
   }
@@ -71,12 +81,14 @@ function SupportPage() {
   const term = search.trim().toLowerCase();
   const tickets = overview.tickets
     .filter((ticket) => !unmatchedOnly || ticket.itam.links.length === 0)
+    .filter((ticket) => !providerFilter || ticket.provider === providerFilter)
     .filter((ticket) => !classification || ticket.itam.classification === classification)
     .filter(
       (ticket) =>
         !term ||
         ticket.external.subject.toLowerCase().includes(term) ||
-        ticket.external.freshdeskTicketId.includes(term) ||
+        ticket.external.ticketId.toLowerCase().includes(term) ||
+        ticket.providerLabel.toLowerCase().includes(term) ||
         ticket.itam.links.some((link) => link.assetTag.toLowerCase().includes(term)),
     );
 
@@ -84,7 +96,7 @@ function SupportPage() {
     <Page>
       <PageHeader
         title="Support"
-        description={`Freshdesk tickets linked to assets. ${RELIABILITY_QUALIFYING_THRESHOLD} hardware tickets in ${RELIABILITY_WINDOW_DAYS} days opens a replacement review.`}
+        description={`Support tickets linked to assets. ${RELIABILITY_QUALIFYING_THRESHOLD} hardware tickets in ${RELIABILITY_WINDOW_DAYS} days opens a replacement review.`}
         actions={
           <>
             {overview.sampleAllowed ? <SampleButton tags={overview.fixtureTags} canWrite={canWrite} /> : null}
@@ -102,7 +114,7 @@ function SupportPage() {
         <StatTile
           label="Tickets"
           value={overview.tickets.length}
-          hint={overview.connector.enabled ? "Freshdesk import on" : "Freshdesk import off"}
+          hint={summarizeConnectedProviders(overview.connectedProviders, overview.connector.enabled)}
           onClick={() => {
             setTab("tickets");
             setUnmatchedOnly(false);
@@ -151,7 +163,16 @@ function SupportPage() {
 
         <TabsContent value="tickets" className="flex flex-col gap-3">
           <Toolbar>
-            <SearchInput value={search} onChange={setSearch} placeholder="Search subject, ticket, or tag" />
+            <SearchInput value={search} onChange={setSearch} placeholder="Search subject, ticket, provider, or tag" />
+            <FilterSelect
+              ariaLabel="Provider"
+              value={providerFilter}
+              onValueChange={(value) => setProviderFilter(value as TicketingProvider | "")}
+              options={[
+                { value: "", label: "Any provider" },
+                ...TICKETING_PROVIDERS.map((value) => ({ value, label: TICKETING_PROVIDER_LABELS[value] })),
+              ]}
+            />
             <FilterSelect
               ariaLabel="Classification"
               value={classification}
@@ -176,68 +197,74 @@ function SupportPage() {
                 {tickets.length === 0 ? (
                   <TableMessage colSpan={4}>
                     {overview.tickets.length === 0
-                      ? "No Freshdesk tickets are stored for this company yet."
+                      ? "No support tickets are stored for this company yet."
                       : "No ticket matches these filters."}
                   </TableMessage>
                 ) : (
-                  tickets.map((ticket) => (
-                    <TableRow key={ticket.id}>
-                      <TableCell className="whitespace-normal">
-                        <div className="flex flex-col gap-0.5">
-                          <span className="font-medium">{ticket.external.subject}</span>
-                          <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                            {ticket.external.url ? (
-                              <a
-                                href={ticket.external.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 font-mono hover:underline"
-                              >
-                                #{ticket.external.freshdeskTicketId}
-                                <ExternalLink className="size-3" />
-                              </a>
-                            ) : (
-                              <span className="font-mono">#{ticket.external.freshdeskTicketId}</span>
-                            )}
-                            <TicketStatus status={ticket.external.status} />
-                            {ticket.itam.origin === "manual" ? <span>Linked by hand</span> : null}
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="whitespace-normal">
-                        {ticket.itam.links.length === 0 ? (
-                          <span className="text-sm text-muted-foreground">
-                            {ticket.itam.assetTagsSeen.length === 0
-                              ? "—"
-                              : `Unmatched ${ticket.itam.assetTagsSeen.join(", ")}`}
-                          </span>
-                        ) : (
-                          <div className="flex flex-col gap-1">
-                            {ticket.itam.links.map((link) => (
-                              <Link
-                                key={link.id}
-                                to="/assets/$assetId"
-                                params={{ assetId: link.assetId }}
-                                className="font-mono text-sm hover:underline"
-                              >
-                                {link.assetTag}
-                              </Link>
-                            ))}
+                  tickets.map((ticket) => {
+                    const ticketRef = formatTicketRef(ticket.provider, ticket.external.ticketId);
+                    return (
+                      <TableRow key={ticket.id}>
+                        <TableCell className="whitespace-normal">
+                          <div className="flex flex-col gap-0.5">
+                            <span className="font-medium">{ticket.external.subject}</span>
+                            <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                              <Badge variant="outline" className="font-normal">
+                                {ticket.providerLabel}
+                              </Badge>
+                              {ticket.external.url ? (
+                                <a
+                                  href={ticket.external.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 font-mono hover:underline"
+                                >
+                                  {ticketRef}
+                                  <ExternalLink className="size-3" />
+                                </a>
+                              ) : (
+                                <span className="font-mono">{ticketRef}</span>
+                              )}
+                              <TicketStatus status={ticket.external.status} />
+                              {ticket.itam.origin === "manual" ? <span>Linked by hand</span> : null}
+                            </span>
                           </div>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <ClassifyControl
-                          ticketId={ticket.id}
-                          classification={ticket.itam.classification}
-                          canWrite={canWrite}
-                        />
-                      </TableCell>
-                      <TableCell className="hidden text-right text-muted-foreground sm:table-cell">
-                        {formatDate(ticket.external.openedAt)}
-                      </TableCell>
-                    </TableRow>
-                  ))
+                        </TableCell>
+                        <TableCell className="whitespace-normal">
+                          {ticket.itam.links.length === 0 ? (
+                            <span className="text-sm text-muted-foreground">
+                              {ticket.itam.assetTagsSeen.length === 0
+                                ? "—"
+                                : `Unmatched ${ticket.itam.assetTagsSeen.join(", ")}`}
+                            </span>
+                          ) : (
+                            <div className="flex flex-col gap-1">
+                              {ticket.itam.links.map((link) => (
+                                <Link
+                                  key={link.id}
+                                  to="/assets/$assetId"
+                                  params={{ assetId: link.assetId }}
+                                  className="font-mono text-sm hover:underline"
+                                >
+                                  {link.assetTag}
+                                </Link>
+                              ))}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <ClassifyControl
+                            ticketId={ticket.id}
+                            classification={ticket.itam.classification}
+                            canWrite={canWrite}
+                          />
+                        </TableCell>
+                        <TableCell className="hidden text-right text-muted-foreground sm:table-cell">
+                          {formatDate(ticket.external.openedAt)}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
@@ -316,9 +343,9 @@ function SupportPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Link a ticket</DialogTitle>
-            <DialogDescription>Attach a Freshdesk ticket to an asset that already exists in this company.</DialogDescription>
+            <DialogDescription>Attach a support ticket to an asset that already exists in this company.</DialogDescription>
           </DialogHeader>
-          <ManualLinkForm connected={overview.connector.enabled} onDone={() => setLinking(false)} />
+          <ManualLinkForm connectedProviders={overview.connectedProviders} onDone={() => setLinking(false)} />
         </DialogContent>
       </Dialog>
     </Page>
@@ -355,25 +382,43 @@ function SampleButton({ tags, canWrite }: { tags: { link: string; review: string
   );
 }
 
-function ManualLinkForm({ connected, onDone }: { connected: boolean; onDone: () => void }) {
+function ManualLinkForm({
+  connectedProviders,
+  onDone,
+}: {
+  connectedProviders: ReadonlyArray<{ provider: TicketingProvider; label: string }>;
+  onDone: () => void;
+}) {
   const linkManual = useAction(api.support.linkManual);
+  const [provider, setProvider] = useState<TicketingProvider>(() => defaultTicketingProvider(connectedProviders));
   const [ticketId, setTicketId] = useState("");
   const [subject, setSubject] = useState("");
   const [assetTag, setAssetTag] = useState("");
   const [pending, setPending] = useState(false);
+
+  const connected = connectedProviders.some((item) => item.provider === provider);
+  const providerLabel = TICKETING_PROVIDER_LABELS[provider];
+  const placeholder = TICKETING_PROVIDER_COPY[provider].ticketPlaceholder;
   const ready = ticketId.trim() && assetTag.trim() && (connected || subject.trim());
+
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
         setPending(true);
-        void linkManual({ freshdeskTicketId: ticketId, assetTag, ...(subject.trim() ? { subject } : {}) })
+        void linkManual({
+          provider,
+          externalTicketId: ticketId,
+          assetTag,
+          ...(subject.trim() ? { subject } : {}),
+        })
           .then((result) => {
+            const ref = formatTicketRef(result.provider, result.externalTicketId);
             toast.success(
               result.linked
-                ? `Linked #${result.freshdeskTicketId}: ${result.subject} (${result.status})`
-                : `#${result.freshdeskTicketId} was already linked`,
+                ? `Linked ${ref}: ${result.subject} (${result.status})`
+                : `${ref} was already linked`,
             );
             onDone();
           })
@@ -381,6 +426,20 @@ function ManualLinkForm({ connected, onDone }: { connected: boolean; onDone: () 
           .finally(() => setPending(false));
       }}
     >
+      <Field>
+        <FieldLabel htmlFor="manual-provider">Ticketing provider</FieldLabel>
+        <OptionSelect
+          id="manual-provider"
+          value={provider}
+          onValueChange={(value) => setProvider(value as TicketingProvider)}
+          options={TICKETING_PROVIDERS.map((value) => ({
+            value,
+            label: connectedProviders.some((item) => item.provider === value)
+              ? `${TICKETING_PROVIDER_LABELS[value]} (connected)`
+              : TICKETING_PROVIDER_LABELS[value],
+          }))}
+        />
+      </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field>
           <FieldLabel htmlFor="manual-ticket">Ticket number or link</FieldLabel>
@@ -389,7 +448,7 @@ function ManualLinkForm({ connected, onDone }: { connected: boolean; onDone: () 
             value={ticketId}
             onChange={(event) => setTicketId(event.target.value)}
             className="font-mono"
-            placeholder="1234"
+            placeholder={placeholder}
           />
         </Field>
         <Field>
@@ -404,18 +463,20 @@ function ManualLinkForm({ connected, onDone }: { connected: boolean; onDone: () 
       </div>
       {connected ? (
         <p className="text-sm text-muted-foreground">
-          Nidus reads the subject and status from Freshdesk and refuses a ticket it cannot find.
+          Nidus reads the subject and status from {providerLabel} and refuses a ticket it cannot find.
         </p>
       ) : (
         <Field>
           <FieldLabel htmlFor="manual-subject">Subject</FieldLabel>
           <Input id="manual-subject" value={subject} onChange={(event) => setSubject(event.target.value)} />
-          <FieldDescription>Freshdesk is not connected, so Nidus cannot read the ticket. Type its subject.</FieldDescription>
+          <FieldDescription>
+            {providerLabel} is not connected, so Nidus cannot read the ticket. Type its subject.
+          </FieldDescription>
         </Field>
       )}
       <div className="flex justify-end">
         <Button type="submit" disabled={pending || !ready}>
-          {pending ? "Checking Freshdesk…" : "Link ticket"}
+          {pending ? (connected ? `Checking ${providerLabel}…` : "Linking…") : "Link ticket"}
         </Button>
       </div>
     </form>

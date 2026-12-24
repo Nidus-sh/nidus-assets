@@ -288,7 +288,7 @@ describe("export jobs", () => {
     });
     const tickets = await finished(t, (await admin.mutation(api.dataExports.start, { kind: "tickets" })).jobId);
     expect(tickets.rows).toEqual([
-      ["4021", "'-Screen flickers", "open", "hardware", "2026-11-01T09:00:00Z", "sam@example.com", "webhook_new", "LT-9", ""],
+      ["4021", "'-Screen flickers", "open", "hardware", "2026-11-01T09:00:00Z", "sam@example.com", "webhook_new", "LT-9", "", "Freshdesk"],
     ]);
 
     const locations = await finished(t, (await admin.mutation(api.dataExports.start, { kind: "locations" })).jobId);

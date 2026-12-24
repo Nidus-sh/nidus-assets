@@ -39,7 +39,7 @@ export function TenetFields({
           }
         />
       </TenetCard>
-      <TenetCard title="Freshdesk">
+      <TenetCard title="Ticketing">
         <NumberField
           id={`${idPrefix}-window-days`}
           label="Window days"
