@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Validates the Nidus Agent Plugin 1.0.0 package and writes a clean,
- * ready-to-upload ZIP to `plugins/openai-nidus/dist/nidus-openai-plugin.zip`.
+ * Build Agent Plugins 1.0.0 archives for public submission, local Desktop
+ * testing and, with a registered app ID, private hosted use. See SUBMISSION.md.
  *
  * Usage:
  *   node plugins/openai-nidus/build-zip.mjs
@@ -14,7 +14,10 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pluginDir = path.join(here, "plugin");
 const distDir = path.join(here, "dist");
-const outZip = path.join(distDir, "nidus-openai-plugin.zip");
+const appId = process.env.NIDUS_OPENAI_APP_ID?.trim();
+if (appId && !/^asdk_app_[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(appId)) {
+  fail("NIDUS_OPENAI_APP_ID must be the registered Nidus app ID (asdk_app_…), not a plugin ID or URL");
+}
 
 function fail(message) {
   console.error(`Plugin validation failed: ${message}`);
@@ -30,8 +33,17 @@ function readJson(filePath) {
   }
 }
 
-// 1. Validate plugin.json against Agent Plugins 1.0.0 schema
-const manifest = readJson(path.join(pluginDir, "plugin.json"));
+// Pin both declarations to the version accepted by ChatGPT's New Plugin uploader.
+// https://developers.openai.com/plugins/build/plugins
+function readManifest(kind) {
+  const data = readJson(path.join(pluginDir, `${kind}.json`));
+  const schema = `https://agent-plugins.org/schemas/1.0.0/${kind}.schema.json`;
+  if (data?.$schema !== schema) fail(`${kind}.json $schema must be ${schema}`);
+  return data;
+}
+
+// 1. Check portable metadata and OpenAI listing fields.
+const manifest = readManifest("plugin");
 const allowedManifestKeys = new Set([
   "$schema",
   "name",
@@ -47,17 +59,25 @@ const allowedManifestKeys = new Set([
 for (const key of Object.keys(manifest)) {
   if (!allowedManifestKeys.has(key)) fail(`Unexpected key in plugin.json: "${key}"`);
 }
-if (manifest.$schema !== "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json") {
-  fail(`plugin.json $schema must be https://agent-plugins.org/schemas/1.0.0/plugin.schema.json`);
-}
 if (typeof manifest.name !== "string" || !/^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(manifest.name)) {
   fail(`plugin.json name "${manifest.name}" does not match Agent Plugins 1.0.0 pattern`);
 }
 
 // Validate OpenAI extension interface & asset references resolve inside pluginDir
+if (manifest.extensions?.["com.openai"]?.apps != null) {
+  fail("Keep private app references out of the public submission manifest");
+}
+const onboarding = manifest.extensions?.["com.openai"]?.onboardingSkill;
+if (!/^\.\/skills\/[a-z0-9-]+\/SKILL\.md$/.test(onboarding) || !fs.existsSync(path.join(pluginDir, onboarding))) {
+  fail("onboardingSkill must point to a packaged skill");
+}
 const openaiInterface = manifest.extensions?.["com.openai"]?.interface;
 if (!openaiInterface || typeof openaiInterface !== "object") {
   fail(`plugin.json is missing extensions["com.openai"].interface`);
+}
+const subtitle = openaiInterface.shortDescription;
+if (typeof subtitle !== "string" || !subtitle.trim() || subtitle.length > 30) {
+  fail("OpenAI shortDescription must contain 1 to 30 characters");
 }
 for (const field of ["composerIcon", "logo"]) {
   const rel = openaiInterface[field];
@@ -70,13 +90,10 @@ for (const field of ["composerIcon", "logo"]) {
   }
 }
 
-// 2. Validate mcp.json against Agent Plugins 1.0.0 MCP schema
-const mcp = readJson(path.join(pluginDir, "mcp.json"));
+// 2. Check the remote server and OpenAI OAuth extension.
+const mcp = readManifest("mcp");
 for (const key of Object.keys(mcp)) {
   if (key !== "$schema" && key !== "mcpServers") fail(`Unexpected key in mcp.json: "${key}"`);
-}
-if (mcp.$schema !== "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json") {
-  fail(`mcp.json $schema must be https://agent-plugins.org/schemas/1.0.0/mcp.schema.json`);
 }
 if (!mcp.mcpServers || typeof mcp.mcpServers !== "object" || Object.keys(mcp.mcpServers).length === 0) {
   fail(`mcp.json must declare at least one server in mcpServers`);
@@ -93,6 +110,9 @@ for (const [serverName, cfg] of Object.entries(mcp.mcpServers)) {
   const auth = cfg.extensions?.["com.openai"]?.auth;
   if (!auth || auth.type !== "oauth" || !auth.authorizationUrl || !auth.tokenUrl) {
     fail(`mcpServers.${serverName}.extensions["com.openai"].auth must declare OAuth endpoints`);
+  }
+  if (auth.client?.mode !== "cimd" || Object.keys(auth.client).length !== 1) {
+    fail(`Server "${serverName}" must declare only mode "cimd" in auth.client`);
   }
 }
 
@@ -111,14 +131,45 @@ if (fs.existsSync(skillsDir)) {
   }
 }
 
-// 4. Build clean ZIP with plugin.json at the ZIP root
+// 4. The public portal requires explicit OAuth metadata. ChatGPT Desktop
+// 26.1218 rejects server extensions and discovers OAuth from the HTTP 401.
+// Keep the source intact and package only the transport fields for Desktop.
+const desktopMcp = {
+  $schema: mcp.$schema,
+  mcpServers: Object.fromEntries(
+    Object.entries(mcp.mcpServers).map(([name, { type, url }]) => [name, { type, url }]),
+  ),
+};
+
+// The portal creates its own app mapping. A private hosted install instead
+// references the existing registration and must not launch a second MCP client.
+const builds = [
+  ["nidus-openai-plugin.zip", "mcp.json", mcp],
+  ["nidus-desktop.zip", "mcp.json", desktopMcp],
+];
+if (appId) {
+  builds.push(["nidus-hosted.zip", ".app.json", { apps: { nidus: { id: appId, required: true } } }]);
+}
+
 fs.mkdirSync(distDir, { recursive: true });
-if (fs.existsSync(outZip)) fs.unlinkSync(outZip);
-
-execFileSync("zip", ["-r", "-X", outZip, ".", "-x", "*.DS_Store", "__MACOSX/*"], {
-  cwd: pluginDir,
-  stdio: "inherit",
-});
-
-const stat = fs.statSync(outZip);
-console.log(`\nBuilt ${outZip} (${stat.size} bytes)`);
+const staging = fs.mkdtempSync(path.join(distDir, "build-"));
+try {
+  const bundle = path.join(staging, "plugin");
+  fs.cpSync(pluginDir, bundle, { recursive: true });
+  for (const [filename, connection, config] of builds) {
+    const archive = path.join(staging, filename);
+    const packaged = structuredClone(manifest);
+    if (connection === ".app.json") packaged.extensions["com.openai"].apps = "./.app.json";
+    fs.writeFileSync(path.join(bundle, "plugin.json"), JSON.stringify(packaged, null, 2) + "\n");
+    fs.writeFileSync(path.join(bundle, connection), JSON.stringify(config, null, 2) + "\n");
+    execFileSync("zip", ["-qrX", archive, "plugin.json", connection, "assets", "skills", "-x", "*.DS_Store"], {
+      cwd: bundle,
+    });
+    execFileSync("unzip", ["-tq", archive]);
+    const target = path.join(distDir, filename);
+    fs.renameSync(archive, target);
+    console.log(`Built ${target} (${fs.statSync(target).size} bytes)`);
+  }
+} finally {
+  fs.rmSync(staging, { recursive: true, force: true });
+}

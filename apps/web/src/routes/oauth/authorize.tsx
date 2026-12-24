@@ -1,38 +1,21 @@
 import { api } from "@itam/convex/api";
 import { API_SCOPE_LABELS, readConvexError, type ApiScope } from "@itam/shared";
-import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { useAction, useConvexAuth, useMutation, useQuery_experimental as useQueryState } from "convex/react";
 import { LogOut, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CheckField } from "~/components/check-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
+import { authClient } from "~/lib/auth-client";
+import { buildReturnPath, consentSession, needsOAuthSignIn, type AuthorizeSearch } from "~/lib/oauth-consent";
+import { clearClientRootAuth } from "~/lib/root-context-cache";
 import { signInRedirectSearch } from "~/lib/sign-in-company";
 import { signOutAndGo } from "~/lib/sign-out";
 
-type AuthorizeSearch = {
-  client_id?: string;
-  redirect_uri?: string;
-  response_type?: string;
-  scope?: string;
-  state?: string;
-  code_challenge?: string;
-  code_challenge_method?: string;
-  resource?: string;
-};
-
 function readStr(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
-
-function buildReturnPath(search: AuthorizeSearch): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(search)) {
-    if (typeof value === "string" && value) params.set(key, value);
-  }
-  const qs = params.toString();
-  return qs ? `/oauth/authorize?${qs}` : "/oauth/authorize";
 }
 
 export const Route = createFileRoute("/oauth/authorize")({
@@ -59,12 +42,62 @@ export const Route = createFileRoute("/oauth/authorize")({
 });
 
 function OAuthAuthorizePage() {
+  // This route sits outside AccessGate. Wait for the browser's Convex session
+  // before mounting any query that requires a company user.
+  const session = consentSession(useConvexAuth());
+  if (session === "loading") {
+    return (
+      <main className="flex min-h-dvh items-center justify-center gap-2 text-sm text-muted-foreground">
+        <Spinner /> Checking your Nidus session…
+      </main>
+    );
+  }
+  if (session === "sign-in") return <ReturnToSignIn />;
+  return <AuthorizationForm />;
+}
+
+function ReturnToSignIn({ clearCookie = false }: { clearCookie?: boolean }) {
+  const { hostResolution } = Route.useRouteContext();
+  const search = Route.useSearch();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    let active = true;
+    const go = async () => {
+      if (clearCookie) {
+        // Clear any revoked/stale Better Auth cookie before returning to /sign-in.
+        await authClient.signOut().catch(() => undefined);
+      }
+      // Otherwise /sign-in can immediately bounce back using the stale SSR token.
+      clearClientRootAuth();
+      if (!active) return;
+      await navigate({
+        replace: true,
+        to: "/sign-in",
+        search: signInRedirectSearch(hostResolution, buildReturnPath(search)),
+      });
+    };
+    void go();
+    return () => {
+      active = false;
+    };
+  }, [clearCookie, hostResolution, navigate, search]);
+
+  return (
+    <main className="flex min-h-dvh items-center justify-center gap-2 text-sm text-muted-foreground">
+      <Spinner /> Redirecting to sign in…
+    </main>
+  );
+}
+
+function AuthorizationForm() {
   const search = Route.useSearch();
   const approve = useMutation(api.mcpOAuth.approveAuthorization);
   const resolveCimd = useAction(api.mcpOAuth.resolveCimdClient);
   const [selected, setSelected] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [switching, setSwitching] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [cimdState, setCimdState] = useState<{ status: "idle" | "loading" | "error"; error?: string }>({ status: "idle" });
   const cimdAttemptedFor = useRef<string | null>(null);
@@ -75,9 +108,9 @@ function OAuthAuthorizePage() {
     !search.code_challenge ||
     (search.response_type && search.response_type !== "code");
 
-  const info = useQuery(
-    api.mcpOAuth.describeAuthorization,
-    missingParams
+  const description = useQueryState({
+    query: api.mcpOAuth.describeAuthorization,
+    args: missingParams || switching || sessionExpired
       ? "skip"
       : {
           clientId: search.client_id!,
@@ -86,7 +119,8 @@ function OAuthAuthorizePage() {
           ...(search.code_challenge_method ? { codeChallengeMethod: search.code_challenge_method } : {}),
           ...(search.scope ? { scope: search.scope } : {}),
         },
-  );
+  });
+  const info = description.status === "success" ? description.data : undefined;
 
   const needsCimdFetch = Boolean(info && !info.ok && "needsCimdFetch" in info && info.needsCimdFetch);
 
@@ -103,6 +137,10 @@ function OAuthAuthorizePage() {
       })
       .catch((error: unknown) => {
         if (cancelled) return;
+        if (needsOAuthSignIn(error)) {
+          setSessionExpired(true);
+          return;
+        }
         setCimdState({ status: "error", error: readConvexError(error, "Could not fetch application metadata.") });
       });
     return () => {
@@ -147,9 +185,19 @@ function OAuthAuthorizePage() {
       });
       finishWithRedirect({ code });
     } catch (error) {
+      if (needsOAuthSignIn(error)) {
+        setSessionExpired(true);
+        return;
+      }
       setSubmitError(readConvexError(error, "Could not authorize this connection."));
       setBusy(false);
     }
+  }
+
+  if (sessionExpired) return <ReturnToSignIn clearCookie />;
+  if (description.status === "error") {
+    if (needsOAuthSignIn(description.error)) return <ReturnToSignIn clearCookie />;
+    throw description.error;
   }
 
   return (

@@ -1,6 +1,6 @@
 # OpenAI Plugins & ChatGPT Apps Submission Kit — Nidus
 
-Everything needed to publish **Nidus** on **OpenAI Plugins** (`https://platform.openai.com/plugins`) and/or the **ChatGPT App Directory** (`https://platform.openai.com/apps-manage`).
+The goal is a single Nidus plugin. Users install it, authorize Nidus and use its tools without entering an MCP URL. The publisher connects the hosted service once in the [Plugins dashboard](https://platform.openai.com/plugins).
 
 ---
 
@@ -13,7 +13,10 @@ Everything needed to publish **Nidus** on **OpenAI Plugins** (`https://platform.
    ```bash
    node plugins/openai-nidus/build-zip.mjs
    ```
-   Output: `plugins/openai-nidus/dist/nidus-openai-plugin.zip`
+   Choose the archive in `plugins/openai-nidus/dist/` for the intended destination.
+   - **Public submission** uses `nidus-openai-plugin.zip`. Upload it to the developer dashboard with the MCP server included in the initial draft. Under **MCPs**, select **nidus → Connect**. Check the URL and OAuth settings, complete domain verification and sign in. Wait for the tool scan and check that `nidus_overview` and `search_assets` are present. See [OpenAI's submission guide](https://developers.openai.com/plugins/deploy/submission).
+   - **Local Desktop testing** uses `nidus-desktop.zip`. Desktop 26.1218 rejects server-level `extensions` and skips the server. This archive discovers OAuth from the Nidus authentication challenge. A successful CLI test alone does not verify hosted ChatGPT access.
+   - **Private testing with an existing registered app** uses `nidus-hosted.zip`. Set `NIDUS_OPENAI_APP_ID` to the verified Nidus app ID (`asdk_app_…`) for the build command. This optional archive uses a required [app mapping](https://developers.openai.com/plugins/build/plugins) instead of a second server. It works only for accounts with access to that registration. Keep this archive out of public submission.
 3. **Verify domain ownership (`nidus.sh`)**
    - Copy the verification token provided by OpenAI in the portal, then set it on the Cloudflare Worker:
      ```bash
@@ -26,12 +29,16 @@ Everything needed to publish **Nidus** on **OpenAI Plugins** (`https://platform.
 
 ---
 
+### Verify a single installation
+
+Use a test account with access to the intended registration and no standalone Nidus MCP configuration. Install the plugin and run setup. Confirm that Nidus asks for consent when needed and that the workspace name matches the test account. Run an asset lookup in a new chat and verify the Nidus tool call. Computer Use, browser automation and inventory exports do not count as a successful plugin test.
+
 ## 2. Listing Metadata (Copy-Paste)
 
 | Field | Value |
 | --- | --- |
 | **Name** | `Nidus` |
-| **Subtitle / Short description** | `Search and manage IT assets, stock, warranties, and projects in Nidus.` |
+| **Subtitle / Short description** | `Manage IT assets and inventory` |
 | **Category** | `Productivity` (or `Business` / `IT`) |
 | **MCP Server URL** | `https://nidus.sh/api/mcp` |
 | **Authentication** | `OAuth 2.1` (auto-discovered via `/.well-known/oauth-protected-resource`, supports PKCE S256, DCR, and CIMD) |
@@ -52,18 +59,17 @@ Everything needed to publish **Nidus** on **OpenAI Plugins** (`https://platform.
 
 ## 3. Reviewer Credentials & Testing Instructions
 
-> Paste this into the **Reviewer Notes / Test Account** field in the OpenAI portal. Replace `<DEMO_REVIEW_PASSWORD>` with the value stored in Convex prod env `DEMO_REVIEW_PASSWORD`.
+> Enter credentials only in the secure reviewer fields in the OpenAI portal. Use the dedicated review account. Keep passwords out of the ZIP and review notes.
 
 ```text
 Test account for Nidus App Review:
 - Sign-in URL (triggered automatically by OAuth): https://nidus.sh/sign-in
 - Company slug: appreview
 - Email: apple@nidus.sh
-- Password: <DEMO_REVIEW_PASSWORD>
 
 How to sign in:
 1. Click Connect / Sign in with Nidus in ChatGPT.
-2. On the Nidus sign-in screen, enter "appreview" in the Company field, then enter the email and password above.
+2. On the Nidus sign-in screen, enter "appreview" in the Company field and use the supplied reviewer credentials.
 3. On the "Sign in with Nidus" consent screen, select "All permitted" (or keep the default read-only scopes) and click "Allow access".
 4. You will be redirected back to ChatGPT automatically.
 
