@@ -40,6 +40,7 @@ import { Route as DotwellKnownAssetlinksDotjsonRouteImport } from './routes/[.]w
 import { Route as DotwellKnownOauthAuthorizationServerRouteImport } from './routes/[.]well-known.oauth-authorization-server'
 import { Route as DotwellKnownOauthProtectedResourceRouteImport } from './routes/[.]well-known.oauth-protected-resource'
 import { Route as DotwellKnownOpenaiAppsChallengeRouteImport } from './routes/[.]well-known.openai-apps-challenge'
+import { Route as DotwellKnownOpenidConfigurationRouteImport } from './routes/[.]well-known.openid-configuration'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
 import { Route as AppApprovalsRouteImport } from './routes/_app/approvals'
 import { Route as AppAssetsRouteImport } from './routes/_app/assets'
@@ -304,6 +305,12 @@ const DotwellKnownOpenaiAppsChallengeRoute =
   DotwellKnownOpenaiAppsChallengeRouteImport.update({
     id: '/.well-known/openai-apps-challenge',
     path: '/.well-known/openai-apps-challenge',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const DotwellKnownOpenidConfigurationRoute =
+  DotwellKnownOpenidConfigurationRouteImport.update({
+    id: '/.well-known/openid-configuration',
+    path: '/.well-known/openid-configuration',
     getParentRoute: () => rootRouteImport,
   } as any)
 const AppAdminRouteRoute = AppAdminRouteRouteImport.update({
@@ -880,6 +887,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   '/.well-known/openai-apps-challenge': typeof DotwellKnownOpenaiAppsChallengeRoute
+  '/.well-known/openid-configuration': typeof DotwellKnownOpenidConfigurationRoute
   '/approvals': typeof AppApprovalsRoute
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
@@ -1018,6 +1026,7 @@ export interface FileRoutesByTo {
   '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   '/.well-known/openai-apps-challenge': typeof DotwellKnownOpenaiAppsChallengeRoute
+  '/.well-known/openid-configuration': typeof DotwellKnownOpenidConfigurationRoute
   '/approvals': typeof AppApprovalsRoute
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
@@ -1157,6 +1166,7 @@ export interface FileRoutesById {
   '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   '/.well-known/openai-apps-challenge': typeof DotwellKnownOpenaiAppsChallengeRoute
+  '/.well-known/openid-configuration': typeof DotwellKnownOpenidConfigurationRoute
   '/_app/approvals': typeof AppApprovalsRoute
   '/_app/assets': typeof AppAssetsRouteWithChildren
   '/_app/budgets': typeof AppBudgetsRoute
@@ -1297,6 +1307,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-authorization-server'
     | '/.well-known/oauth-protected-resource'
     | '/.well-known/openai-apps-challenge'
+    | '/.well-known/openid-configuration'
     | '/approvals'
     | '/assets'
     | '/budgets'
@@ -1435,6 +1446,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-authorization-server'
     | '/.well-known/oauth-protected-resource'
     | '/.well-known/openai-apps-challenge'
+    | '/.well-known/openid-configuration'
     | '/approvals'
     | '/assets'
     | '/budgets'
@@ -1573,6 +1585,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-authorization-server'
     | '/.well-known/oauth-protected-resource'
     | '/.well-known/openai-apps-challenge'
+    | '/.well-known/openid-configuration'
     | '/_app/approvals'
     | '/_app/assets'
     | '/_app/budgets'
@@ -1712,6 +1725,7 @@ export interface RootRouteChildren {
   DotwellKnownOauthAuthorizationServerRoute: typeof DotwellKnownOauthAuthorizationServerRoute
   DotwellKnownOauthProtectedResourceRoute: typeof DotwellKnownOauthProtectedResourceRouteWithChildren
   DotwellKnownOpenaiAppsChallengeRoute: typeof DotwellKnownOpenaiAppsChallengeRoute
+  DotwellKnownOpenidConfigurationRoute: typeof DotwellKnownOpenidConfigurationRoute
   ApiContactRoute: typeof ApiContactRoute
   ApiMcpRoute: typeof ApiMcpRoute
   CompanyIconSlugRoute: typeof CompanyIconSlugRoute
@@ -1956,6 +1970,13 @@ declare module '@tanstack/react-router' {
       path: '/.well-known/openai-apps-challenge'
       fullPath: '/.well-known/openai-apps-challenge'
       preLoaderRoute: typeof DotwellKnownOpenaiAppsChallengeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/openid-configuration': {
+      id: '/.well-known/openid-configuration'
+      path: '/.well-known/openid-configuration'
+      fullPath: '/.well-known/openid-configuration'
+      preLoaderRoute: typeof DotwellKnownOpenidConfigurationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/admin': {
@@ -3033,6 +3054,7 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownOauthProtectedResourceRoute:
     DotwellKnownOauthProtectedResourceRouteWithChildren,
   DotwellKnownOpenaiAppsChallengeRoute: DotwellKnownOpenaiAppsChallengeRoute,
+  DotwellKnownOpenidConfigurationRoute: DotwellKnownOpenidConfigurationRoute,
   ApiContactRoute: ApiContactRoute,
   ApiMcpRoute: ApiMcpRoute,
   CompanyIconSlugRoute: CompanyIconSlugRoute,

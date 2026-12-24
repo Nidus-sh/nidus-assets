@@ -1,0 +1,49 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "nidus",
+  "version": "1.0.0",
+  "description": "Search IT assets, custody, stock, warranties, repairs, projects, licenses, and contracts in Nidus, and run confirmed IT operations via OAuth 2.1.",
+  "author": {
+    "name": "Nidus",
+    "email": "hello@nidus.sh",
+    "url": "https://nidus.sh"
+  },
+  "homepage": "https://nidus.sh",
+  "repository": "https://github.com/Nidus-sh/nidus-assets",
+  "license": "AGPL-3.0-only",
+  "keywords": [
+    "itam",
+    "it-assets",
+    "inventory",
+    "warranty",
+    "licenses",
+    "contracts",
+    "it-operations",
+    "nidus"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Nidus",
+        "shortDescription": "Search and manage IT assets, stock, warranties, and projects in Nidus.",
+        "longDescription": "Connect your Nidus IT asset management workspace using Sign in with Nidus (OAuth 2.1 with Microsoft Entra SSO or password sign-in). Look up assigned hardware, track warranties and repairs, check inventory levels by location, inspect projects, software licenses, contracts, and loaners, and run confirmed updates under your live Nidus role and location scope.",
+        "developerName": "Nidus",
+        "category": "Productivity",
+        "capabilities": [
+          "Interactive",
+          "Read",
+          "Write"
+        ],
+        "websiteURL": "https://nidus.sh",
+        "privacyPolicyURL": "https://nidus.sh/privacy",
+        "termsOfServiceURL": "https://nidus.sh/terms",
+        "supportURL": "https://nidus.sh/contact",
+        "brandColor": "#d97706",
+        "brandColorDark": "#f59e0b",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/logo.png",
+        "defaultPrompt": "Give me an overview of my Nidus workspace and flag any warranties expiring in the next 90 days."
+      }
+    }
+  }
+}

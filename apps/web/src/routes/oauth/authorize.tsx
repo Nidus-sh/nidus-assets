@@ -2,7 +2,7 @@ import { api } from "@itam/convex/api";
 import { API_SCOPE_LABELS, readConvexError, type ApiScope } from "@itam/shared";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { LogOut, ShieldCheck, Sparkles } from "lucide-react";
+import { LogOut, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CheckField } from "~/components/check-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -156,9 +156,11 @@ function OAuthAuthorizePage() {
     <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center px-4 py-10">
       <div className="space-y-6 rounded-2xl border bg-card p-6 shadow-sm">
         <div className="flex items-center gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground">
-            <Sparkles className="size-5" />
-          </span>
+          <img
+            src="/android-chrome-192.png"
+            alt="Nidus"
+            className="size-10 shrink-0 rounded-xl border border-border/60"
+          />
           <div className="min-w-0 leading-tight">
             <h1 className="text-lg font-semibold">Sign in with Nidus</h1>
             <p className="text-xs text-muted-foreground">OAuth 2.1 connection for MCP</p>
