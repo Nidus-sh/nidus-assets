@@ -1,12 +1,18 @@
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
-import { readConvexError } from "@itam/shared";
+import {
+  FRESHDESK_FIXTURE_LINK_TAG,
+  FRESHDESK_FIXTURE_REVIEW_TAG,
+  FRESHDESK_FIXTURE_UNKNOWN_TAG,
+  readConvexError,
+} from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
 import { MdmSourceForm } from "~/components/mdm-source-form";
+import { TicketingProviderForm } from "~/components/ticketing-provider-form";
 import { WarrantyProviderForm } from "~/components/warranty-provider-form";
 import { OptionSelect } from "~/components/option-select";
 import { SwitchField } from "~/components/switch-field";
@@ -26,14 +32,14 @@ function IntegrationsPage() {
   const access = useMyAccess();
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const settings = useQuery(api.discovery.getSettings, allowed ? {} : "skip");
-  const freshdesk = useQuery(api.support.getSettings, allowed ? {} : "skip");
+  const ticketing = useQuery(api.support.listProviderSettings, allowed ? {} : "skip");
   const sources = useQuery(api.deviceSources.getSettings, allowed ? {} : "skip");
   const warranty = useQuery(api.warranty.getSettings, allowed ? {} : "skip");
 
-  if (access === undefined || (allowed && (settings === undefined || freshdesk === undefined))) {
+  if (access === undefined || (allowed && (settings === undefined || ticketing === undefined))) {
     return <PageSkeleton variant="settings" label="Loading integrations…" />;
   }
-  if (!allowed || !settings || !freshdesk) {
+  if (!allowed || !settings || !ticketing) {
     return (
       <Alert>
         <AlertTitle>Administration is closed</AlertTitle>
@@ -46,7 +52,14 @@ function IntegrationsPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Integrations"
-        description={<>Each company stores its own Intune, Datto, Jamf, Kandji, Google Workspace, Freshdesk and manufacturer warranty connections. Secrets are write-only. Hourly discovery writes source devices only. Freshdesk imports new tickets and links them by asset tag. A person still approves every official asset.</>}
+        description={
+          <>
+            Each company stores its own Intune, Datto, Jamf, Kandji, Google Workspace, ticketing (Freshdesk, HaloPSA,
+            ConnectWise, Autotask, Zendesk, Jira Service Management), and manufacturer warranty connections. Secrets
+            are write-only. Hourly discovery writes source devices only. Ticketing imports new tickets and links them
+            by asset tag. A person still approves every official asset.
+          </>
+        }
       />
       <IntuneForm
         key={`intune:${settings.intune.updatedAt ?? "none"}:${settings.intune.clientSecretLast4 ?? "none"}`}
@@ -59,10 +72,19 @@ function IntegrationsPage() {
       {(sources?.settings ?? []).map((source) => (
         <MdmSourceForm key={`${source.provider}:${source.updatedAt ?? "none"}:${source.secretLast4 ?? "none"}`} settings={source} />
       ))}
-      <FreshdeskForm
-        key={`freshdesk:${freshdesk.updatedAt ?? "none"}:${freshdesk.apiKeyLast4 ?? "none"}:${freshdesk.webhookSecretLast4 ?? "none"}`}
-        settings={freshdesk}
-      />
+      {ticketing.providers.map((provider) => (
+        <TicketingProviderForm
+          key={`ticketing:${provider.provider}:${provider.updatedAt ?? "none"}:${JSON.stringify(provider.secretsLast4)}`}
+          settings={provider}
+          entitled={ticketing.entitled}
+          sampleAllowed={ticketing.sampleAllowed}
+          fixtureTags={{
+            link: FRESHDESK_FIXTURE_LINK_TAG,
+            review: FRESHDESK_FIXTURE_REVIEW_TAG,
+            unknown: FRESHDESK_FIXTURE_UNKNOWN_TAG,
+          }}
+        />
+      ))}
       {(warranty?.providers ?? []).map((provider) => (
         <WarrantyProviderForm
           key={`warranty:${provider.provider}:${provider.updatedAt ?? "none"}:${provider.secretLast4 ?? "none"}`}
@@ -266,267 +288,6 @@ function DattoForm({
         </form>
       </div>
     </SettingsSection>
-  );
-}
-
-function FreshdeskForm({
-  settings,
-}: {
-  settings: {
-    enabled: boolean;
-    source: "database" | "environment" | "unconfigured";
-    domain: string | null;
-    assetTagField: string | null;
-    ingestSince: number | null;
-    apiKeyConfigured: boolean;
-    apiKeyLast4: string | null;
-    webhookSecretConfigured: boolean;
-    webhookSecretLast4: string | null;
-    problem: string | null;
-    webhookPath: string | null;
-    sidebarPath: string | null;
-    sidebarToken?: string | null;
-    sampleAllowed: boolean;
-    fixtureTags: { link: string; review: string; unknown: string };
-    lastSync: { status: string; error: string | null } | null;
-  };
-}) {
-  const update = useMutation(api.support.updateSettings);
-  const syncNow = useMutation(api.support.syncNow);
-  const testConnection = useAction(api.support.testConnection);
-  const [testing, setTesting] = useState(false);
-  const [enabled, setEnabled] = useState(settings.enabled);
-  const [domain, setDomain] = useState(settings.domain ?? "");
-  const [assetTagField, setAssetTagField] = useState(settings.assetTagField ?? "");
-  const [apiKey, setApiKey] = useState("");
-  const [webhookSecret, setWebhookSecret] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-
-  return (
-    <SettingsSection
-      title="Freshdesk"
-      description="Domain, API key, and webhook secret for this company. Import keeps tickets created after the connector is enabled and links a recognized asset tag. Historical tickets stay untouched, and a ticket never creates an asset."
-    >
-      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
-        <StatusLine
-          source={settings.source}
-          problem={settings.problem}
-          configured={settings.apiKeyConfigured && settings.webhookSecretConfigured}
-          secretLabel={settings.apiKeyLast4 ? `API key ending in ${settings.apiKeyLast4}` : null}
-        />
-        {settings.ingestSince ? (
-          <p className="text-sm text-muted-foreground">
-            New tickets are those created after {new Date(settings.ingestSince).toLocaleString()}.
-          </p>
-        ) : null}
-        {settings.webhookPath ? (
-          <FreshdeskSetupSteps
-            webhookPath={settings.webhookPath}
-            sidebarPath={settings.sidebarPath}
-            sidebarToken={settings.sidebarToken ?? null}
-            assetTagField={settings.assetTagField}
-          />
-        ) : null}
-        {settings.lastSync ? (
-          <p className="text-sm text-muted-foreground">
-            Last sync {settings.lastSync.status}
-            {settings.lastSync.error ? `: ${settings.lastSync.error}` : ""}
-          </p>
-        ) : null}
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            setPending(true);
-            setError(null);
-            const key = apiKey.trim();
-            const secret = webhookSecret.trim();
-            void update({
-              enabled,
-              domain,
-              assetTagField,
-              ...(key ? { apiKey: key } : {}),
-              ...(secret ? { webhookSecret: secret } : {}),
-            })
-              .then(() => {
-                setApiKey("");
-                setWebhookSecret("");
-                toast.success("Freshdesk settings saved");
-              })
-              .catch((caught: unknown) => setError(readConvexError(caught, "Freshdesk settings were rejected.")))
-              .finally(() => setPending(false));
-          }}
-        >
-          <FieldGroup>
-            <SwitchField
-              id="freshdesk-enabled"
-              label="Import new tickets"
-              checked={enabled}
-              onCheckedChange={setEnabled}
-            />
-            <Field>
-              <FieldLabel htmlFor="freshdesk-domain">Freshdesk domain</FieldLabel>
-              <Input
-                id="freshdesk-domain"
-                value={domain}
-                onChange={(event) => setDomain(event.target.value)}
-                placeholder="acme.freshdesk.com"
-                className="font-mono"
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="freshdesk-field">Asset tag field</FieldLabel>
-              <Input
-                id="freshdesk-field"
-                value={assetTagField}
-                onChange={(event) => setAssetTagField(event.target.value)}
-                placeholder="cf_asset_tag"
-                className="font-mono"
-              />
-              <FieldDescription>Optional custom field. Subject text can also carry a tag.</FieldDescription>
-            </Field>
-            <SecretField
-              id="freshdesk-key"
-              label="API key"
-              value={apiKey}
-              onChange={setApiKey}
-              configured={settings.apiKeyConfigured}
-              last4={settings.apiKeyLast4}
-            />
-            <SecretField
-              id="freshdesk-webhook"
-              label="Webhook secret"
-              value={webhookSecret}
-              onChange={setWebhookSecret}
-              configured={settings.webhookSecretConfigured}
-              last4={settings.webhookSecretLast4}
-            />
-            {error ? (
-              <Alert variant="destructive">
-                <AlertTitle>Settings were not saved</AlertTitle>
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            ) : null}
-            <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={pending}>
-                {pending ? "Saving…" : "Save Freshdesk"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!settings.enabled || Boolean(settings.problem)}
-                onClick={() => {
-                  void syncNow({})
-                    .then(() => toast.success("Freshdesk sync started"))
-                    .catch((caught: unknown) => toast.error(readConvexError(caught, "Freshdesk sync was rejected.")));
-                }}
-              >
-                Sync new tickets
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={testing || !settings.enabled || Boolean(settings.problem)}
-                onClick={() => {
-                  setTesting(true);
-                  void testConnection({})
-                    .then((result) => {
-                      if (result.ok) {
-                        toast.success(
-                          result.agentName
-                            ? `Freshdesk answered. The API key belongs to ${result.agentName}.`
-                            : "Freshdesk answered. The domain and API key work.",
-                        );
-                      } else {
-                        toast.error(result.message);
-                      }
-                    })
-                    .catch((caught: unknown) => toast.error(readConvexError(caught, "Freshdesk check failed.")))
-                    .finally(() => setTesting(false));
-                }}
-              >
-                {testing ? "Testing…" : "Test connection"}
-              </Button>
-            </div>
-          </FieldGroup>
-        </form>
-        {settings.sampleAllowed ? (
-          <p className="text-sm text-muted-foreground">
-            Local preview loads sample tickets from Support. Tags {settings.fixtureTags.link},{" "}
-            {settings.fixtureTags.review}, and {settings.fixtureTags.unknown} exercise linking and the five-in-90 review.
-          </p>
-        ) : null}
-      </div>
-    </SettingsSection>
-  );
-}
-
-function siteUrl(path: string) {
-  const base = (import.meta.env.VITE_CONVEX_SITE_URL ?? "").replace(/\/+$/, "");
-  return `${base}${path}`;
-}
-
-/**
- * What an admin enters in Freshdesk. Freshdesk's "Simple" webhook content
- * wraps fields in `freshdesk_webhook` with `ticket_` keys, which the webhook reads.
- */
-function FreshdeskSetupSteps({
-  webhookPath,
-  sidebarPath,
-  sidebarToken,
-  assetTagField,
-}: {
-  webhookPath: string;
-  sidebarPath: string | null;
-  sidebarToken: string | null;
-  assetTagField: string | null;
-}) {
-  const webhookUrl = siteUrl(webhookPath);
-  const copy = (value: string, label: string) => {
-    void navigator.clipboard
-      ?.writeText(value)
-      .then(() => toast.success(`${label} copied`))
-      .catch(() => toast.error("Copy failed. Select the text instead."));
-  };
-  return (
-    <div className="flex flex-col gap-2 rounded-md border bg-muted/40 p-3 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">Webhook URL</span>
-        <code className="min-w-0 break-all font-mono text-xs">{webhookUrl}</code>
-        <Button type="button" size="sm" variant="ghost" onClick={() => copy(webhookUrl, "Webhook URL")}>
-          Copy
-        </Button>
-      </div>
-      <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
-        <li>In Freshdesk, open Admin → Workflows → Automations → Ticket Creation and add a rule for new tickets.</li>
-        <li>
-          Action: Trigger webhook, method POST, the URL above. Encoding JSON, content Simple, with Ticket ID, Subject,
-          Status, Description, Ticket URL, and Requester email
-          {assetTagField ? <> and the <span className="font-mono">{assetTagField}</span> field</> : null}.
-        </li>
-        <li>
-          Add a custom header <span className="font-mono">Authorization: Bearer</span> followed by the webhook secret
-          saved here.
-        </li>
-        <li>The API key is for hourly sync and ticket lookup. Use an agent key that can view all tickets.</li>
-      </ol>
-      {sidebarPath ? (
-        <p className="break-all font-mono text-xs text-muted-foreground">Sidebar app {siteUrl(sidebarPath)}</p>
-      ) : null}
-      {sidebarPath && sidebarToken ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">Sidebar token</span>
-          <code className="min-w-0 break-all font-mono text-xs">{sidebarToken}</code>
-          <Button type="button" size="sm" variant="ghost" onClick={() => copy(sidebarToken, "Sidebar token")}>
-            Copy
-          </Button>
-          <p className="w-full text-xs text-muted-foreground">
-            Use this in the Freshdesk sidebar app, not the webhook secret. It can look up assets and link tickets but
-            cannot create tickets, and it changes when you rotate the webhook secret.
-          </p>
-        </div>
-      ) : null}
-    </div>
   );
 }
 

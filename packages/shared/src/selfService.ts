@@ -37,10 +37,11 @@ export const EQUIPMENT_REQUEST_URGENCY_LABELS: Record<EquipmentRequestUrgency, s
   urgent: "Urgent (blocking work)",
 };
 
-export const PROBLEM_REPORT_CHANNELS = ["repair", "freshdesk"] as const;
+export const PROBLEM_REPORT_CHANNELS = ["repair", "ticket", "freshdesk"] as const;
 export type ProblemReportChannel = (typeof PROBLEM_REPORT_CHANNELS)[number];
 
 export const PROBLEM_REPORT_CHANNEL_LABELS: Record<ProblemReportChannel, string> = {
   repair: "Open a repair",
+  ticket: "Open a support ticket",
   freshdesk: "Open a Freshdesk ticket",
 };

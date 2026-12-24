@@ -10,6 +10,7 @@ import {
   type EquipmentRequestKind,
   type EquipmentRequestUrgency,
   type ProblemReportChannel,
+  type TicketingProvider,
 } from "@itam/shared";
 import { Picker } from "@expo/ui";
 import { Stack, useRouter } from "expo-router";
@@ -20,6 +21,11 @@ import { useAction, useLive, useMutation, useRun } from "~/lib/data";
 import { formatDate, relativeTime } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useTheme } from "~/lib/theme";
+import {
+  defaultProblemReportSelection,
+  isProblemTicketingAvailable,
+  problemTicketChannelLabel,
+} from "~/lib/ticketing";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
@@ -44,12 +50,15 @@ export default function MyEquipmentScreen() {
 
   const [problemTarget, setProblemTarget] = useState<{ assetId: Id<"assets">; assetTag: string; name: string } | null>(null);
   const [problemChannel, setProblemChannel] = useState<ProblemReportChannel>("repair");
+  const [problemProvider, setProblemProvider] = useState<TicketingProvider | undefined>(undefined);
   const [problemSummary, setProblemSummary] = useState("");
   const [problemDetails, setProblemDetails] = useState("");
 
   if (state.status === "loading") return <Loading />;
   if (state.status === "error") return <Message icon="warning" title="Couldn't load" message={state.error} />;
   const data = state.data;
+  const ticketingProviders = data.problemReporting.ticketingProviders ?? [];
+  const ticketingAvailable = isProblemTicketingAvailable(data.problemReporting);
 
   function openRequest(preset?: { kind: EquipmentRequestKind; assetId?: Id<"assets">; title?: string }) {
     setReqKind(preset?.kind ?? "new_hardware");
@@ -65,7 +74,9 @@ export default function MyEquipmentScreen() {
   function openProblem(target: { assetId: Id<"assets">; assetTag: string; name: string }) {
     setRequestOpen(false);
     setProblemTarget(target);
-    setProblemChannel(data.problemReporting.freshdeskAvailable && !data.problemReporting.maintenanceOn ? "freshdesk" : "repair");
+    const defaults = defaultProblemReportSelection(data.problemReporting);
+    setProblemChannel(defaults.channel);
+    setProblemProvider(defaults.provider);
     setProblemSummary("");
     setProblemDetails("");
   }
@@ -99,6 +110,7 @@ export default function MyEquipmentScreen() {
       const outcome = await reportProblem({
         assetId: problemTarget.assetId,
         channel: problemChannel,
+        ...(problemChannel !== "repair" && problemProvider ? { provider: problemProvider } : {}),
         summary: problemSummary.trim(),
         ...(problemDetails.trim() ? { details: problemDetails.trim() } : {}),
       });
@@ -205,10 +217,20 @@ export default function MyEquipmentScreen() {
 
         {problemTarget ? (
           <Section title={`Report a problem · ${problemTarget.assetTag}`}>
-            {data.problemReporting.freshdeskAvailable ? (
+            {ticketingAvailable ? (
               <Picker selectedValue={problemChannel} onValueChange={(v) => setProblemChannel(String(v) as ProblemReportChannel)}>
                 <Picker.Item label={PROBLEM_REPORT_CHANNEL_LABELS.repair} value="repair" />
-                <Picker.Item label={PROBLEM_REPORT_CHANNEL_LABELS.freshdesk} value="freshdesk" />
+                <Picker.Item label={problemTicketChannelLabel(ticketingProviders)} value="ticket" />
+              </Picker>
+            ) : null}
+            {ticketingAvailable && problemChannel !== "repair" && ticketingProviders.length > 1 ? (
+              <Picker
+                selectedValue={problemProvider ?? ticketingProviders[0].provider}
+                onValueChange={(v) => setProblemProvider(String(v) as TicketingProvider)}
+              >
+                {ticketingProviders.map((item) => (
+                  <Picker.Item key={item.provider} label={`Provider: ${item.label}`} value={item.provider} />
+                ))}
               </Picker>
             ) : null}
             <Field label="What is wrong?" defaultValue={problemSummary} onChangeText={setProblemSummary} placeholder="e.g. Battery drains fast" />

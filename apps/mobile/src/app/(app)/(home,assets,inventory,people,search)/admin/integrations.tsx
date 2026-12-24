@@ -1,11 +1,14 @@
 import { api } from "@itam/convex/api";
-import type { MdmSource } from "@itam/shared";
+import { TICKETING_PROVIDER_META, type MdmSource, type TicketingProvider } from "@itam/shared";
 import { Picker, Switch } from "@expo/ui";
+import * as Clipboard from "expo-clipboard";
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, Loading, Message, Note, RouteError, Section, SectionFooter } from "~/components/ui";
 import { errorMessage, useAction, useLive, useMutation } from "~/lib/data";
 import { formatDateTime } from "~/lib/format";
+import { useSession } from "~/lib/session";
+import { buildEndpointUrl, cleanProviderFields, cleanProviderSecrets } from "~/lib/ticketing";
 
 export { RouteError as ErrorBoundary };
 
@@ -156,18 +159,274 @@ function DeviceSourceSection({
   );
 }
 
+type TicketingProviderRow = {
+  provider: TicketingProvider;
+  label: string;
+  enabled: boolean;
+  fields: Record<string, string | null>;
+  secretsConfigured: Record<string, boolean>;
+  secretsLast4: Record<string, string | null>;
+  updatedAt: number | null;
+  problem: string | null;
+  webhookPath: string | null;
+  sidebarPath: string | null;
+  sidebarToken: string | null;
+  supportsSidebar: boolean;
+  supportsWebhook: boolean;
+  lastSync: { status: string; startedAt: number } | null;
+};
+
+function fieldKeyboardType(key: string): "url" | "email-address" | "default" {
+  if (key === "domain" || key === "subdomain" || key === "baseUrl" || key === "siteUrl" || key === "zoneUrl") {
+    return "url";
+  }
+  if (key === "email" || key === "username") {
+    return "email-address";
+  }
+  return "default";
+}
+
+function TicketingIntegrationsSection({
+  entitled,
+  providers,
+  siteUrl,
+  onSave,
+  onTest,
+  onSync,
+}: {
+  entitled: boolean;
+  providers: readonly TicketingProviderRow[];
+  siteUrl: string;
+  onSave: (
+    provider: TicketingProvider,
+    enabled: boolean,
+    fields: Record<string, string>,
+    secrets?: Record<string, string>,
+  ) => Promise<void>;
+  onTest: (provider: TicketingProvider) => Promise<{ ok: true; detail: string | null } | { ok: false; message: string }>;
+  onSync: (provider: TicketingProvider) => Promise<void>;
+}) {
+  const [selected, setSelected] = useState<TicketingProvider>(() => providers.find((p) => p.enabled)?.provider ?? "freshdesk");
+  const [userPicked, setUserPicked] = useState(false);
+
+  useEffect(() => {
+    if (userPicked || providers.length === 0) return;
+    const active = providers.find((p) => p.enabled);
+    if (active && active.provider !== selected) {
+      setSelected(active.provider);
+    }
+  }, [providers, selected, userPicked]);
+
+  const current = providers.find((item) => item.provider === selected) ?? providers[0];
+  const meta = current ? TICKETING_PROVIDER_META[current.provider] : null;
+
+  const [enabled, setEnabled] = useState(current?.enabled ?? false);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [secrets, setSecrets] = useState<Record<string, string>>({});
+  const [formKey, setFormKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const currentFieldsKey = current ? JSON.stringify(current.fields) : "";
+  useEffect(() => {
+    if (!current || !meta) return;
+    setEnabled(current.enabled);
+    setFields(Object.fromEntries(meta.fields.map((f) => [f.key, current.fields[f.key] ?? ""])));
+    setSecrets({});
+    setError(null);
+    setNotice(null);
+    setFormKey((k) => k + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.provider, current?.enabled, current?.updatedAt, currentFieldsKey]);
+
+  if (!entitled) {
+    return (
+      <Section title="Ticketing">
+        <SectionFooter>
+          <Note>Comes with the Ticketing add-on or the Business plan.</Note>
+        </SectionFooter>
+      </Section>
+    );
+  }
+
+  if (!current || !meta) return null;
+
+  const enabledNames = providers.filter((item) => item.enabled).map((item) => item.label);
+  const webhookUrl = current.supportsWebhook ? buildEndpointUrl(siteUrl, current.webhookPath) : null;
+  const sidebarUrl = current.supportsSidebar ? buildEndpointUrl(siteUrl, current.sidebarPath) : null;
+
+  return (
+    <Section title="Ticketing">
+      {enabledNames.length > 0 ? <InfoRow label="Active" value={enabledNames.join(", ")} /> : null}
+      <Picker
+        selectedValue={current.provider}
+        onValueChange={(value) => {
+          setUserPicked(true);
+          setSelected(String(value) as TicketingProvider);
+        }}
+      >
+        {providers.map((item) => (
+          <Picker.Item
+            key={item.provider}
+            label={item.enabled ? `${item.label} · Enabled` : item.label}
+            value={item.provider}
+          />
+        ))}
+      </Picker>
+      <Switch label={meta.label} value={enabled} onValueChange={setEnabled} />
+      {meta.fields.map((f) => (
+        <Field
+          key={`${current.provider}-${f.key}-${formKey}`}
+          label={f.label}
+          placeholder={f.placeholder || f.label}
+          defaultValue={fields[f.key] ?? ""}
+          keyboardType={fieldKeyboardType(f.key)}
+          autoCapitalize="none"
+          autoCorrect={false}
+          onChangeText={(text) => setFields((prev) => ({ ...prev, [f.key]: text }))}
+        />
+      ))}
+      {meta.secrets.map((s) => {
+        const last4 = current.secretsLast4[s.key];
+        const configured = current.secretsConfigured[s.key];
+        const placeholder = configured
+          ? last4
+            ? `${s.label} (…${last4})`
+            : `${s.label} (saved)`
+          : s.label;
+        return (
+          <Field
+            key={`${current.provider}-secret-${s.key}-${formKey}`}
+            placeholder={placeholder}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={(text) => setSecrets((prev) => ({ ...prev, [s.key]: text }))}
+          />
+        );
+      })}
+      {current.lastSync ? (
+        <InfoRow label="Last sync" value={`${current.lastSync.status} · ${formatDateTime(current.lastSync.startedAt)}`} />
+      ) : null}
+      <ActionRow
+        label={busy ? "Saving…" : `Save ${meta.label}`}
+        disabled={busy}
+        onPress={() =>
+          void (async () => {
+            setBusy(true);
+            setError(null);
+            setNotice(null);
+            try {
+              await onSave(current.provider, enabled, cleanProviderFields(fields), cleanProviderSecrets(secrets));
+              setSecrets({});
+              setFormKey((k) => k + 1);
+              setNotice(`${meta.label} saved.`);
+            } catch (caught) {
+              setError(errorMessage(caught));
+            } finally {
+              setBusy(false);
+            }
+          })()
+        }
+      />
+      <ActionRow
+        label={`Test ${meta.label} connection`}
+        disabled={busy}
+        onPress={() =>
+          void (async () => {
+            setBusy(true);
+            setError(null);
+            setNotice(null);
+            try {
+              const res = await onTest(current.provider);
+              if (res.ok) setNotice(res.detail ? `Connected (${res.detail}).` : `${meta.label} connected.`);
+              else setError(res.message);
+            } catch (caught) {
+              setError(errorMessage(caught));
+            } finally {
+              setBusy(false);
+            }
+          })()
+        }
+      />
+      <ActionRow
+        label={`Sync ${meta.label} now`}
+        disabled={busy || !current.enabled}
+        onPress={() =>
+          void (async () => {
+            setBusy(true);
+            setError(null);
+            setNotice(null);
+            try {
+              await onSync(current.provider);
+              setNotice(`${meta.label} sync started.`);
+            } catch (caught) {
+              setError(errorMessage(caught));
+            } finally {
+              setBusy(false);
+            }
+          })()
+        }
+      />
+      {webhookUrl ? (
+        <ActionRow
+          icon="link"
+          label="Copy webhook URL"
+          onPress={() =>
+            void (async () => {
+              await Clipboard.setStringAsync(webhookUrl);
+              setNotice("Webhook URL copied.");
+            })()
+          }
+        />
+      ) : null}
+      {sidebarUrl ? (
+        <ActionRow
+          icon="link"
+          label="Copy sidebar URL"
+          onPress={() =>
+            void (async () => {
+              await Clipboard.setStringAsync(sidebarUrl);
+              setNotice("Sidebar URL copied.");
+            })()
+          }
+        />
+      ) : null}
+      {current.sidebarToken ? (
+        <ActionRow
+          icon="key"
+          label="Copy sidebar token"
+          onPress={() =>
+            void (async () => {
+              await Clipboard.setStringAsync(current.sidebarToken!);
+              setNotice("Sidebar token copied.");
+            })()
+          }
+        />
+      ) : null}
+      <SectionFooter>
+        <Note tone={error ? "danger" : "secondary"}>
+          {error ?? current.problem ?? notice ?? `${meta.shortDescription} Secrets are never shown again; leave empty to keep.`}
+        </Note>
+      </SectionFooter>
+    </Section>
+  );
+}
+
 export default function AdminIntegrationsScreen() {
+  const session = useSession();
   const discovery = useLive(api.discovery.getSettings, {});
   const deviceSources = useLive(api.deviceSources.getSettings, {});
-  const freshdesk = useLive(api.support.getSettings, {});
+  const ticketing = useLive(api.support.listProviderSettings, {});
 
   const updateIntune = useMutation(api.discovery.updateIntune);
   const updateDatto = useMutation(api.discovery.updateDatto);
   const syncDiscovery = useMutation(api.discovery.syncNow);
   const saveDeviceSource = useMutation(api.deviceSources.saveSettings);
-  const updateFreshdesk = useMutation(api.support.updateSettings);
-  const testFreshdesk = useAction(api.support.testConnection);
-  const syncFreshdesk = useMutation(api.support.syncNow);
+  const saveTicketing = useMutation(api.support.saveProviderSettings);
+  const testTicketing = useAction(api.support.testProviderConnection);
+  const syncTicketing = useMutation(api.support.syncProviderNow);
 
   const [intuneOn, setIntuneOn] = useState(false);
   const [intuneCustom, setIntuneCustom] = useState(false);
@@ -179,12 +438,6 @@ export default function AdminIntegrationsScreen() {
   const [dattoUrl, setDattoUrl] = useState("");
   const [dattoKey, setDattoKey] = useState("");
   const [dattoSecret, setDattoSecret] = useState("");
-
-  const [fdOn, setFdOn] = useState(false);
-  const [fdDomain, setFdDomain] = useState("");
-  const [fdField, setFdField] = useState("");
-  const [fdKey, setFdKey] = useState("");
-  const [fdWebhook, setFdWebhook] = useState("");
 
   const [formKey, setFormKey] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -202,15 +455,6 @@ export default function AdminIntegrationsScreen() {
     setFormKey((k) => k + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discovery.status, discovery.data?.intune.updatedAt, discovery.data?.datto.updatedAt]);
-
-  useEffect(() => {
-    if (freshdesk.status !== "ready") return;
-    setFdOn(freshdesk.data.enabled);
-    setFdDomain(freshdesk.data.domain ?? "");
-    setFdField(freshdesk.data.assetTagField ?? "");
-    setFormKey((k) => k + 1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [freshdesk.status, freshdesk.data?.updatedAt]);
 
   async function act(ok: string, fn: () => Promise<unknown>) {
     setBusy(true);
@@ -245,7 +489,6 @@ export default function AdminIntegrationsScreen() {
 
   const intune = discovery.data.intune;
   const datto = discovery.data.datto;
-  const fd = freshdesk.status === "ready" ? freshdesk.data : null;
 
   return (
     <>
@@ -381,87 +624,26 @@ export default function AdminIntegrationsScreen() {
           />
         ))}
 
-        <Section title="Freshdesk">
-          <Switch label="Freshdesk" value={fdOn} onValueChange={setFdOn} />
-          <Field
-            key={`fd-domain-${formKey}`}
-            label="Domain"
-            placeholder="company.freshdesk.com"
-            defaultValue={fdDomain}
-            keyboardType="url"
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={setFdDomain}
+        {ticketing.status === "ready" ? (
+          <TicketingIntegrationsSection
+            entitled={ticketing.data.entitled}
+            providers={ticketing.data.providers}
+            siteUrl={session.backend.siteUrl}
+            onSave={async (provider, enabled, fields, secrets) => {
+              await saveTicketing({ provider, enabled, fields, secrets });
+            }}
+            onTest={async (provider) => await testTicketing({ provider })}
+            onSync={async (provider) => {
+              await syncTicketing({ provider });
+            }}
           />
-          <Field
-            key={`fd-field-${formKey}`}
-            label="Asset tag field"
-            placeholder="Optional"
-            defaultValue={fdField}
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={setFdField}
-          />
-          <Field
-            key={`fd-key-${formKey}`}
-            placeholder={fd?.apiKeyLast4 ? `API key (…${fd.apiKeyLast4})` : "API key"}
-            secureTextEntry
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={setFdKey}
-          />
-          <Field
-            key={`fd-webhook-${formKey}`}
-            placeholder={fd?.webhookSecretLast4 ? `Webhook secret (…${fd.webhookSecretLast4})` : "Webhook secret"}
-            secureTextEntry
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={setFdWebhook}
-          />
-          {fd?.lastSync ? <InfoRow label="Last sync" value={`${fd.lastSync.status} · ${formatDateTime(fd.lastSync.startedAt)}`} /> : null}
-          <ActionRow
-            label="Save Freshdesk"
-            disabled={busy}
-            onPress={() =>
-              void act("Freshdesk saved.", async () => {
-                await updateFreshdesk({
-                  enabled: fdOn,
-                  domain: fdDomain.trim(),
-                  assetTagField: fdField.trim() || undefined,
-                  apiKey: fdKey.trim() || undefined,
-                  webhookSecret: fdWebhook.trim() || undefined,
-                });
-                setFdKey("");
-                setFdWebhook("");
-                setFormKey((k) => k + 1);
-              })
-            }
-          />
-          <ActionRow
-            label="Test Freshdesk connection"
-            disabled={busy}
-            onPress={() =>
-              void (async () => {
-                setBusy(true);
-                setError(null);
-                setNotice(null);
-                try {
-                  const res = await testFreshdesk({});
-                  if (res.ok) setNotice(`Connected as ${res.agentName}.`);
-                  else setError(res.message);
-                } catch (caught) {
-                  setError(errorMessage(caught));
-                } finally {
-                  setBusy(false);
-                }
-              })()
-            }
-          />
-          <ActionRow label="Sync Freshdesk now" disabled={busy} onPress={() => void act("Freshdesk sync started.", () => syncFreshdesk({}))} />
-          <SectionFooter>
-            <Note>{fd?.problem ?? "Secrets are never shown again; leave a field empty to keep it."}</Note>
-          </SectionFooter>
-        </Section>
+        ) : ticketing.status === "error" ? (
+          <Section title="Ticketing">
+            <SectionFooter>
+              <Note tone="danger">{ticketing.error}</Note>
+            </SectionFooter>
+          </Section>
+        ) : null}
       </FormScreen>
     </>
   );

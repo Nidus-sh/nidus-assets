@@ -41,6 +41,8 @@ import {
   SYNC_STATUSES,
   TICKET_CLASSIFICATIONS,
   TICKET_LINK_SOURCES,
+  TICKETING_PROVIDERS,
+  type TicketingProvider,
   EQUIPMENT_REQUEST_KINDS,
   EQUIPMENT_REQUEST_STATUSES,
   EQUIPMENT_REQUEST_URGENCIES,
@@ -152,6 +154,7 @@ export const deliveryStatus = literals(DELIVERY_STATUSES);
 export const reportFamily = literals(REPORT_FAMILIES);
 export const alertRuleKey = literals(ALERT_RULE_KEYS);
 export const integrationProvider = literals(INTEGRATION_PROVIDERS);
+export const ticketingProvider = literals(TICKETING_PROVIDERS);
 export const syncStatus = literals(SYNC_STATUSES);
 export const ticketOrigin = literals(TICKET_ORIGINS);
 export const ticketLinkSource = literals(TICKET_LINK_SOURCES);
@@ -230,6 +233,7 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof reportFamily>, ReportFamily>>,
   Expect<Equal<Infer<typeof alertRuleKey>, AlertRuleKey>>,
   Expect<Equal<Infer<typeof integrationProvider>, IntegrationProvider>>,
+  Expect<Equal<Infer<typeof ticketingProvider>, TicketingProvider>>,
   Expect<Equal<Infer<typeof syncStatus>, SyncStatus>>,
   Expect<Equal<Infer<typeof ticketOrigin>, TicketOrigin>>,
   Expect<Equal<Infer<typeof ticketLinkSource>, TicketLinkSource>>,

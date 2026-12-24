@@ -189,6 +189,7 @@ export const EXPORT_COLUMNS: Record<ExportKind, readonly string[]> = {
     "origin",
     "linked_assets",
     "url",
+    "provider",
   ],
   locations: ["name", "code", "kind", "path", "parent", "archived", "created_at", "updated_at"],
   categories: ["name", "slug", "kind", "description", "fields", "archived", "created_at", "updated_at"],

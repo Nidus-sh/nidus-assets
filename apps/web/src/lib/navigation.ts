@@ -135,7 +135,7 @@ export const ADMIN_SECTIONS = [
     to: "/admin/integrations",
     label: "Integrations",
     sectionLabel: "Integrations",
-    description: "Device sources and Freshdesk",
+    description: "Device sources, ticketing, and warranty lookup",
     icon: Plug,
   },
   {
@@ -415,7 +415,7 @@ export const NAV_ITEMS: NavItem[] = [
   {
     to: "/support",
     label: "Support",
-    description: "Freshdesk tickets and replacement reviews",
+    description: "Support tickets and replacement reviews",
     icon: LifeBuoy,
     permission: "support.read",
     feature: "support",

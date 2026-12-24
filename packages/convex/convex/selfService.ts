@@ -13,11 +13,14 @@
 import {
   EQUIPMENT_REQUEST_KIND_LABELS,
   EQUIPMENT_REQUEST_STATUS_LABELS,
-  freshdeskTicketUrl,
+  TICKETING_PROVIDERS,
+  TICKETING_PROVIDER_LABELS,
   loanOverdue,
   receiptReference,
+  ticketingTicketHref,
   type EquipmentRequestKind,
   type Permission,
+  type TicketingProvider,
 } from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -37,14 +40,16 @@ import { writeAudit } from "./lib/audit";
 import { hasEntitlement } from "./lib/billing";
 import { itamError } from "./lib/errors";
 import { hasFeature, loadModules } from "./lib/features";
-import { createFreshdeskTicket } from "./lib/freshdeskFetch";
 import { ingestIncomingTickets } from "./lib/freshdeskIngest";
+import { createTicketingTicket } from "./lib/ticketingFetch";
 import {
-  freshdeskEnvMatchesCompany,
-  freshdeskRuntimeFromRow,
-  readFreshdeskEnv,
-  type FreshdeskRuntime,
-} from "./lib/freshdeskSettings";
+  freshdeskEnvRuntime,
+  runtimeBaseOrigin,
+  runtimeSecrets,
+  ticketingProviderRows,
+  ticketingRuntimeFromRow,
+  type TicketingRuntime,
+} from "./lib/ticketingSources";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { notifyUsers } from "./lib/notifyFanout";
 import { readLines, recipientReceipts } from "./lib/receipts";
@@ -52,6 +57,7 @@ import {
   equipmentRequestKind,
   equipmentRequestUrgency,
   problemReportChannel,
+  ticketingProvider,
 } from "./validators";
 
 type Reader = QueryCtx | MutationCtx;
@@ -72,26 +78,35 @@ function freshdeskDryRun(): "fixtures" | "fail" | null {
   return null;
 }
 
-async function resolveFreshdeskForCompany(
+async function resolveTicketingForCompany(
   ctx: Reader,
   company: Doc<"tenants">,
-): Promise<Pick<FreshdeskRuntime, "domain" | "apiKey" | "assetTagField"> | null> {
+  provider: TicketingProvider,
+): Promise<TicketingRuntime | null> {
   const modules = await loadModules(ctx, company._id);
   if (!hasFeature(modules, "support")) return null;
   if (!(await hasEntitlement(ctx, company, "freshdesk"))) return null;
-  const rows = await ctx.db
-    .query("integrationConfigs")
-    .withIndex("by_company_and_provider", (q) => q.eq("tenantId", company._id).eq("provider", "freshdesk"))
-    .take(5);
-  rows.sort((left, right) => right.updatedAt - left.updatedAt);
+  const rows = await ticketingProviderRows(ctx, company._id, provider);
   const row = rows[0] ?? null;
+  const now = Date.now();
   if (row) {
-    return freshdeskRuntimeFromRow(row, Date.now());
+    return ticketingRuntimeFromRow(provider, row, now);
   }
-  if (freshdeskEnvMatchesCompany(company.slug)) {
-    return readFreshdeskEnv();
+  if (provider === "freshdesk") {
+    return freshdeskEnvRuntime(company.slug, now);
   }
   return null;
+}
+
+async function resolveAvailableTicketingProviders(ctx: Reader, company: Doc<"tenants">) {
+  const available: Array<{ provider: TicketingProvider; label: string; runtime: TicketingRuntime }> = [];
+  for (const provider of TICKETING_PROVIDERS) {
+    const runtime = await resolveTicketingForCompany(ctx, company, provider);
+    if (runtime) {
+      available.push({ provider, label: TICKETING_PROVIDER_LABELS[provider], runtime });
+    }
+  }
+  return available;
 }
 
 /** Active users in this company who hold a given permission (for notifications). */
@@ -399,10 +414,18 @@ export const myEquipment = query({
       .sort((a, b) => a.name.localeCompare(b.name));
 
     // 7. Problem reporting channels
-    const freshdeskRuntime = await resolveFreshdeskForCompany(ctx, access.company);
+    const availableProviders = await resolveAvailableTicketingProviders(ctx, access.company);
+    const supportOn = hasFeature(modules, "support");
+    const fixturesFallback = supportOn && freshdeskDryRun() === "fixtures";
+    const ticketingProviders =
+      availableProviders.length > 0
+        ? availableProviders.map(({ provider, label }) => ({ provider, label }))
+        : fixturesFallback
+          ? [{ provider: "freshdesk" as const, label: TICKETING_PROVIDER_LABELS.freshdesk }]
+          : [];
     const freshdeskAvailable =
-      hasFeature(modules, "support") &&
-      (Boolean(freshdeskRuntime) || freshdeskDryRun() === "fixtures");
+      supportOn &&
+      (availableProviders.some((p) => p.provider === "freshdesk") || fixturesFallback);
 
     return {
       user: {
@@ -422,6 +445,8 @@ export const myEquipment = query({
         repairAvailable: true,
         maintenanceOn: hasFeature(modules, "maintenance"),
         freshdeskAvailable,
+        ticketingAvailable: ticketingProviders.length > 0,
+        ticketingProviders,
       },
       canReadAssets: access.permissions.includes("assets.read"),
     };
@@ -636,6 +661,7 @@ export const prepareProblemReport = internalQuery({
   args: {
     assetId: v.id("assets"),
     channel: problemReportChannel,
+    provider: v.optional(ticketingProvider),
     summary: v.string(),
     details: v.optional(v.string()),
   },
@@ -658,15 +684,31 @@ export const prepareProblemReport = internalQuery({
     if (!(await userHoldsAsset(ctx, tenantId, access.user._id, person?._id, asset._id))) {
       throw itamError("FORBIDDEN", "You can only report a problem on an asset you currently hold.");
     }
-    let freshdesk: Pick<FreshdeskRuntime, "domain" | "apiKey" | "assetTagField"> | null = null;
-    if (args.channel === "freshdesk") {
+    let resolvedProvider: TicketingProvider | null = null;
+    let ticketing: TicketingRuntime | null = null;
+    if (args.channel === "freshdesk" || args.channel === "ticket") {
       const modules = await loadModules(ctx, tenantId);
       if (!hasFeature(modules, "support")) {
-        throw itamError("BAD_REQUEST", "Freshdesk support is turned off for this company.");
+        throw itamError("BAD_REQUEST", "Support ticketing is turned off for this company.");
       }
-      freshdesk = await resolveFreshdeskForCompany(ctx, access.company);
-      if (!freshdesk && freshdeskDryRun() !== "fixtures" && freshdeskDryRun() !== "fail") {
-        throw itamError("BAD_REQUEST", "Freshdesk is not configured. Report this as a repair instead.");
+      if (args.provider) {
+        resolvedProvider = args.provider;
+        ticketing = await resolveTicketingForCompany(ctx, access.company, args.provider);
+      } else if (args.channel === "freshdesk") {
+        resolvedProvider = "freshdesk";
+        ticketing = await resolveTicketingForCompany(ctx, access.company, "freshdesk");
+      } else {
+        const available = await resolveAvailableTicketingProviders(ctx, access.company);
+        if (available[0]) {
+          resolvedProvider = available[0].provider;
+          ticketing = available[0].runtime;
+        } else {
+          resolvedProvider = "freshdesk";
+        }
+      }
+      if (!ticketing && freshdeskDryRun() !== "fixtures" && freshdeskDryRun() !== "fail") {
+        const label = resolvedProvider ? TICKETING_PROVIDER_LABELS[resolvedProvider] : "Ticketing";
+        throw itamError("BAD_REQUEST", `${label} is not configured. Report this as a repair instead.`);
       }
     }
     return {
@@ -679,7 +721,8 @@ export const prepareProblemReport = internalQuery({
       assetName: asset.name,
       summary,
       details: details || undefined,
-      freshdesk,
+      provider: resolvedProvider,
+      ticketing,
     };
   },
 });
@@ -747,6 +790,7 @@ export const recordProblemTicket = internalMutation({
     assetId: v.id("assets"),
     assetTag: v.string(),
     summary: v.string(),
+    provider: v.optional(ticketingProvider),
     domain: v.union(v.string(), v.null()),
     ticket: v.object({
       freshdeskTicketId: v.string(),
@@ -761,8 +805,11 @@ export const recordProblemTicket = internalMutation({
     now: v.number(),
   },
   handler: async (ctx, args) => {
+    const provider: TicketingProvider = args.provider ?? "freshdesk";
+    const label = TICKETING_PROVIDER_LABELS[provider];
     await ingestIncomingTickets(ctx, {
       tenantId: args.tenantId,
+      provider,
       channel: "manual",
       tickets: [args.ticket],
       now: args.now,
@@ -778,7 +825,8 @@ export const recordProblemTicket = internalMutation({
       entityTable: "assets",
       entityId: args.assetId,
       afterJson: JSON.stringify({
-        channel: "freshdesk",
+        channel: provider === "freshdesk" ? "freshdesk" : "ticket",
+        provider,
         assetTag: args.assetTag,
         freshdeskTicketId: args.ticket.freshdeskTicketId,
         summary: args.summary,
@@ -792,10 +840,10 @@ export const recordProblemTicket = internalMutation({
         tenantId: args.tenantId,
         userIds: staff,
         severity: "info",
-        title: `Freshdesk ticket #${args.ticket.freshdeskTicketId} for ${args.assetTag}`,
+        title: `${label} ticket #${args.ticket.freshdeskTicketId} for ${args.assetTag}`,
         body: `${args.requesterName}: ${args.summary}`,
         href: `/assets/${args.assetId}`,
-        digestKey: `self-ticket:${args.ticket.freshdeskTicketId}`,
+        digestKey: `self-ticket:${provider}:${args.ticket.freshdeskTicketId}`,
         ruleKey: "equipment_problem",
         channels: ["email"],
         now: args.now,
@@ -809,6 +857,7 @@ export const reportProblem = action({
   args: {
     assetId: v.id("assets"),
     channel: problemReportChannel,
+    provider: v.optional(ticketingProvider),
     summary: v.string(),
     details: v.optional(v.string()),
   },
@@ -817,7 +866,9 @@ export const reportProblem = action({
     args,
   ): Promise<{
     ok: true;
-    channel: "repair" | "freshdesk";
+    channel: "repair" | "ticket" | "freshdesk";
+    provider: TicketingProvider | null;
+    providerLabel: string | null;
     repairId: Id<"maintenanceRecords"> | null;
     ticketNumber: string | null;
     ticketUrl: string | null;
@@ -839,6 +890,8 @@ export const reportProblem = action({
       return {
         ok: true,
         channel: "repair",
+        provider: null,
+        providerLabel: null,
         repairId,
         ticketNumber: null,
         ticketUrl: null,
@@ -846,9 +899,11 @@ export const reportProblem = action({
       };
     }
 
+    const provider: TicketingProvider = prepared.provider ?? "freshdesk";
+    const label = TICKETING_PROVIDER_LABELS[provider];
     const dryRun = freshdeskDryRun();
     if (dryRun === "fail") {
-      throw itamError("BAD_REQUEST", "Freshdesk could not open the ticket (503).");
+      throw itamError("BAD_REQUEST", `${label} could not open the ticket (503).`);
     }
     const subject = `[${prepared.assetTag}] ${prepared.summary}`;
     const description = [
@@ -859,22 +914,22 @@ export const reportProblem = action({
     ].join("\n");
 
     let ticket;
-    let domain: string | null = prepared.freshdesk?.domain ?? null;
-    if (dryRun === "fixtures" && !prepared.freshdesk) {
-      const id = String(900000 + (now % 99999));
-      domain = "demo.freshdesk.com";
+    let domain: string | null = prepared.ticketing ? runtimeBaseOrigin(prepared.ticketing) : null;
+    if (dryRun === "fixtures" && !prepared.ticketing) {
+      const id = provider === "jira_sm" ? `IT-${1000 + (now % 8999)}` : String(900000 + (now % 99999));
+      domain = provider === "freshdesk" ? "demo.freshdesk.com" : "https://demo.example.com";
       ticket = {
         freshdeskTicketId: id,
         subject,
         status: "Open",
         openedAt: now,
-        url: freshdeskTicketUrl(domain, id),
+        url: ticketingTicketHref(provider, null, domain, id),
         requesterEmail: prepared.requesterEmail,
         description,
         explicitTags: [prepared.assetTag],
       };
-    } else if (prepared.freshdesk) {
-      const created = await createFreshdeskTicket(prepared.freshdesk, {
+    } else if (prepared.ticketing) {
+      const created = await createTicketingTicket(prepared.ticketing, {
         subject,
         description,
         requesterEmail: prepared.requesterEmail,
@@ -882,15 +937,31 @@ export const reportProblem = action({
         assetTag: prepared.assetTag,
       });
       if (!created.ok) {
-        throw itamError("BAD_REQUEST", created.message);
+        let safeMessage = created.message;
+        for (const secret of runtimeSecrets(prepared.ticketing)) {
+          if (secret.length >= 8) {
+            safeMessage = safeMessage.split(secret).join("[redacted]");
+          }
+        }
+        throw itamError("BAD_REQUEST", safeMessage.slice(0, 300));
       }
       ticket = {
         ...created.ticket,
-        url: created.ticket.url ?? freshdeskTicketUrl(prepared.freshdesk.domain, created.ticket.freshdeskTicketId),
+        url:
+          created.ticket.url ??
+          ticketingTicketHref(
+            provider,
+            null,
+            domain,
+            created.ticket.freshdeskTicketId,
+            prepared.ticketing.provider === "connectwise"
+              ? { companyId: prepared.ticketing.companyId }
+              : undefined,
+          ),
         explicitTags: [...new Set([...created.ticket.explicitTags, prepared.assetTag])],
       };
     } else {
-      throw itamError("BAD_REQUEST", "Freshdesk is not configured. Report this as a repair instead.");
+      throw itamError("BAD_REQUEST", `${label} is not configured. Report this as a repair instead.`);
     }
 
     await ctx.runMutation(internal.selfService.recordProblemTicket, {
@@ -900,17 +971,20 @@ export const reportProblem = action({
       assetId: prepared.assetId,
       assetTag: prepared.assetTag,
       summary: prepared.summary,
+      provider,
       domain,
       ticket,
       now,
     });
     return {
       ok: true,
-      channel: "freshdesk",
+      channel: args.channel,
+      provider,
+      providerLabel: label,
       repairId: null,
       ticketNumber: ticket.freshdeskTicketId,
       ticketUrl: ticket.url,
-      message: `Freshdesk ticket #${ticket.freshdeskTicketId} opened for ${prepared.assetTag}.`,
+      message: `${label} ticket #${ticket.freshdeskTicketId} opened for ${prepared.assetTag}.`,
     };
   },
 });

@@ -1,11 +1,13 @@
 import { findAssetByTag as findAssetByTagOrAlias } from "./assetTags";
 import {
+  TICKETING_PROVIDER_LABELS,
   extractAssetTags,
-  freshdeskTicketUrl,
   reliabilitySnapshot,
   ticketQualifies,
+  ticketingTicketUrl,
   type TicketClassification,
   type TicketLinkSource,
+  type TicketingProvider,
 } from "@itam/shared";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -49,13 +51,31 @@ function originFor(channel: IngestChannel) {
   return channel === "manual" || channel === "sidebar" ? ("manual" as const) : ("webhook_new" as const);
 }
 
-async function findTicket(ctx: Reader, tenantId: Id<"tenants">, freshdeskTicketId: string) {
-  return await ctx.db
+export async function findTicket(
+  ctx: Reader,
+  tenantId: Id<"tenants">,
+  provider: TicketingProvider,
+  externalTicketId: string,
+) {
+  const exact = await ctx.db
     .query("tickets")
-    .withIndex("by_company_and_freshdesk", (q) =>
-      q.eq("tenantId", tenantId).eq("freshdeskTicketId", freshdeskTicketId),
+    .withIndex("by_company_provider_ticket", (q) =>
+      q.eq("tenantId", tenantId).eq("provider", provider).eq("freshdeskTicketId", externalTicketId),
     )
-    .unique();
+    .first();
+  if (exact) {
+    return exact;
+  }
+  // Legacy Freshdesk rows inserted before #152 have `provider: undefined`.
+  if (provider === "freshdesk") {
+    return await ctx.db
+      .query("tickets")
+      .withIndex("by_company_provider_ticket", (q) =>
+        q.eq("tenantId", tenantId).eq("provider", undefined).eq("freshdeskTicketId", externalTicketId),
+      )
+      .first();
+  }
+  return null;
 }
 
 async function findAssetByTag(ctx: Reader, tenantId: Id<"tenants">, assetTag: string) {
@@ -277,6 +297,7 @@ export async function ingestIncomingTickets(
   ctx: MutationCtx,
   args: {
     tenantId: Id<"tenants">;
+    provider?: TicketingProvider;
     channel: IngestChannel;
     tickets: ParsedFreshdeskTicket[];
     now: number;
@@ -286,6 +307,8 @@ export async function ingestIncomingTickets(
     domain: string | null;
   },
 ): Promise<TicketIngestStats> {
+  const provider: TicketingProvider = args.provider ?? "freshdesk";
+  const label = TICKETING_PROVIDER_LABELS[provider];
   const company = await ctx.db.get(args.tenantId);
   if (!company || company.status !== "active") {
     throw itamError("NOT_FOUND", "Company was not found.");
@@ -330,7 +353,7 @@ export async function ingestIncomingTickets(
       openedAt = args.now;
     }
     const tags = extractAssetTags([incoming.subject, incoming.description], incoming.explicitTags);
-    let ticket = await findTicket(ctx, args.tenantId, freshdeskTicketId);
+    let ticket = await findTicket(ctx, args.tenantId, provider, freshdeskTicketId);
     if (ticket) {
       stats.skippedExisting += 1;
       // Live webhook and sync deliveries are not rewritten. A sample replay may
@@ -339,12 +362,13 @@ export async function ingestIncomingTickets(
         continue;
       }
     } else {
-      const url = freshdeskTicketUrl(incoming.url, args.domain);
+      const url = ticketingTicketUrl(provider, incoming.url, args.domain);
       const excerpt = incoming.description?.trim().slice(0, 400);
       const ticketId = await ctx.db.insert("tickets", {
         tenantId: args.tenantId,
+        provider,
         freshdeskTicketId,
-        subject: incoming.subject.trim().slice(0, 240) || `Freshdesk ticket ${freshdeskTicketId}`,
+        subject: incoming.subject.trim().slice(0, 240) || `${label} ticket ${freshdeskTicketId}`,
         status: incoming.status.trim().slice(0, 40) || "Open",
         openedAt,
         ...(url ? { url } : {}),
@@ -368,6 +392,7 @@ export async function ingestIncomingTickets(
         entityTable: "tickets",
         entityId: ticketId,
         afterJson: JSON.stringify({
+          provider,
           freshdeskTicketId,
           origin: ticket.origin,
           assetTagsSeen: tags,

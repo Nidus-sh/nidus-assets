@@ -67,7 +67,7 @@ export const COMPANY_FEATURE_DETAILS: Record<
   },
   support: {
     label: "Support tickets",
-    description: "Freshdesk tickets and replacement reviews. Off removes the support permissions.",
+    description: "Support tickets and replacement reviews across Freshdesk, HaloPSA, ConnectWise, Autotask, Zendesk, and Jira Service Management. Off removes the support permissions.",
     requires: [],
     defaultOn: true,
     group: "core",

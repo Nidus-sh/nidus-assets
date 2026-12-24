@@ -77,6 +77,7 @@ import { AssetCoverage } from "~/components/asset-coverage";
 import { LeaseReturn } from "~/components/lease-return";
 import { AssetMaintenance } from "~/components/asset-maintenance";
 import { useFeature } from "~/lib/features";
+import { formatTicketRef } from "~/lib/ticketing";
 
 export const Route = createFileRoute("/_app/assets/$assetId")({
   component: AssetDetailPage,
@@ -176,6 +177,7 @@ function AssetDetailPage() {
     api.support.forAsset,
     asset && canReadSupport && !deleting ? { assetId: asset.id } : "skip",
   );
+  const unlinkTicketAsset = useMutation(api.support.unlinkAsset);
   const canDelete = access?.permissions.includes("assets.archive") ?? false;
   const purge = useMutation(api.assets.purge);
   const archive = useMutation(api.assets.archive);
@@ -846,9 +848,10 @@ function AssetDetailPage() {
                     ? ` Provisional recurring ${support.live.recurringClassification} × ${support.live.recurringIncidentCount}.`
                     : ""}
                 </p>
-                {support.connector.connected && support.connector.newTicketUrl && canWriteSupport && !asset.isArchived ? (
+                {canWriteSupport && !asset.isArchived ? (
                   <AssetSupportActions
-                    newTicketUrl={support.connector.newTicketUrl}
+                    assetId={asset.id}
+                    connectedProviders={support.connectedProviders}
                     asset={{
                       assetTag: asset.assetTag,
                       name: asset.name,
@@ -877,36 +880,70 @@ function AssetDetailPage() {
                       <TableRow>
                         <TableHead>Ticket</TableHead>
                         <TableHead>Classification</TableHead>
+                        {canWriteSupport && !asset.isArchived ? <TableHead className="w-10" /> : null}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {support.tickets.length === 0 ? (
-                        <TableMessage colSpan={2}>No linked Freshdesk tickets.</TableMessage>
+                        <TableMessage colSpan={canWriteSupport && !asset.isArchived ? 3 : 2}>
+                          No linked support tickets.
+                        </TableMessage>
                       ) : (
-                        support.tickets.map((ticket) => (
-                          <TableRow key={ticket.id}>
-                            <TableCell className="whitespace-normal">
-                              {ticket.href ? (
-                                <a
-                                  href={ticket.href}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline"
-                                >
-                                  {ticket.external.subject}
-                                  <ExternalLink className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                                  <span className="sr-only">(opens Freshdesk)</span>
-                                </a>
-                              ) : (
-                                <div className="font-medium">{ticket.external.subject}</div>
-                              )}
-                              <div className="font-mono text-xs text-muted-foreground">
-                                #{ticket.external.freshdeskTicketId} · {ticket.external.status}
-                              </div>
-                            </TableCell>
-                            <TableCell>{TICKET_CLASSIFICATION_LABELS[ticket.itam.classification]}</TableCell>
-                          </TableRow>
-                        ))
+                        support.tickets.map((ticket) => {
+                          const ticketRef = formatTicketRef(ticket.provider, ticket.external.ticketId);
+                          const assetLink = ticket.itam.links.find((link) => link.assetId === asset.id);
+                          return (
+                            <TableRow key={ticket.id}>
+                              <TableCell className="whitespace-normal">
+                                {ticket.href ? (
+                                  <a
+                                    href={ticket.href}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline"
+                                  >
+                                    {ticket.external.subject}
+                                    <ExternalLink className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                                    <span className="sr-only">(opens {ticket.providerLabel})</span>
+                                  </a>
+                                ) : (
+                                  <div className="font-medium">{ticket.external.subject}</div>
+                                )}
+                                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                  <Badge variant="outline" className="font-normal">
+                                    {ticket.providerLabel}
+                                  </Badge>
+                                  <span className="font-mono">
+                                    {ticketRef} · {ticket.external.status}
+                                  </span>
+                                </div>
+                              </TableCell>
+                              <TableCell>{TICKET_CLASSIFICATION_LABELS[ticket.itam.classification]}</TableCell>
+                              {canWriteSupport && !asset.isArchived ? (
+                                <TableCell className="w-10 text-right">
+                                  {assetLink ? (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="size-8"
+                                      aria-label={`Unlink ${ticketRef}`}
+                                      onClick={() => {
+                                        void unlinkTicketAsset({ linkId: assetLink.id })
+                                          .then(() => toast.success(`Unlinked ${ticketRef}`))
+                                          .catch((error: unknown) =>
+                                            toast.error(readConvexError(error, "Could not unlink ticket.")),
+                                          );
+                                      }}
+                                    >
+                                      <Trash2 />
+                                    </Button>
+                                  ) : null}
+                                </TableCell>
+                              ) : null}
+                            </TableRow>
+                          );
+                        })
                       )}
                     </TableBody>
                   </Table>

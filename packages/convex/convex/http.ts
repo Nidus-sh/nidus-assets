@@ -1,4 +1,14 @@
-import { canonicalAssetTag, isCompanySlug, sha256Hex, LOCAL_PREVIEW_SLUG, normalizeCompanySlug, resolveRequestHost, safeDecodeURIComponent } from "@itam/shared";
+import {
+  canonicalAssetTag,
+  isCompanySlug,
+  isTicketingProvider,
+  sha256Hex,
+  LOCAL_PREVIEW_SLUG,
+  normalizeCompanySlug,
+  resolveRequestHost,
+  safeDecodeURIComponent,
+  type TicketingProvider,
+} from "@itam/shared";
 import { httpRouter } from "convex/server";
 import { internal } from "./_generated/api";
 import { httpAction, type ActionCtx } from "./_generated/server";
@@ -8,6 +18,7 @@ import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { requestFromWorker } from "./lib/clientIp";
 import { bearerToken, sidebarTokenFor, tokenMatches } from "./lib/freshdeskAuth";
 import { parseFreshdeskTicket } from "./lib/freshdeskModel";
+import { parseTicketingPayload } from "./lib/ticketingFetch";
 import { SERVICE_PROVIDER_CONFIG, scimError, scimOriginFor } from "./lib/scimModel";
 import { handleMcpHttp, handleOAuthHttp } from "./lib/mcpHttp";
 
@@ -156,7 +167,7 @@ http.route({
 
 const freshdeskCors = {
   "access-control-allow-origin": "*",
-  "access-control-allow-headers": "authorization, content-type, x-itam-freshdesk-token",
+  "access-control-allow-headers": "authorization, content-type, x-itam-freshdesk-token, x-itam-ticketing-token",
   "access-control-allow-methods": "GET, POST, OPTIONS",
 };
 
@@ -336,6 +347,216 @@ http.route({ pathPrefix: "/freshdesk/sidebar/", method: "GET", handler: freshdes
 http.route({ pathPrefix: "/freshdesk/sidebar/", method: "POST", handler: freshdeskSidebar });
 http.route({
   pathPrefix: "/freshdesk/sidebar/",
+  method: "OPTIONS",
+  handler: httpAction(async () => new Response(null, { status: 204, headers: freshdeskCors })),
+});
+
+/* ---------------- Multi-provider ticketing webhooks & sidebars (#152) ---------------- */
+
+function parseTicketingPath(request: Request, prefix: string): { provider: TicketingProvider; slug: string } | null {
+  const path = new URL(request.url).pathname.replace(/\/+$/, "");
+  if (!path.startsWith(prefix)) return null;
+  const parts = path.slice(prefix.length).split("/");
+  if (parts.length !== 2) return null;
+  const [rawProvider, rawSlug] = parts;
+  if (!rawProvider || !rawSlug || !isTicketingProvider(rawProvider) || !isCompanySlug(rawSlug)) {
+    return null;
+  }
+  return { provider: rawProvider, slug: normalizeCompanySlug(rawSlug) };
+}
+
+type ProviderWebhookCtx =
+  | {
+      ok: true;
+      tenantId: import("./_generated/dataModel").Id<"tenants">;
+      provider: TicketingProvider;
+      baseOrigin: string;
+      companyId: string | null;
+      assetTagField: string | null;
+      ingestSince: number;
+      webhookSecret: string;
+    }
+  | { ok: false; reason: "missing" | "disabled" };
+
+async function authorizeTicketing(
+  ctx: {
+    runQuery: (
+      ref: typeof internal.support.providerWebhookContext,
+      args: { provider: TicketingProvider; slug: string },
+    ) => Promise<ProviderWebhookCtx>;
+  },
+  request: Request,
+  provider: TicketingProvider,
+  slug: string,
+  route: "webhook" | "sidebar",
+): Promise<{ ok: false; response: Response } | { ok: true; context: Extract<ProviderWebhookCtx, { ok: true }> }> {
+  const context = await ctx.runQuery(internal.support.providerWebhookContext, { provider, slug });
+  if (!context.ok) {
+    return { ok: false, response: freshdeskJson({ error: "Ticketing endpoint was not found." }, 404) };
+  }
+  const token = bearerToken(request);
+  const expected = route === "webhook" ? context.webhookSecret : await sidebarTokenFor(context.webhookSecret, provider);
+  if (!(await tokenMatches(token, expected))) {
+    return { ok: false, response: freshdeskJson({ error: "Unauthorized." }, 401) };
+  }
+  return { ok: true, context };
+}
+
+const ticketingWebhook = httpAction(async (ctx, request): Promise<Response> => {
+  const parsedPath = parseTicketingPath(request, "/ticketing/webhook/");
+  if (!parsedPath) {
+    return freshdeskJson({ error: "Ticketing webhook was not found." }, 404);
+  }
+  const auth = await authorizeTicketing(ctx, request, parsedPath.provider, parsedPath.slug, "webhook");
+  if (!auth.ok) return auth.response;
+  const text = await request.text();
+  if (text.length > 100_000) {
+    return freshdeskJson({ error: "Payload is too large." }, 413);
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return freshdeskJson({ error: "Payload must be JSON." }, 400);
+  }
+  const record = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
+  const rows = Array.isArray(body)
+    ? body
+    : Array.isArray(record?.tickets)
+      ? record.tickets
+      : Array.isArray(record?.issues)
+        ? record.issues
+        : [body];
+  if (rows.length > 20) {
+    return freshdeskJson({ error: "Send new tickets in batches of 20." }, 400);
+  }
+  const tickets = [];
+  for (const row of rows) {
+    const ticket = parseTicketingPayload(
+      parsedPath.provider,
+      row,
+      auth.context.assetTagField,
+      auth.context.baseOrigin,
+      { companyId: auth.context.companyId },
+    );
+    if (ticket) tickets.push(ticket);
+  }
+  if (tickets.length === 0) {
+    return freshdeskJson({ error: "Ticket id is required." }, 400);
+  }
+  const stats = await ctx.runMutation(internal.support.applyIncoming, {
+    tenantId: auth.context.tenantId,
+    provider: parsedPath.provider,
+    channel: "webhook_new",
+    tickets,
+    now: Date.now(),
+    ingestSince: auth.context.ingestSince,
+    domain: auth.context.baseOrigin,
+  });
+  return freshdeskJson({
+    provider: parsedPath.provider,
+    inserted: stats.inserted,
+    linked: stats.linked,
+    reviewsOpened: stats.reviewsOpened,
+    assetsCreated: stats.assetsCreated,
+  });
+});
+
+const ticketingSidebar = httpAction(async (ctx, request): Promise<Response> => {
+  const parsedPath = parseTicketingPath(request, "/ticketing/sidebar/");
+  if (!parsedPath) {
+    return freshdeskJson({ error: "Ticketing sidebar endpoint was not found." }, 404);
+  }
+  const auth = await authorizeTicketing(ctx, request, parsedPath.provider, parsedPath.slug, "sidebar");
+  if (!auth.ok) return auth.response;
+  const url = new URL(request.url);
+  if (request.method === "GET") {
+    const ticketId = url.searchParams.get("ticketId")?.trim();
+    if (ticketId) {
+      const lookup = await ctx.runQuery(internal.support.sidebarReadByTicket, {
+        tenantId: auth.context.tenantId,
+        provider: parsedPath.provider,
+        externalTicketId: ticketId,
+      });
+      if (!lookup.found) {
+        return freshdeskJson({ found: false });
+      }
+      return freshdeskJson({ found: true, ticket: lookup.ticket, linkedAssets: lookup.linkedAssets });
+    }
+    const lookup = await ctx.runQuery(internal.support.sidebarRead, {
+      tenantId: auth.context.tenantId,
+      assetTag: url.searchParams.get("assetTag") ?? "",
+    });
+    if (!lookup.found) {
+      return freshdeskJson({ found: false });
+    }
+    return freshdeskJson({ found: true, asset: lookup.asset, supportHistory: lookup.supportHistory });
+  }
+  const text = await request.text();
+  if (text.length > 100_000) {
+    return freshdeskJson({ error: "Payload is too large." }, 413);
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return freshdeskJson({ error: "Payload must be JSON." }, 400);
+  }
+  const record = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
+  const assetTag = typeof record?.assetTag === "string" ? record.assetTag : url.searchParams.get("assetTag") ?? "";
+  if (!canonicalAssetTag(assetTag)) {
+    return freshdeskJson({ found: false, linked: false });
+  }
+  const lookup = await ctx.runQuery(internal.support.sidebarRead, {
+    tenantId: auth.context.tenantId,
+    assetTag,
+  });
+  if (!lookup.found) {
+    return freshdeskJson({ found: false, linked: false });
+  }
+  const ticket = parseTicketingPayload(
+    parsedPath.provider,
+    record?.ticket ?? body,
+    auth.context.assetTagField,
+    auth.context.baseOrigin,
+    { companyId: auth.context.companyId },
+  );
+  if (!ticket) {
+    return freshdeskJson({ error: "Ticket id is required." }, 400);
+  }
+  const stats = await ctx.runMutation(internal.support.applyIncoming, {
+    tenantId: auth.context.tenantId,
+    provider: parsedPath.provider,
+    channel: "sidebar",
+    tickets: [ticket],
+    now: Date.now(),
+    ingestSince: null,
+    domain: auth.context.baseOrigin,
+    assetId: lookup.assetId,
+  });
+  const refreshed = await ctx.runQuery(internal.support.sidebarRead, {
+    tenantId: auth.context.tenantId,
+    assetTag,
+  });
+  return freshdeskJson({
+    found: true,
+    linked: stats.linked > 0,
+    assetsCreated: stats.assetsCreated,
+    asset: refreshed.found ? refreshed.asset : lookup.asset,
+    supportHistory: refreshed.found ? refreshed.supportHistory : lookup.supportHistory,
+  });
+});
+
+http.route({ pathPrefix: "/ticketing/webhook/", method: "POST", handler: ticketingWebhook });
+http.route({
+  pathPrefix: "/ticketing/webhook/",
+  method: "OPTIONS",
+  handler: httpAction(async () => new Response(null, { status: 204, headers: freshdeskCors })),
+});
+http.route({ pathPrefix: "/ticketing/sidebar/", method: "GET", handler: ticketingSidebar });
+http.route({ pathPrefix: "/ticketing/sidebar/", method: "POST", handler: ticketingSidebar });
+http.route({
+  pathPrefix: "/ticketing/sidebar/",
   method: "OPTIONS",
   handler: httpAction(async () => new Response(null, { status: 204, headers: freshdeskCors })),
 });

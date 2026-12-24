@@ -42,6 +42,10 @@ export const routes = {
   receipts: h("/receipts"),
   receipt: (id: string) => h(`/receipt/${id}`),
   support: h("/support"),
+  createTicket: (params: { assetId: string; assetTag?: string; assetName?: string; provider?: string }) =>
+    h({ pathname: "/create-ticket", params }),
+  linkTicket: (params?: { assetTag?: string; provider?: string }) =>
+    h(params ? { pathname: "/link-ticket", params } : "/link-ticket"),
   inventoryActivity: h("/inventory-activity"),
   reports: h("/reports"),
   hardwareRefresh: h("/hardware-refresh"),

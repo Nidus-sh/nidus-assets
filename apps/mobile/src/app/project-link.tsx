@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { SheetHeader } from "~/components/sheet";
 import { Field, FormScreen, NavRow, Section } from "~/components/ui";
 import { useLive, useMutation, useRun } from "~/lib/data";
+import { formatTicketNumber, ticketingProviderLabel } from "~/lib/ticketing";
 
 /** Link an invoice or a support ticket to a project. */
 export default function ProjectLinkSheet() {
@@ -23,7 +24,11 @@ export default function ProjectLinkSheet() {
   const options =
     kind === "invoice"
       ? (invoices.data?.invoices ?? []).slice(0, 20).map((row) => ({ id: row.id as string, title: row.invoiceNumber ?? row.fileName, detail: row.vendor ?? row.fileName }))
-      : (tickets.data?.tickets ?? []).map((row) => ({ id: row.id as string, title: `#${row.number}`, detail: `${row.subject} · ${row.status}` }));
+      : (tickets.data?.tickets ?? []).map((row) => ({
+          id: row.id as string,
+          title: formatTicketNumber(row.externalTicketId ?? row.number, row.provider),
+          detail: `${ticketingProviderLabel(row.provider, row.providerLabel)} · ${row.subject} · ${row.status}`,
+        }));
   return (
     <>
       <SheetHeader title={kind === "invoice" ? "Link an invoice" : "Link a ticket"} />

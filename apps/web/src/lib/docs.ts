@@ -893,17 +893,50 @@ export const DOC_PAGES: readonly DocPage[] = [
     group: "data",
     title: "Support tickets",
     summary:
-      "Connect Freshdesk to see each asset's tickets on its Support tab, link tickets by hand, and review devices that keep coming back for repairs.",
+      "Connect Freshdesk, HaloPSA, ConnectWise, Autotask, Zendesk, or Jira Service Management to link tickets to assets and review repeat repairs.",
     sections: [
       {
-        id: "freshdesk",
-        heading: "Freshdesk",
+        id: "providers",
+        heading: "Supported ticketing systems",
         blocks: [
           p(
-            "Connect Freshdesk on **Administration → Integrations** with your domain, an API key, and the ticket field that holds the asset tag. Tickets that name a tag show on that asset's **Support** tab. You can also link a ticket by its number.",
+            "Connect one or more ticketing systems on **Administration → Integrations**. Each connector syncs new tickets hourly, links tickets by recognized asset tag, and never creates an asset automatically. Secrets are write-only; use **Test connection** and **Sync new tickets** to verify a connector after saving.",
+          ),
+          {
+            kind: "table",
+            head: ["Provider", "Credentials on Administration → Integrations"],
+            rows: [
+              ["Freshdesk", "Domain (`acme.freshdesk.com`), API key, webhook secret, optional asset tag custom field."],
+              ["HaloPSA", "HaloPSA URL, API application Client ID and Client secret (`read:tickets`, `edit:tickets`), optional tenant, ticket type ID, asset tag field, and webhook secret."],
+              ["ConnectWise", "ConnectWise PSA URL, Company ID, Public and Private API keys, Developer Client ID, optional service board, asset tag custom field, and webhook secret."],
+              ["Autotask", "Autotask zone URL, API user username, API secret, API tracking identifier, optional account ID, queue ID, asset tag UDF, and webhook secret."],
+              ["Zendesk", "Subdomain, agent email, API token, optional asset tag custom field ID, and webhook secret."],
+              ["Jira Service Management", "Atlassian site URL, account email, Atlassian API token, optional project key, issue type, asset tag custom field ID, and webhook secret."],
+            ],
+          },
+        ],
+      },
+      {
+        id: "linking",
+        heading: "Opening and linking tickets",
+        blocks: [
+          list(
+            "**Automatic matching**: new tickets that name an asset tag in their subject or configured asset tag field link to that asset automatically.",
+            "**Open from an asset**: on an asset's **Support** tab, choose **New ticket** to create a ticket directly in a connected provider (or open the provider portal with asset details copied) and link it immediately.",
+            "**Link by hand**: on **Support** or an asset's **Support** tab, pick the provider and enter a ticket number, Jira issue key, or ticket URL. When the provider is connected, Nidus fetches the live subject and status.",
+            "**Projects and self-service**: link tickets from any provider on a project's **Linked records** tab. Staff can also open a linked support ticket from **My equipment → Report problem**.",
+          ),
+        ],
+      },
+      {
+        id: "sidebar",
+        heading: "Webhooks and sidebar apps",
+        blocks: [
+          p(
+            "When a webhook secret is saved, **Administration → Integrations** shows a **Webhook URL** (for instant ticket intake with `Authorization: Bearer <webhook secret>`) and a **Sidebar endpoint** with a separate **Sidebar token**.",
           ),
           p(
-            "The Freshdesk sidebar app uses the **Sidebar token** shown on the same page, not the webhook secret. The token can look up assets and link tickets but cannot create tickets, and it changes when you rotate the webhook secret.",
+            "Use the **Sidebar token** in a helpdesk sidebar app, custom tab, pod, or Forge panel — never the webhook secret. The sidebar endpoint looks up linked assets by `?assetTag=` or `?ticketId=` and links tickets, cannot create tickets, and rotates whenever you change the webhook secret.",
           ),
         ],
       },
@@ -912,7 +945,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Replacement reviews",
         blocks: [
           p(
-            "An asset with five tickets in 90 days opens a reliability review on **Support**, so you can decide whether to repair or replace it.",
+            "An asset with five qualifying hardware tickets in 90 days across any connected provider opens a reliability review on **Support**, so you can decide whether to repair or replace it.",
           ),
         ],
       },
@@ -1229,7 +1262,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "Unsigned acknowledgments, reminded at 24 and 72 hours.",
             "Discovery backlog and devices missing from the source.",
             "Open reliability reviews.",
-            "A failed Intune, Datto RMM, Jamf Pro, Kandji, Google Workspace, or Freshdesk sync.",
+            "A failed Intune, Datto RMM, Jamf Pro, Kandji, Google Workspace, or ticketing sync.",
           ),
           p(
             "Informational email and Teams messages wait during quiet hours. Held emails arrive in one morning digest, and held Teams posts go out at the same time. Urgent alerts send right away. Teams needs a webhook URL: in the channel, add the Workflows template \"Post to a channel when a webhook request is received\" and paste its URL. Only Teams and Power Automate webhook addresses are accepted. Each alert posts once to the channel, however many people receive it.",
@@ -1274,7 +1307,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "Turn on **Projects** on **Administration → Features**. A project has a name, an optional code, a status (planned, active, on hold, done, cancelled), an owner, members, dates, a cost center, locations, and a budget.",
           ),
           p(
-            "Link assets (deployed, replaced, loaned), invoices, and Freshdesk tickets to a project. Stock issued to a project is linked automatically.",
+            "Link assets (deployed, replaced, loaned), invoices, and support tickets to a project. Stock issued to a project is linked automatically.",
           ),
         ],
       },
@@ -1340,7 +1373,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Approvals",
         blocks: [
           p(
-            "**Approvals** is where IT reviews staff hardware requests submitted from **My equipment** (new hardware, replacements, and accessories), approving, declining with a note, or marking them fulfilled. Staff can also view their assigned assets, issued stock, and loaners, report a problem on a held device (opening a repair or a Freshdesk ticket), and accept or decline pending handoffs from **My equipment** on web or the mobile app.",
+            "**Approvals** is where IT reviews staff hardware requests submitted from **My equipment** (new hardware, replacements, and accessories), approving, declining with a note, or marking them fulfilled. Staff can also view their assigned assets, issued stock, and loaners, report a problem on a held device (opening a repair or a support ticket), and accept or decline pending handoffs from **My equipment** on web or the mobile app.",
           ),
           p(
             "With **Mileage and time approvals** on, trips and time also appear here: draft → submitted → approved or rejected → paid. Rejected entries come back with a reason to fix and resubmit.",
@@ -1365,7 +1398,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     group: "admin",
     title: "Company administration",
     summary:
-      "Add users, connect Microsoft Entra, device sources, and Freshdesk, choose features, set branding and finance options, and review the audit log.",
+      "Add users, connect Microsoft Entra, device sources, and ticketing, choose features, set branding and finance options, and review the audit log.",
     sections: [
       {
         id: "ask-nidus",
@@ -1400,7 +1433,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Integrations",
         blocks: [
           p(
-            "**Administration → Integrations** connects Intune (directory ID, application ID, client secret), Datto RMM (API URL, API key and API secret key from a Datto user's API details), Jamf Pro (URL and API client), Kandji (API URL and token), Google Workspace ChromeOS devices (service account with domain-wide delegation), Freshdesk, and manufacturer warranty lookup (Dell TechDirect v5, Lenovo eSupport WebAPI v2.5, and HP Warranty API v2). Secrets are write-only: once saved, only their last four characters are shown. Intune comes with the Entra add-on; Datto and Freshdesk are add-ons of their own. All three are included from Business. Warranty lookup checks newly created or updated discovered devices, re-checks weekly on a daily schedule, feeds the **Warranty expiring** alert rule, and adds a **Check warranty** button on supported assets. When no warranty API is set up (or for Apple devices), assets show a direct **Look up at Dell / Lenovo / HP / Apple** link, and invoice review and asset forms offer one-click **+1 yr / +2 yr / +3 yr** warranty presets from the purchase or invoice date.",
+            "**Administration → Integrations** connects Intune (directory ID, application ID, client secret), Datto RMM (API URL, API key and API secret key from a Datto user's API details), Jamf Pro (URL and API client), Kandji (API URL and token), Google Workspace ChromeOS devices (service account with domain-wide delegation), ticketing (Freshdesk, HaloPSA, ConnectWise, Autotask, Zendesk, and Jira Service Management), and manufacturer warranty lookup (Dell TechDirect v5, Lenovo eSupport WebAPI v2.5, and HP Warranty API v2). Secrets are write-only: once saved, only their last four characters are shown. Intune comes with the Entra add-on; Datto and Ticketing are add-ons of their own. All three are included from Business. Warranty lookup checks newly created or updated discovered devices, re-checks weekly on a daily schedule, feeds the **Warranty expiring** alert rule, and adds a **Check warranty** button on supported assets. When no warranty API is set up (or for Apple devices), assets show a direct **Look up at Dell / Lenovo / HP / Apple** link, and invoice review and asset forms offer one-click **+1 yr / +2 yr / +3 yr** warranty presets from the purchase or invoice date.",
           ),
         ],
       },
@@ -1515,7 +1548,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Add-ons",
         blocks: [
           p(
-            "On Free, Starter, and Team you can add **Microsoft Entra** (single sign-on, directory sync, and Intune discovery, together), **Device management** (Datto RMM, Jamf Pro, Kandji, and Google Workspace ChromeOS devices), and **Freshdesk** for $20 a month or $200 a year each. Business and Enterprise include all three.",
+            "On Free, Starter, and Team you can add **Microsoft Entra** (single sign-on, directory sync, and Intune discovery, together), **Device management** (Datto RMM, Jamf Pro, Kandji, and Google Workspace ChromeOS devices), and **Ticketing** (Freshdesk, HaloPSA, ConnectWise, Autotask, Zendesk, and Jira Service Management) for $20 a month or $200 a year each. Business and Enterprise include all three.",
           ),
           note("Without an add-on its settings stay saved, but nothing syncs and its pages are hidden. Turn it back on and it picks up where it left off."),
         ],

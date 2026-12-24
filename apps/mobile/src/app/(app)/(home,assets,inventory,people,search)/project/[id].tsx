@@ -11,6 +11,7 @@ import { formatDay, formatMoney, whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
+import { formatTicketNumber, openInProviderLabel, ticketingProviderLabel } from "~/lib/ticketing";
 import { useTrips } from "~/lib/trips";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
@@ -151,20 +152,27 @@ export default function ProjectDetailScreen() {
 
         {l && l.can?.tickets && (l.tickets.length || d.canEdit) ? (
           <Section title="Support tickets">
-            {l.tickets.map((link) => (
-              <NavRow
-                key={link.linkId}
-                title={`#${link.freshdeskTicketId} ${link.subject}`}
-                value={link.status.charAt(0).toUpperCase() + link.status.slice(1)}
-                onPress={() =>
-                  Alert.alert(`#${link.freshdeskTicketId}`, link.subject, [
-                    ...(link.url ? [{ text: "Open in Freshdesk", onPress: () => void Linking.openURL(link.url!) }] : []),
-                    ...(d.canEdit ? [{ text: "Unlink", style: "destructive" as const, onPress: () => confirmUnlink(link.linkId, `#${link.freshdeskTicketId}`) }] : []),
-                    { text: "Cancel", style: "cancel" as const },
-                  ])
-                }
-              />
-            ))}
+            {l.tickets.map((link) => {
+              const ticketNum = formatTicketNumber(link.externalTicketId ?? link.freshdeskTicketId, link.provider);
+              const providerName = ticketingProviderLabel(link.provider, link.providerLabel);
+              return (
+                <NavRow
+                  key={link.linkId}
+                  title={`${ticketNum} ${link.subject}`.trim()}
+                  subtitle={providerName}
+                  value={link.status.charAt(0).toUpperCase() + link.status.slice(1)}
+                  onPress={() =>
+                    Alert.alert(ticketNum || link.subject, `${providerName} · ${link.subject}`, [
+                      ...(link.url
+                        ? [{ text: openInProviderLabel(link.provider, link.providerLabel), onPress: () => void Linking.openURL(link.url!) }]
+                        : []),
+                      ...(d.canEdit ? [{ text: "Unlink", style: "destructive" as const, onPress: () => confirmUnlink(link.linkId, ticketNum || link.subject) }] : []),
+                      { text: "Cancel", style: "cancel" as const },
+                    ])
+                  }
+                />
+              );
+            })}
             {d.canEdit ? <ActionRow icon="link" label="Link a ticket" onPress={() => router.push({ pathname: "/project-link", params: { projectId, kind: "ticket" } })} /> : null}
           </Section>
         ) : null}

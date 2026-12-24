@@ -110,8 +110,8 @@ export const ADDONS: Record<AddonKey, { label: string; description: string; enti
     entitlements: ["datto"],
   },
   freshdesk: {
-    label: "Freshdesk",
-    description: "Tickets linked to assets and replacement reviews.",
+    label: "Ticketing",
+    description: "Support tickets from Freshdesk, HaloPSA, ConnectWise, Autotask, Zendesk, and Jira Service Management, linked to assets and replacement reviews.",
     entitlements: ["freshdesk"],
   },
 };
@@ -120,7 +120,7 @@ export const ENTITLEMENT_LABELS: Record<Entitlement, string> = {
   sso: "Microsoft Entra single sign-on",
   intune: "Intune discovery",
   datto: "Datto RMM discovery",
-  freshdesk: "Freshdesk tickets",
+  freshdesk: "Ticketing integrations",
   reports: "Reports and budgets",
   branding: "Your own branding",
   auditExport: "Audit export",

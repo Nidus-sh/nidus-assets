@@ -27,6 +27,7 @@ import { ModuleOff, ProjectStatusBadge, formatDay, formatDistance } from "~/comp
 import { TimeEntryForm, newTimeDraft } from "~/components/time-entry-form";
 import { TripForm, newTripDraft } from "~/components/trip-form";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
@@ -36,6 +37,7 @@ import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { useFeature } from "~/lib/features";
+import { formatTicketRef } from "~/lib/ticketing";
 import { useDebounced } from "~/lib/use-debounced";
 
 export const Route = createFileRoute("/_app/projects_/$projectId")({
@@ -497,29 +499,37 @@ function LinkedPanel({ projectId }: { projectId: Id<"projects"> }) {
       ) : null}
 
       {links.can.tickets ? (
-        <Section title="Freshdesk tickets" actions={addButton("ticket", "Link ticket")}>
+        <Section title="Support tickets" actions={addButton("ticket", "Link ticket")}>
           <TableFrame>
             <Table>
               <TableBody>
                 {links.tickets.length === 0 ? (
                   <TableMessage colSpan={3}>No tickets linked.</TableMessage>
                 ) : (
-                  links.tickets.map((row) => (
-                    <TableRow key={row.linkId}>
-                      <TableCell>
-                        {row.url ? (
-                          <a href={row.url} target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">
-                            #{row.freshdeskTicketId}
-                          </a>
-                        ) : (
-                          <span className="font-medium">#{row.freshdeskTicketId}</span>
-                        )}
-                        <div className="text-xs text-muted-foreground">{row.subject}</div>
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{row.status}</TableCell>
-                      {links.canEdit ? <UnlinkCell label={`#${row.freshdeskTicketId}`} onRemove={() => remove(row.linkId)} /> : null}
-                    </TableRow>
-                  ))
+                  links.tickets.map((row) => {
+                    const ticketRef = formatTicketRef(row.provider, row.externalTicketId);
+                    return (
+                      <TableRow key={row.linkId}>
+                        <TableCell>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant="outline" className="font-normal">
+                              {row.providerLabel}
+                            </Badge>
+                            {row.url ? (
+                              <a href={row.url} target="_blank" rel="noreferrer" className="font-mono font-medium text-primary hover:underline">
+                                {ticketRef}
+                              </a>
+                            ) : (
+                              <span className="font-mono font-medium">{ticketRef}</span>
+                            )}
+                          </div>
+                          <div className="text-xs text-muted-foreground">{row.subject}</div>
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground">{row.status}</TableCell>
+                        {links.canEdit ? <UnlinkCell label={ticketRef} onRemove={() => remove(row.linkId)} /> : null}
+                      </TableRow>
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
@@ -563,7 +573,11 @@ function LinkPicker({ kind, projectId, onDone }: { kind: LinkKind; projectId: Id
       ? (assets?.assets ?? []).slice(0, 20).map((row) => ({ id: row.id, title: row.assetTag, detail: row.name }))
       : kind === "invoice"
         ? (invoices?.invoices ?? []).slice(0, 20).map((row) => ({ id: row.id, title: row.invoiceNumber ?? row.fileName, detail: row.vendor ?? row.fileName }))
-        : (tickets?.tickets ?? []).map((row) => ({ id: row.id, title: `#${row.number}`, detail: row.subject }));
+        : (tickets?.tickets ?? []).map((row) => ({
+            id: row.id,
+            title: `${row.providerLabel} · ${formatTicketRef(row.provider, row.externalTicketId)}`,
+            detail: row.subject,
+          }));
 
   return (
     <div className="flex flex-col gap-3">

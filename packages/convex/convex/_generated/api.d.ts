@@ -163,6 +163,8 @@ import type * as lib_teamsSettings from "../lib/teamsSettings.js";
 import type * as lib_tempPassword from "../lib/tempPassword.js";
 import type * as lib_tempPasswordEmail from "../lib/tempPasswordEmail.js";
 import type * as lib_tenets from "../lib/tenets.js";
+import type * as lib_ticketingFetch from "../lib/ticketingFetch.js";
+import type * as lib_ticketingSources from "../lib/ticketingSources.js";
 import type * as lib_totp from "../lib/totp.js";
 import type * as lib_warrantyFetch from "../lib/warrantyFetch.js";
 import type * as lib_warrantySettings from "../lib/warrantySettings.js";
@@ -385,6 +387,8 @@ declare const fullApi: ApiFromModules<{
   "lib/tempPassword": typeof lib_tempPassword;
   "lib/tempPasswordEmail": typeof lib_tempPasswordEmail;
   "lib/tenets": typeof lib_tenets;
+  "lib/ticketingFetch": typeof lib_ticketingFetch;
+  "lib/ticketingSources": typeof lib_ticketingSources;
   "lib/totp": typeof lib_totp;
   "lib/warrantyFetch": typeof lib_warrantyFetch;
   "lib/warrantySettings": typeof lib_warrantySettings;

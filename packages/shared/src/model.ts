@@ -241,6 +241,11 @@ export const INTEGRATION_PROVIDERS = [
   "kandji",
   "google",
   "freshdesk",
+  "halopsa",
+  "connectwise",
+  "autotask",
+  "zendesk",
+  "jira_sm",
   "teams",
   "email",
   "warranty_dell",
@@ -248,6 +253,34 @@ export const INTEGRATION_PROVIDERS = [
   "warranty_hp",
 ] as const;
 export type IntegrationProvider = (typeof INTEGRATION_PROVIDERS)[number];
+
+export const TICKETING_PROVIDERS = [
+  "freshdesk",
+  "halopsa",
+  "connectwise",
+  "autotask",
+  "zendesk",
+  "jira_sm",
+] as const;
+export type TicketingProvider = (typeof TICKETING_PROVIDERS)[number];
+
+export const ADDITIONAL_TICKETING_PROVIDERS = [
+  "halopsa",
+  "connectwise",
+  "autotask",
+  "zendesk",
+  "jira_sm",
+] as const;
+export type AdditionalTicketingProvider = (typeof ADDITIONAL_TICKETING_PROVIDERS)[number];
+
+export const TICKETING_PROVIDER_LABELS: Record<TicketingProvider, string> = {
+  freshdesk: "Freshdesk",
+  halopsa: "HaloPSA",
+  connectwise: "ConnectWise",
+  autotask: "Autotask",
+  zendesk: "Zendesk",
+  jira_sm: "Jira Service Management",
+};
 
 export const SYNC_STATUSES = ["running", "succeeded", "failed"] as const;
 export type SyncStatus = (typeof SYNC_STATUSES)[number];

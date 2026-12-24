@@ -70,6 +70,7 @@ import {
   ticketClassification,
   ticketLinkSource,
   ticketOrigin,
+  ticketingProvider,
   warrantySource,
 } from "./validators";
 
@@ -1010,6 +1011,8 @@ export default defineSchema({
 
   tickets: defineTable({
     tenantId: v.id("tenants"),
+    /** Ticketing provider (#152). Unset means "freshdesk" (legacy rows). */
+    provider: v.optional(ticketingProvider),
     freshdeskTicketId: v.string(),
     subject: v.string(),
     status: v.string(),
@@ -1026,6 +1029,7 @@ export default defineSchema({
     rawJson: v.optional(v.string()),
   })
     .index("by_company_and_freshdesk", ["tenantId", "freshdeskTicketId"])
+    .index("by_company_provider_ticket", ["tenantId", "provider", "freshdeskTicketId"])
     .index("by_company_and_opened", ["tenantId", "openedAt"])
     .index("by_opened_at", ["openedAt"]),
 
