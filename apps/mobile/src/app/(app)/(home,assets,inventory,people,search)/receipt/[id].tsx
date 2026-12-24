@@ -1,14 +1,16 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
+import { RECEIPT_KIND_LABELS, type ReceiptKind } from "@itam/shared";
 import { Column, Row, Text } from "@expo/ui";
 import { useAction } from "convex/react";
 import { File, Paths } from "expo-file-system";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import * as Sharing from "expo-sharing";
+import { useState } from "react";
 import { Alert } from "react-native";
 import { ReceiptItems } from "~/components/receipt-items";
 import { statusColorFor } from "~/components/receipt-status";
-import { ActionRow, FormScreen, InfoRow, Loading, Message, NavRow, Note, Pill, PrimaryButton, Section, SectionFooter } from "~/components/ui";
+import { ActionRow, Field, FormScreen, InfoRow, Loading, Message, NavRow, Note, Pill, PrimaryButton, Section, SectionFooter } from "~/components/ui";
 import { useLive, useMutation, useRun } from "~/lib/data";
 import { formatDateTime } from "~/lib/format";
 import { useTheme } from "~/lib/theme";
@@ -36,27 +38,55 @@ export default function ReceiptDetailScreen() {
   const receiptId = id as Id<"staffReceipts">;
   const router = useRouter();
   const theme = useTheme();
-  const { run } = useRun();
+  const { busy, run } = useRun();
   const receipt = useLive(api.receipts.get, { receiptId });
   const download = useAction(api.receipts.downloadSignedPdf);
   const resend = useMutation(api.receipts.resendSignedCopy);
+  const resendEmail = useMutation(api.receipts.resendEmail);
+  const revoke = useMutation(api.receipts.revoke);
+  const [revoking, setRevoking] = useState(false);
+  const [revokeReason, setRevokeReason] = useState("");
   if (receipt.status === "loading") return <Loading />;
   if (receipt.status === "error") return <Message icon="warning" title="Couldn't load" message={receipt.error} />;
   const r = receipt.data;
   if (!r) return <Message icon="signature" title="Receipt not found" message="This receipt was not found, or it belongs to someone else." />;
+  const kind: ReceiptKind = r.kind ?? "handoff";
+  const isSale = kind === "sale";
   const status = statusColorFor(r.status);
   const tone = r.changes.length ? theme.danger : status.tone === "warning" ? theme.warning : status.tone === "success" ? theme.success : status.tone === "danger" ? theme.danger : theme.secondaryText;
 
+  function submitRevoke() {
+    const trimmed = revokeReason.trim();
+    if (trimmed.length < 3) {
+      Alert.alert("Reason required", "Say why this receipt is being revoked (at least 3 characters).");
+      return;
+    }
+    Alert.alert("Revoke this receipt?", "Revoking marks this receipt void. You can send a new one later.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Revoke",
+        style: "destructive",
+        onPress: () =>
+          void run(async () => {
+            await revoke({ receiptId, reason: trimmed });
+            setRevoking(false);
+            setRevokeReason("");
+          }, "Couldn't revoke receipt"),
+      },
+    ]);
+  }
+
   return (
     <>
-      <Stack.Screen options={{ title: "Receipt", headerLargeTitle: false }} />
+      <Stack.Screen options={{ title: isSale ? "Sale receipt" : "Receipt", headerLargeTitle: false }} />
       <FormScreen>
         <Section>
           <Column spacing={6}>
-            <Text textStyle={{ fontSize: 22, fontWeight: "bold", color: theme.text }}>{`Receipt ${r.reference}`}</Text>
+            <Text textStyle={{ fontSize: 22, fontWeight: "bold", color: theme.text }}>{`${RECEIPT_KIND_LABELS[kind]} ${r.reference}`}</Text>
             <Row spacing={8} alignment="center">
               <Pill label={r.changes.length ? "Items changed" : status.label} color={tone} />
-              <Text textStyle={{ color: theme.secondaryText }}>{`For ${r.recipientName}`}</Text>
+              {isSale ? <Pill label="Sale" color={theme.tint} /> : null}
+              <Text textStyle={{ color: theme.secondaryText }}>{`${isSale ? "Buyer:" : "For"} ${r.recipientName}`}</Text>
             </Row>
           </Column>
         </Section>
@@ -137,6 +167,45 @@ export default function ReceiptDetailScreen() {
         {r.declineReason ? (
           <Section title="Declined">
             <Note>{r.declineReason}</Note>
+          </Section>
+        ) : null}
+        {r.canResendEmail || (r.canManage && (r.status === "pending" || r.status === "signed")) ? (
+          <Section>
+            {r.canResendEmail ? (
+              <ActionRow
+                icon="mail"
+                label="Resend signing link"
+                disabled={busy}
+                onPress={() =>
+                  void run(async () => {
+                    await resendEmail({ receiptId });
+                    Alert.alert("Signing link sent.");
+                  }, "Couldn't resend link")
+                }
+              />
+            ) : null}
+            {r.canManage && (r.status === "pending" || r.status === "signed") ? (
+              revoking ? (
+                <>
+                  <Field
+                    label="Reason"
+                    placeholder="Why is this receipt revoked?"
+                    defaultValue={revokeReason}
+                    onChangeText={setRevokeReason}
+                  />
+                  <ActionRow icon="cancel" label="Confirm revoke" destructive disabled={busy} onPress={submitRevoke} />
+                  <ActionRow
+                    label="Cancel"
+                    onPress={() => {
+                      setRevoking(false);
+                      setRevokeReason("");
+                    }}
+                  />
+                </>
+              ) : (
+                <ActionRow icon="cancel" label="Revoke receipt" destructive onPress={() => setRevoking(true)} />
+              )
+            ) : null}
           </Section>
         ) : null}
         <Section>

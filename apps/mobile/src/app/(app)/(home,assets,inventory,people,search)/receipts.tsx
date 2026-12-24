@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { RECEIPT_KINDS, RECEIPT_KIND_LABELS, type ReceiptKind } from "@itam/shared";
 import { Picker } from "@expo/ui";
 import { useEffect, useState } from "react";
 import { RECEIPT_STATUSES, type ReceiptStatus, statusColorFor } from "~/components/receipt-status";
@@ -22,6 +23,7 @@ export default function ReceiptsScreen() {
   const canMine = can("acknowledgments.respond");
   const [scope, setScope] = useState<"company" | "mine">(canCompany ? "company" : "mine");
   const [status, setStatus] = useState<ReceiptStatus | "">("");
+  const [kind, setKind] = useState<ReceiptKind | "">("");
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   useEffect(() => {
@@ -29,11 +31,18 @@ export default function ReceiptsScreen() {
     return () => clearTimeout(timer);
   }, [search]);
   const effective = canCompany ? scope : "mine";
-  const company = useLive(api.receipts.list, effective === "company" ? { status: status || undefined, search: debounced || undefined } : "skip");
+  const company = useLive(
+    api.receipts.list,
+    effective === "company" ? { status: status || undefined, kind: kind || undefined, search: debounced || undefined } : "skip",
+  );
   const mine = useLive(api.receipts.listMine, effective === "mine" ? {} : "skip");
   const list = effective === "company" ? company : mine;
   const rows = (list.data?.receipts ?? []).filter(
-    (row) => effective === "company" || ((!status || row.status === status) && (!debounced || key(row.reference).includes(key(debounced)) || key(row.recipientName).includes(key(debounced)))),
+    (row) =>
+      effective === "company" ||
+      ((!status || row.status === status) &&
+        (!kind || row.kind === kind) &&
+        (!debounced || key(row.reference).includes(key(debounced)) || key(row.recipientName).includes(key(debounced)))),
   );
   const capped = effective === "company" && !!(company.data as { capped?: boolean } | undefined)?.capped;
 
@@ -64,6 +73,12 @@ export default function ReceiptsScreen() {
                 <Picker.Item label="Mine" value="mine" />
               </Picker>
             ) : null}
+            <Picker selectedValue={kind} onValueChange={(value) => setKind(value as ReceiptKind | "")}>
+              <Picker.Item label="All receipt types" value="" />
+              {RECEIPT_KINDS.map((value) => (
+                <Picker.Item key={value} label={RECEIPT_KIND_LABELS[value]} value={value} />
+              ))}
+            </Picker>
             <Picker selectedValue={status} onValueChange={(value) => setStatus(value as ReceiptStatus | "")}>
               <Picker.Item label="Any status" value="" />
               {RECEIPT_STATUSES.map((value) => (
@@ -72,13 +87,18 @@ export default function ReceiptsScreen() {
             </Picker>
           </Section>
           <Section>
-            {rows.length === 0 ? <NavRow title={search || status ? "No matches" : "No receipts"} /> : null}
+            {rows.length === 0 ? <NavRow title={search || status || kind ? "No matches" : "No receipts"} /> : null}
             {rows.map((row) => (
               <NavRow
                 key={row.id}
-                icon="signature"
+                icon={row.kind === "sale" ? "money" : "signature"}
                 title={effective === "company" ? row.recipientName : row.reference}
-                subtitle={[effective === "company" ? row.reference : null, `${whole(row.lineCount)} ${row.lineCount === 1 ? "item" : "items"}`, formatDate(row.signedAt ?? row.requestedAt)]
+                subtitle={[
+                  row.kind === "sale" ? "Sale" : null,
+                  effective === "company" ? row.reference : null,
+                  `${whole(row.lineCount)} ${row.lineCount === 1 ? "item" : "items"}`,
+                  formatDate(row.signedAt ?? row.requestedAt),
+                ]
                   .filter(Boolean)
                   .join(" · ")}
                 value={(row as { itemsChanged?: boolean }).itemsChanged ? "Items changed" : statusColorFor(row.status).filter}

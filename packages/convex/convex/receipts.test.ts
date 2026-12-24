@@ -416,7 +416,7 @@ describe("staff receipts", () => {
     const old = await admin.query(api.receipts.get, { receiptId: created.receiptId });
     expect(old).toMatchObject({ status: "superseded", supersededByReceiptId: reissued.receiptId });
     const fresh = await vera.query(api.receipts.get, { receiptId: reissued.receiptId });
-    expect(fresh!.lines.map((line) => (line.kind === "asset" ? line.assetTag : line.sku))).toEqual(["LT-4", "DOCK-USBC"]);
+    expect(fresh!.lines.map((line) => (line.kind === "stock" ? line.sku : line.assetTag))).toEqual(["LT-4", "DOCK-USBC"]);
     expect(fresh).toMatchObject({ note: "New starter kit", supersedesReceiptId: created.receiptId, canSign: true });
     await vera.mutation(api.receipts.sign, { receiptId: reissued.receiptId, ...SIGN });
 

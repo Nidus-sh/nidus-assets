@@ -104,7 +104,7 @@ export function reportMonthPeriods(now: number, count = 24, timeZone = DEFAULT_T
 
 /* --------------------------------- sections --------------------------------- */
 
-export const MONTH_END_SECTION_KEYS = ["invoices", "received", "out", "received_out", "assets", "stock"] as const;
+export const MONTH_END_SECTION_KEYS = ["invoices", "received", "out", "received_out", "sales", "assets", "stock"] as const;
 export type MonthEndSectionKey = (typeof MONTH_END_SECTION_KEYS)[number];
 
 type SectionSpec = {
@@ -195,6 +195,29 @@ export const MONTH_END_SECTIONS: Record<MonthEndSectionKey, SectionSpec> = {
     ],
     numeric: ["received_quantity", "unit_cost", "out_quantity", "out_value"],
   },
+  sales: {
+    title: "Asset sales",
+    description: "Assets sold (buyouts and resales) during the month, with buyer, sale price, wipe confirmation, and receipt status.",
+    columns: [
+      "date",
+      "asset_tag",
+      "name",
+      "serial",
+      "buyer",
+      "buyer_email",
+      "cost_center",
+      "sale_price",
+      "currency",
+      "wipe_method",
+      "wipe_confirmed",
+      "wipe_certificate",
+      "receipt_reference",
+      "receipt_status",
+      "by",
+      "note",
+    ],
+    numeric: ["sale_price"],
+  },
   assets: {
     title: "Assets at month end",
     description: "Assets the company held on the last day of the month, with the person holding each or where it was stored.",
@@ -265,7 +288,7 @@ export type MonthEndReport = {
 };
 
 export function emptyMonthEndRows(): MonthEndRows {
-  return { invoices: [], received: [], out: [], received_out: [], assets: [], stock: [] };
+  return { invoices: [], received: [], out: [], received_out: [], sales: [], assets: [], stock: [] };
 }
 
 /** One row for a section from named values; unknown names are ignored, missing ones are blank. */
@@ -359,6 +382,7 @@ export function monthEndSummary(report: MonthEndReport): string[][] {
   add("Stock issued from this month's receipts", freshStock.length, totals(freshStock, "received_out", "out_value"));
   const freshAssets = wentOut("Asset");
   add("Assets assigned from this month's receipts", freshAssets.length, totals(freshAssets, "received_out", "out_value"));
+  add("Asset sales", s.sales.length, totals(s.sales, "sales", "sale_price"));
   add("Assets at month end", s.assets.length, totals(s.assets, "assets", "cost"));
   const units = s.stock.reduce((sum, row) => sum + (Number(row[column("stock", "quantity")]) || 0), 0);
   add(`Stock at month end (${units} units)`, s.stock.length, totals(s.stock, "stock", "value"));

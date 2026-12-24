@@ -47,6 +47,9 @@ import {
   monthPeriodRange,
   isOwnedAsset,
   normalizeCostCenter,
+  periodDays,
+  receiptReference,
+  WIPE_METHOD_LABELS,
   XLSX_CONTENT_TYPE,
   zonedDate,
   type MonthEndRows,
@@ -71,6 +74,7 @@ export const MONTH_END_MAX_INVOICE_FILES = 1000;
 const MOVEMENT_PAGE = 200;
 const ASSET_PAGE = 40;
 const STOCK_PAGE = 25;
+const SALES_PAGE = 100;
 /** Movements one stock item may replay. Past this the item is marked approximate. */
 const STOCK_HISTORY_LIMIT = 20000;
 
@@ -786,6 +790,64 @@ export const stockPage = internalQuery({
   },
 });
 
+/* --------------------------------- asset sales ------------------------------- */
+
+/** Assets sold (buyouts and resales) during the month (#151). */
+export const salesPage = internalQuery({
+  args: { jobId: v.id("exportJobs"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args): Promise<Page> => {
+    const loaded = await loadJob(ctx, args.jobId);
+    if (!loaded || !loaded.job.period) return empty;
+    const { job } = loaded;
+    const range = periodDays(loaded.job.period);
+    if (!range) return empty;
+    const result = await ctx.db
+      .query("assetDisposals")
+      .withIndex("by_company_and_day", (q) =>
+        q.eq("tenantId", job.tenantId).gte("disposedDay", range.from).lte("disposedDay", range.to),
+      )
+      .paginate(args.paginationOpts);
+    const names = new Names(ctx, job.tenantId);
+    const sales: string[][] = [];
+    for (const disposal of result.page) {
+      if (disposal.method !== "resold") continue;
+      const asset = await names.asset(disposal.assetId);
+      if (!asset) continue;
+      const serials = await ctx.db
+        .query("assetSerials")
+        .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+        .take(10);
+      const primary = serials.find((row) => row.tenantId === job.tenantId && row.isPrimary) ?? serials.find((row) => row.tenantId === job.tenantId);
+      const receipt = disposal.saleReceiptId ? await ctx.db.get(disposal.saleReceiptId) : null;
+      const ownReceipt = receipt && receipt.tenantId === job.tenantId ? receipt : null;
+      const costCenter =
+        normalizeCostCenter(asset.costCenter) ??
+        (await names.costCenter(asset.assigneeId, asset.assigneePersonId));
+      sales.push(
+        monthEndRow("sales", {
+          date: disposal.disposedDay,
+          asset_tag: asset.assetTag,
+          name: asset.name,
+          serial: primary?.serialRaw ?? "",
+          buyer: disposal.buyerName ?? disposal.vendor ?? "",
+          buyer_email: disposal.buyerEmail ?? "",
+          cost_center: costCenter,
+          sale_price: money(disposal.proceedsMinor),
+          currency: disposal.proceedsMinor === undefined ? "" : (disposal.currency ?? ""),
+          wipe_method: WIPE_METHOD_LABELS[disposal.wipeMethod],
+          wipe_confirmed: disposal.wipeConfirmedAt ? "yes" : "no",
+          wipe_certificate: disposal.wipeCertificateRef ?? "",
+          receipt_reference: ownReceipt ? receiptReference(ownReceipt.contentHash) : "",
+          receipt_status: ownReceipt ? ownReceipt.status : "",
+          by: await names.userName(disposal.createdByUserId),
+          note: disposal.notes ?? "",
+        }),
+      );
+    }
+    return { rows: { sales }, isDone: result.isDone, continueCursor: result.continueCursor };
+  },
+});
+
 /* ------------------------------------ build ---------------------------------- */
 
 type Reader = (cursor: string | null) => Promise<Page>;
@@ -853,6 +915,7 @@ export async function buildMonthEnd(ctx: ActionCtx, job: Doc<"exportJobs">, comp
     ),
     (cursor) => ctx.runQuery(internal.monthEndReport.assetsPage, { jobId, paginationOpts: { numItems: ASSET_PAGE, cursor } }),
     (cursor) => ctx.runQuery(internal.monthEndReport.stockPage, { jobId, paginationOpts: { numItems: STOCK_PAGE, cursor } }),
+    (cursor) => ctx.runQuery(internal.monthEndReport.salesPage, { jobId, paginationOpts: { numItems: SALES_PAGE, cursor } }),
   ];
   const rows: MonthEndRows = emptyMonthEndRows();
   let truncated = false;
@@ -886,6 +949,7 @@ export async function buildMonthEnd(ctx: ActionCtx, job: Doc<"exportJobs">, comp
   by("received", "date", "reference");
   by("out", "date", "reference", "received_date");
   by("received_out", "received_date", "reference", "out_date");
+  by("sales", "date", "asset_tag");
   // Name each invoice's place in the download, and keep the list for it (dataExports.invoiceFiles).
   const invoiceFiles = nameInvoiceFiles(rows);
 

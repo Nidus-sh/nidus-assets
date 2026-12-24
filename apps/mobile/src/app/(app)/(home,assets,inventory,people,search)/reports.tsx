@@ -76,6 +76,7 @@ export default function ReportsScreen() {
       <FormScreen>
         {access && can("reports.read") && !("locationScope" in access && access.locationScope) ? (
           <Section>
+            <NavRow title="Budgets and sale proceeds" icon="money" onPress={() => router.push(routes.saleProceeds)} />
             <NavRow title="Hardware refresh forecast" icon="chart" onPress={() => router.push(routes.hardwareRefresh)} />
           </Section>
         ) : null}

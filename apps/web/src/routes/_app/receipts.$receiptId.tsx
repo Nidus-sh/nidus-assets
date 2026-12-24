@@ -1,7 +1,7 @@
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
-import { readConvexError } from "@itam/shared";
+import { RECEIPT_KIND_LABELS, readConvexError } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -18,6 +18,7 @@ import {
   SendReceiptCopyDialog,
 } from "~/components/receipts";
 import { SignatureView } from "~/components/signature-pad";
+import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
@@ -70,12 +71,18 @@ function ReceiptPageGated() {
             <ChevronRight className="size-3" />
           </span>
         }
-        title={<span className="font-mono">Receipt {receipt.reference}</span>}
+        title={
+          <span className="font-mono">
+            {receipt.kind === "sale" ? "Sale receipt" : "Receipt"} {receipt.reference}
+          </span>
+        }
         description={
           <span className="mt-1 flex flex-wrap items-center gap-2">
+            {receipt.kind === "sale" ? <ToneBadge tone="info">{RECEIPT_KIND_LABELS.sale}</ToneBadge> : null}
             <ReceiptStatusBadge status={receipt.status} itemsChanged={receipt.changes.length > 0} />
             <span>
-              For {receipt.recipientName} · {receipt.lineCount} {receipt.lineCount === 1 ? "item" : "items"}
+              {receipt.kind === "sale" ? "Buyer" : "For"} {receipt.recipientName} · {receipt.lineCount}{" "}
+              {receipt.lineCount === 1 ? "item" : "items"}
             </span>
           </span>
         }
@@ -129,13 +136,13 @@ function ReceiptPageGated() {
         </Alert>
       ) : null}
 
-      <Section title="Items">
+      <Section title={receipt.kind === "sale" ? "Device sold" : "Items"}>
         {receipt.note ? <p className="text-sm">{receipt.note}</p> : null}
         <ReceiptLinesTable lines={receipt.lines} changes={receipt.changes} linkItems={linkItems} />
       </Section>
 
       {receipt.canSign ? (
-        <ReceiptSigner receiptId={receipt.id} defaultName={receipt.recipientName} />
+        <ReceiptSigner receiptId={receipt.id} kind={receipt.kind} defaultName={receipt.recipientName} />
       ) : null}
 
       {receipt.signedAt ? (
@@ -158,7 +165,8 @@ function ReceiptPageGated() {
       <Section title="Record">
         <DetailList
           items={[
-            ["Recipient", `${receipt.recipientName}${receipt.recipientEmail ? ` · ${receipt.recipientEmail}` : ""}`],
+            ["Type", RECEIPT_KIND_LABELS[receipt.kind]],
+            [receipt.kind === "sale" ? "Buyer" : "Recipient", `${receipt.recipientName}${receipt.recipientEmail ? ` · ${receipt.recipientEmail}` : ""}`],
             ["Requested", `${formatWhen(receipt.requestedAt)}${receipt.requestedByName ? ` by ${receipt.requestedByName}` : ""}`],
             ["Signed", receipt.signedAt ? new Date(receipt.signedAt).toLocaleString() : "Not signed"],
             ["Email", <EmailStatus key="email" email={receipt.email} inPerson={receipt.inPersonRequested} />],

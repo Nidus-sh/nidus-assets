@@ -10,6 +10,15 @@ const h = (target: unknown) => target as Href;
 
 export const routes = {
   asset: (id: string) => h(`/asset/${id}`),
+  disposeAsset: (id: string, preset?: "resold") =>
+    h({ pathname: "/dispose-asset/[id]", params: preset ? { id, preset } : { id } }),
+  requestSaleReceipt: (params: {
+    disposalId: string;
+    assetName?: string;
+    buyerName?: string;
+    buyerEmail?: string;
+    buyerHasAccount?: string;
+  }) => h({ pathname: "/request-sale-receipt", params }),
   myEquipment: h("/my-equipment"),
   newAsset: (params?: { stockItemId?: string; tag?: string; serial?: string }) =>
     h({ pathname: "/asset-form", params: params ?? {} }),
@@ -36,6 +45,7 @@ export const routes = {
   inventoryActivity: h("/inventory-activity"),
   reports: h("/reports"),
   hardwareRefresh: h("/hardware-refresh"),
+  saleProceeds: h("/sale-proceeds"),
   exports: h("/exports"),
   imports: h("/imports"),
   projects: h("/projects"),
@@ -103,7 +113,7 @@ export function linkTarget(href: string | null | undefined): LinkTarget | null {
     case "support":
       return route(routes.support);
     case "budgets":
-      return query.get("view") === "refresh" ? route(routes.hardwareRefresh) : null;
+      return query.get("view") === "refresh" ? route(routes.hardwareRefresh) : route(routes.saleProceeds);
     case "reports":
       return route(routes.reports);
     case "exports":

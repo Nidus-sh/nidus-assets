@@ -465,11 +465,12 @@ export const DOC_PAGES: readonly DocPage[] = [
         id: "request",
         heading: "Requesting a receipt",
         blocks: [
-          p("A receipt lists the assets a person holds and the stock issued to them. Start one from:"),
+          p("A receipt lists the assets a person holds, stock issued to them, or a device sold to them. Start one from:"),
           list(
             "The assign form (**Email them a receipt to sign**).",
             "A stock issue.",
             "A person's page (**Request receipt**).",
+            "An asset's **Repairs** tab (**Sell asset** or **Send sale receipt** on a resold disposal).",
           ),
           p(
             "To hand someone several things at once, use **Check out** on their page. Pick unassigned assets in stock and stock on hand, then **Check out and send receipt**. Nidus assigns the assets, issues the stock, and sends one receipt covering all of it. Nothing is changed unless the whole cart goes through. Stock comes from the location you pick, and each line can't be more than that location holds.",
@@ -484,7 +485,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Finding a receipt",
         blocks: [
           p(
-            "**Receipts** lists every receipt, newest first, for people who can see People. Search by the person's name or email, the receipt's reference (such as AB12-CD34), or an item's asset tag, serial, SKU or name, and filter by status.",
+            "**Receipts** lists every receipt, newest first, for people who can see People. Search by the person's name or email, the receipt's reference (such as AB12-CD34), or an item's asset tag, serial, SKU or name, and filter by type (equipment or sale receipt) and status.",
           ),
           p(
             "In the phone and tablet app, open **Receipts** from Home, the sidebar, or the button at the top of **People**. **Mine** shows the receipts you were asked to sign.",
@@ -1057,12 +1058,15 @@ export const DOC_PAGES: readonly DocPage[] = [
       },
       {
         id: "disposal",
-        heading: "Disposal and certificates",
+        heading: "Disposal, buyouts, and certificates",
         blocks: [
           p(
-            "People who can archive assets choose **Record disposal**: how it left (recycled, resold, donated, destroyed or returned), the data wipe (NIST 800-88 Clear or Purge, physical destruction, or none), the wipe and e-waste certificate numbers, and the certificate file. The asset becomes **Retired**. A disposal without a wipe needs a note saying why. **Undo disposal** removes a record entered by mistake.",
+            "People who can archive assets choose **Record disposal** or **Sell asset** on an asset's **Repairs** tab: how it left (recycled, resold, donated, destroyed or returned), the data wipe (NIST 800-88 Clear or Purge, physical destruction, or none), the wipe and e-waste certificate numbers, and the certificate file. The asset becomes **Retired**. A disposal without a wipe needs a note saying why. **Undo disposal** removes a record entered by mistake (revoke a signed sale receipt first).",
           ),
-          p("The **Repairs** page counts disposals that claim a wipe but have no certificate number or file, so audit gaps stand out."),
+          p(
+            "For a buyout or resale (**Resold**), pick a company person (including the last holder, even if they left) or enter an outside buyer, record the sale price and date, and tick the wipe confirmation box when the device was wiped. With **Staff receipts** on, you can create a signed [sale receipt](/doc/receipts) right away or later from the disposal record. You can also enter a personal email override for a departing employee, or have the buyer sign on your device.",
+          ),
+          p("The **Repairs** page lists disposals, buyers, proceeds, sale receipts, and counts disposals that claim a wipe but have no certificate number or file, so audit gaps stand out."),
         ],
       },
     ],
@@ -1133,7 +1137,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Exporting",
         blocks: [
           p(
-            "**Exports** builds a file in the background and lists it when it is ready. Downloads are kept for 7 days. Choose the kind (assets, stock, tickets, locations, categories, and projects, mileage, or time when those are on), the filters, and CSV or Excel.",
+            "**Exports** builds a file in the background and lists it when it is ready. Downloads are kept for 7 days. Choose the kind (assets, asset sales, stock, tickets, locations, categories, and projects, mileage, or time when those are on), the filters, and CSV or Excel.",
           ),
           note("To import an export back, delete its read-only columns (such as `assigned_to` and timestamps) first."),
         ],
@@ -1155,7 +1159,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "**Reports** has six families: asset inventory, custody and acknowledgments, stock balances, discovery queue, reliability reviews, and financial forecast. Filter, save the view, and export to Excel or PDF.",
           ),
           p(
-            "Financial figures use straight-line depreciation to zero over the category's life, else the company's (set on **Administration → Finance**), else 36 months. Assets missing a purchase date or cost are listed separately and left out of the totals. Leased, rented, and vendor-managed assets show as **Not owned** and are not depreciated.",
+            "Financial figures use straight-line depreciation to zero over the category's life, else the company's (set on **Administration → Finance**), else 36 months. Sale proceeds from resold assets appear alongside book value in the financial report and on the dashboard. Assets missing a purchase date or cost are listed separately and left out of the totals. Leased, rented, and vendor-managed assets show as **Not owned** and are not depreciated.",
           ),
         ],
       },
@@ -1171,7 +1175,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Month-end report",
         blocks: [
           p(
-            "The month-end report covers one month: what was received and what went out, with costs, cost centers, and the invoices behind each unit. You can print the current month too; it covers what is dated so far. Scheduled monthly, it covers the previous month.",
+            "The month-end report covers one month: what was received, what went out, and any asset sales (with buyer, price, wipe confirmation, and receipt status), along with costs, cost centers, and the invoices behind each unit. You can print the current month too; it covers what is dated so far. Scheduled monthly, it covers the previous month.",
           ),
           p(
             "**Download with invoices** saves a .zip with the report and an `invoices` folder. It holds the invoices dated in the month, plus the invoice behind anything given out to staff that month, even when that invoice is older. A receipt with nothing given out still names its invoice, but an invoice dated in another month is not in the folder.",
@@ -1183,7 +1187,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Budgets",
         blocks: [
           p(
-            "**Budgets** compares spend against a budget per cost center and fiscal year. Admins add budgets here and set the fiscal year start in **Administration → Finance**. A fiscal year is named for the year it ends in.",
+            "**Budgets** compares spend and asset sale proceeds against a budget per cost center and fiscal year, and lists devices sold in that year. Admins add budgets here and set the fiscal year start in **Administration → Finance**. A fiscal year is named for the year it ends in.",
           ),
           p(
             "In **Administration → Finance → Hardware refresh**, choose a category and set an age in months from purchase or use the warranty end date. Enter a replacement cost per device or leave it blank to use each purchase price. Choose **Off** to remove a category from the forecast. These settings do not change depreciation.",

@@ -20,6 +20,7 @@ describe("linkTarget", () => {
     expect(linkTarget("/people/u7")).toEqual({ kind: "route", href: routes.person("u7") });
     expect(linkTarget("/people/directory/d8")).toEqual({ kind: "route", href: routes.directoryPerson("d8") });
     expect(linkTarget("/budgets?view=refresh")).toEqual({ kind: "route", href: routes.hardwareRefresh });
+    expect(linkTarget("/budgets")).toEqual({ kind: "route", href: routes.saleProceeds });
     expect(linkTarget("/ask")).toEqual({ kind: "route", href: routes.ask });
     expect(linkTarget("/discovery?view=saas")).toEqual({ kind: "route", href: routes.saas });
     expect(linkTarget("/discovery?bucket=matched")).toEqual({ kind: "route", href: routes.discovery("matched") });

@@ -11,15 +11,17 @@
  * Read needs `assets.read`. Repairs need `assets.write`; disposal needs
  * `assets.archive`. Every asset is checked against the caller's location scope.
  */
-import { NOTES_MAX, isDay, wipeNeedsNote } from "@itam/shared";
+import { NOTES_MAX, isDay, receiptReference, wipeNeedsNote, wipeRequiresConfirmation, type BuyerKind } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx, type MutationCtx } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
+import { personForUser } from "./lib/assignees";
 import { itamError } from "./lib/errors";
-import { requireFeature } from "./lib/features";
+import { assertModuleOn, hasFeature, requireFeature } from "./lib/features";
 import { deleteStoredFile, fileUploadUrl, resolveUpload, storedFileUrl } from "./lib/files";
 import { inScope, type LocationScope } from "./lib/locationScope";
+import { buildSaleLine, insertReceipt, resolveBuyer, usableEmail } from "./lib/receipts";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -83,22 +85,83 @@ function presentRecord(row: Doc<"maintenanceRecords">, opener: string | null) {
 }
 
 async function presentDisposal(ctx: Reader, row: Doc<"assetDisposals">) {
+  const confounder = row.wipeConfirmedByUserId ? await ctx.db.get(row.wipeConfirmedByUserId) : null;
+  const wipeConfirmedByName = confounder && confounder.tenantId === row.tenantId ? confounder.displayName : null;
+  const receipt = row.saleReceiptId ? await ctx.db.get(row.saleReceiptId) : null;
+  const saleReceipt =
+    receipt && receipt.tenantId === row.tenantId
+      ? {
+          id: receipt._id,
+          reference: receiptReference(receipt.contentHash),
+          status: receipt.status,
+          signedAt: receipt.signedAt ?? null,
+        }
+      : null;
+  const buyerKind: BuyerKind | null =
+    row.buyerUserId || row.buyerPersonId ? "person" : row.method === "resold" ? "outside" : null;
   return {
     id: row._id,
     assetId: row.assetId,
     method: row.method,
     disposedDay: row.disposedDay,
     vendor: row.vendor ?? null,
+    buyerKind,
+    buyerUserId: row.buyerUserId ?? null,
+    buyerPersonId: row.buyerPersonId ?? null,
+    buyerName: row.buyerName ?? (row.method === "resold" ? (row.vendor ?? null) : null),
+    buyerEmail: row.buyerEmail ?? null,
     wipeMethod: row.wipeMethod,
+    wipeConfirmedAt: row.wipeConfirmedAt ?? null,
+    wipeConfirmedByName,
     wipeCertificateRef: row.wipeCertificateRef ?? null,
     ewasteCertificateRef: row.ewasteCertificateRef ?? null,
     certificateFileName: row.certificateFileName ?? null,
     certificateUrl: row.certificateFileKey ? await storedFileUrl(ctx, { fileKey: row.certificateFileKey }) : null,
     proceedsMinor: row.proceedsMinor ?? null,
     currency: row.currency ?? null,
+    saleReceipt,
     notes: row.notes ?? null,
     createdAt: row.createdAt,
   };
+}
+
+/** Most recent returned person holder for an asset, to pre-suggest a buyout buyer (#151). */
+async function lastReturnedHolder(ctx: Reader, tenantId: Id<"tenants">, assetId: Id<"assets">) {
+  const assignments = await ctx.db
+    .query("custodyAssignments")
+    .withIndex("by_asset", (q) => q.eq("assetId", assetId))
+    .take(50);
+  const returned = assignments
+    .filter((row) => row.tenantId === tenantId && row.status === "returned" && (row.assigneeId || row.assigneePersonId))
+    .sort((left, right) => (right.returnedAt ?? right.assignedAt) - (left.returnedAt ?? left.assignedAt));
+  const latest = returned[0];
+  if (!latest) return null;
+  if (latest.assigneeId) {
+    const user = await ctx.db.get(latest.assigneeId);
+    if (user && user.tenantId === tenantId) {
+      const person = await personForUser(ctx, tenantId, user._id);
+      return {
+        userId: user._id,
+        personId: person ? person._id : null,
+        name: user.displayName,
+        email: usableEmail(user.email, user.userPrincipalName, person?.mail, person?.userPrincipalName),
+      };
+    }
+  }
+  if (latest.assigneePersonId) {
+    const person = await ctx.db.get(latest.assigneePersonId);
+    if (person && person.tenantId === tenantId && !person.excluded) {
+      const user = person.userId ? await ctx.db.get(person.userId) : null;
+      const linked = user && user.tenantId === tenantId ? user : null;
+      return {
+        userId: linked ? linked._id : null,
+        personId: person._id,
+        name: linked?.displayName ?? person.displayName,
+        email: usableEmail(linked?.email, person.mail, person.userPrincipalName, linked?.userPrincipalName),
+      };
+    }
+  }
+  return null;
 }
 
 /** Repair history and disposal for one asset. */
@@ -126,9 +189,11 @@ export const forAsset = query({
     return {
       records,
       disposal: disposal && disposal.tenantId === tenantId ? await presentDisposal(ctx, disposal) : null,
+      lastHolder: disposal ? null : await lastReturnedHolder(ctx, tenantId, asset._id),
       assetHeld: held(asset),
       canRepair: access.permissions.includes("assets.write"),
       canDispose: access.permissions.includes("assets.archive"),
+      receiptsEnabled: hasFeature(access.modules, "receipts"),
     };
   },
 });
@@ -273,6 +338,22 @@ export const dispose = mutation({
     method: disposalMethod,
     disposedDay: v.string(),
     vendor: v.optional(v.string()),
+    /** Sale/buyout (#151): company account holder buying the asset. */
+    buyerUserId: v.optional(v.id("users")),
+    /** Sale/buyout (#151): directory person (including departing/disabled) buying the asset. */
+    buyerPersonId: v.optional(v.id("directoryPeople")),
+    /** Sale/buyout (#151): outside buyer name (or falls back to vendor). */
+    buyerName: v.optional(v.string()),
+    /** Sale/buyout (#151): buyer email (outside party, or personal email override for a departing employee). */
+    buyerEmail: v.optional(v.string()),
+    /** Sale/buyout (#151): explicit confirmation that the device was wiped before sale. */
+    wipeConfirmed: v.optional(v.boolean()),
+    /** Sale/buyout (#151): immediately create a signed sale receipt via the receipts flow. */
+    requestReceipt: v.optional(v.boolean()),
+    /** Sale/buyout (#151): sign the sale receipt in person on this device instead of emailing a link. */
+    signInPerson: v.optional(v.boolean()),
+    /** Sale/buyout (#151): optional note printed on the sale receipt. */
+    receiptNote: v.optional(v.string()),
     wipeMethod: wipeMethod,
     wipeCertificateRef: v.optional(v.string()),
     ewasteCertificateRef: v.optional(v.string()),
@@ -299,6 +380,38 @@ export const dispose = mutation({
       throw itamError("BAD_REQUEST", "Say why the device left without a data wipe.");
     }
     const money = cleanMoney(args.proceedsMinor, args.currency);
+    const isSale = args.method === "resold";
+    if (!isSale && args.requestReceipt) {
+      throw itamError("BAD_REQUEST", "Sale receipts can only be created for resold assets.");
+    }
+    let buyer = null;
+    let wipeConfirmedAt: number | undefined;
+    let wipeConfirmedByUserId: Id<"users"> | undefined;
+    const now = Date.now();
+    if (isSale) {
+      if (money.costMinor === undefined) {
+        throw itamError("BAD_REQUEST", "Enter the sale price and currency.");
+      }
+      if (wipeRequiresConfirmation(args.wipeMethod) && args.wipeConfirmed !== true) {
+        throw itamError("BAD_REQUEST", "Confirm that the device was wiped before recording the sale.");
+      }
+      if (args.wipeMethod === "none" && args.wipeConfirmed === true) {
+        throw itamError("BAD_REQUEST", "Choose a wipe method to confirm a data wipe.");
+      }
+      if (wipeRequiresConfirmation(args.wipeMethod) && args.wipeConfirmed === true) {
+        wipeConfirmedAt = now;
+        wipeConfirmedByUserId = access.user._id;
+      }
+      buyer = await resolveBuyer(ctx, tenantId, {
+        buyerUserId: args.buyerUserId,
+        buyerPersonId: args.buyerPersonId,
+        buyerName: args.buyerName ?? args.vendor,
+        buyerEmail: args.buyerEmail,
+      });
+      if (args.requestReceipt) {
+        await assertModuleOn(ctx, tenantId, "receipts");
+      }
+    }
     let certificate: { certificateFileKey: string; certificateFileName: string } | null = null;
     if (args.certificateStorageId) {
       const file = await resolveUpload(ctx, tenantId, args.certificateStorageId, "invoice");
@@ -308,13 +421,18 @@ export const dispose = mutation({
         certificateFileName: cleanText(args.certificateFileName, 120) ?? "certificate",
       };
     }
-    const now = Date.now();
+    const vendorText = cleanText(args.vendor, 120) ?? (buyer ? buyer.name : undefined);
     const disposalId = await ctx.db.insert("assetDisposals", {
       tenantId,
       assetId: asset._id,
       method: args.method,
       disposedDay: args.disposedDay,
-      vendor: cleanText(args.vendor, 120),
+      vendor: vendorText,
+      ...(buyer?.userId ? { buyerUserId: buyer.userId } : {}),
+      ...(buyer?.personId ? { buyerPersonId: buyer.personId } : {}),
+      ...(buyer ? { buyerName: buyer.name } : {}),
+      ...(buyer?.email ? { buyerEmail: buyer.email } : {}),
+      ...(wipeConfirmedAt !== undefined ? { wipeConfirmedAt, wipeConfirmedByUserId } : {}),
       wipeMethod: args.wipeMethod,
       wipeCertificateRef: cleanText(args.wipeCertificateRef, 120),
       ewasteCertificateRef: cleanText(args.ewasteCertificateRef, 120),
@@ -326,6 +444,22 @@ export const dispose = mutation({
       createdAt: now,
     });
     await ctx.db.patch(asset._id, { status: "retired", updatedAt: now });
+    let receipt: { receiptId: Id<"staffReceipts">; reference: string } | null = null;
+    if (isSale && buyer && args.requestReceipt) {
+      const disposalDoc = (await ctx.db.get(disposalId))!;
+      const line = await buildSaleLine(ctx, disposalDoc, asset);
+      const created = await insertReceipt(ctx, {
+        tenantId,
+        actorUserId: access.user._id,
+        recipient: buyer,
+        lines: [line],
+        kind: "sale",
+        disposalId,
+        note: args.receiptNote,
+        inPerson: args.signInPerson === true,
+      });
+      receipt = { receiptId: created.receiptId, reference: created.reference };
+    }
     await writeAudit(ctx, {
       tenantId,
       actorUserId: access.user._id,
@@ -337,11 +471,19 @@ export const dispose = mutation({
         status: "retired",
         method: args.method,
         wipeMethod: args.wipeMethod,
+        wipeConfirmed: wipeConfirmedAt !== undefined,
         wipeCertificateRef: cleanText(args.wipeCertificateRef, 120) ?? null,
         certificateFile: Boolean(certificate),
+        ...(buyer ? { buyerKind: buyer.buyerKind, buyerName: buyer.name } : {}),
+        ...(money.costMinor !== undefined ? { proceedsMinor: money.costMinor, currency: money.currency } : {}),
+        ...(receipt ? { saleReceiptId: receipt.receiptId } : {}),
       }),
     });
-    return { disposalId };
+    return {
+      disposalId,
+      receiptId: receipt?.receiptId ?? null,
+      receiptReference: receipt?.reference ?? null,
+    };
   },
 });
 
@@ -354,10 +496,36 @@ export const undoDisposal = mutation({
     const disposal = await ctx.db.get(args.disposalId);
     if (!disposal || disposal.tenantId !== tenantId) throw itamError("NOT_FOUND", "Disposal was not found.");
     const asset = await scopedAsset(ctx, tenantId, access.scope, disposal.assetId);
+    const receipts = await ctx.db
+      .query("staffReceipts")
+      .withIndex("by_company_and_disposal", (q) => q.eq("tenantId", tenantId).eq("disposalId", disposal._id))
+      .take(20);
+    if (receipts.some((row) => row.status === "signed")) {
+      throw itamError("BAD_REQUEST", "Revoke the signed sale receipt before undoing this disposal.");
+    }
+    const now = Date.now();
+    for (const row of receipts) {
+      if (row.status !== "pending") continue;
+      await ctx.db.patch(row._id, {
+        status: "revoked",
+        revokedAt: now,
+        revokedByUserId: access.user._id,
+        revokeReason: "Disposal undone.",
+      });
+      await writeAudit(ctx, {
+        tenantId,
+        actorUserId: access.user._id,
+        action: "receipt.revoked",
+        entityTable: "staffReceipts",
+        entityId: row._id,
+        beforeJson: JSON.stringify({ status: "pending" }),
+        afterJson: JSON.stringify({ status: "revoked", reason: "Disposal undone.", contentHash: row.contentHash }),
+      });
+    }
     if (disposal.certificateFileKey) await deleteStoredFile(ctx, { fileKey: disposal.certificateFileKey });
     await ctx.db.delete(disposal._id);
     if (asset.status === "retired") {
-      await ctx.db.patch(asset._id, { status: disposal.previousStatus as Doc<"assets">["status"], updatedAt: Date.now() });
+      await ctx.db.patch(asset._id, { status: disposal.previousStatus as Doc<"assets">["status"], updatedAt: now });
     }
     await writeAudit(ctx, {
       tenantId,

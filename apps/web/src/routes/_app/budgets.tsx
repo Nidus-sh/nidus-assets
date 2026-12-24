@@ -11,7 +11,9 @@ import { HardwareForecast } from "~/components/hardware-forecast";
 import { PageSkeleton } from "~/components/loading";
 import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
 import { OptionSelect } from "~/components/option-select";
-import { Page, PageHeader, StatGrid, StatTile, TableFrame, TableMessage, formatDate } from "~/components/page-kit";
+import { Page, PageHeader, Section, StatGrid, StatTile, TableFrame, TableMessage, formatDate } from "~/components/page-kit";
+import { formatDay } from "~/components/projects-kit";
+import { ReceiptStatusBadge } from "~/components/receipts";
 import { useScoped } from "~/components/scope-notice";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -20,6 +22,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { combineBudgetTotals, type BudgetCurrencyTotal } from "~/lib/asset-sale";
 
 export const Route = createFileRoute("/_app/budgets")({
   head: () => ({ meta: [{ title: "Budgets · Nidus" }] }),
@@ -69,14 +72,16 @@ function BudgetsPage() {
   // Plan across the same 20-year horizon as category refresh policies.
   const years = Array.from({ length: 23 }, (_, i) => summary.currentFiscalYear - 2 + i).filter(isValidFiscalYear);
   if (!years.includes(summary.fiscalYear)) years.push(summary.fiscalYear);
-  const totals = currencyTotals(summary.rows, summary.unassigned);
+  const totals = combineBudgetTotals(summary.rows, summary.unassigned, summary.saleProceeds.totals);
+  const hasSales = summary.saleProceeds.sales.length > 0;
+  const totalSold = summary.saleProceeds.totals.reduce((sum, row) => sum + row.count, 0);
   const lastDay = summary.end - 86_400_000;
 
   return (
     <Page>
       <PageHeader
         title="Budgets"
-        description={`Cost center budgets against asset purchases in FY${summary.fiscalYear} (${formatDate(summary.start)} to ${formatDate(lastDay)}).`}
+        description={`Cost center budgets, purchases, and asset sale proceeds in FY${summary.fiscalYear} (${formatDate(summary.start)} to ${formatDate(lastDay)}).`}
         actions={
           <>
             <OptionSelect
@@ -103,7 +108,7 @@ function BudgetsPage() {
       />
 
       {totals.length === 0 ? null : (
-        <StatGrid>
+        <StatGrid className={hasSales ? "lg:grid-cols-5" : undefined}>
           <StatTile label="Budgeted" value={<MoneyLines rows={totals} pick={(row) => row.budget} />} />
           <StatTile label="Spent" value={<MoneyLines rows={totals} pick={(row) => row.spent} />} hint="Assets bought this year" />
           <StatTile
@@ -118,6 +123,14 @@ function BudgetsPage() {
             tone={totals.some((row) => row.unassigned > 0) ? "warn" : undefined}
             hint="Spend not charged to any budget"
           />
+          {hasSales ? (
+            <StatTile
+              label="Sale proceeds"
+              value={<MoneyLines rows={totals} pick={(row) => row.proceeds} />}
+              tone="good"
+              hint={`${totalSold} asset${totalSold === 1 ? "" : "s"} sold this year`}
+            />
+          ) : null}
         </StatGrid>
       )}
 
@@ -128,6 +141,8 @@ function BudgetsPage() {
               <TableHead>Cost center</TableHead>
               <TableHead className="text-right">Budget</TableHead>
               <TableHead className="text-right">Spent</TableHead>
+              {hasSales ? <TableHead className="hidden text-right lg:table-cell">Sale proceeds</TableHead> : null}
+              {hasSales ? <TableHead className="hidden text-right xl:table-cell">Net spend</TableHead> : null}
               <TableHead className="hidden text-right sm:table-cell">Remaining</TableHead>
               <TableHead className="hidden w-40 md:table-cell">Used</TableHead>
               {summary.canEdit ? <TableHead className="w-10" /> : null}
@@ -135,7 +150,7 @@ function BudgetsPage() {
           </TableHeader>
           <TableBody>
             {summary.rows.length === 0 ? (
-              <TableMessage colSpan={summary.canEdit ? 6 : 5}>
+              <TableMessage colSpan={(summary.canEdit ? 6 : 5) + (hasSales ? 2 : 0)}>
                 {summary.canEdit
                   ? "No budgets or charged spend this year. Add a budget, or give assets a cost center."
                   : "No budgets or charged spend this year."}
@@ -163,6 +178,25 @@ function BudgetsPage() {
                         {row.assetCount} asset{row.assetCount === 1 ? "" : "s"}
                       </div>
                     </TableCell>
+                    {hasSales ? (
+                      <TableCell className="hidden text-right tabular-nums lg:table-cell">
+                        {row.soldCount > 0 ? (
+                          <>
+                            {formatMinor(row.proceedsMinor, row.currency)}
+                            <div className="text-xs text-muted-foreground">
+                              {row.soldCount} sold
+                            </div>
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </TableCell>
+                    ) : null}
+                    {hasSales ? (
+                      <TableCell className="hidden text-right tabular-nums xl:table-cell">
+                        {formatMinor(row.netSpendMinor, row.currency)}
+                      </TableCell>
+                    ) : null}
                     <TableCell className={`hidden text-right tabular-nums sm:table-cell ${over ? "text-destructive" : ""}`}>
                       {row.remainingMinor !== null ? formatMinor(row.remainingMinor, row.currency) : "—"}
                     </TableCell>
@@ -260,20 +294,76 @@ function BudgetsPage() {
         </TableFrame>
       ) : null}
 
+      {hasSales ? (
+        <Section
+          title={`Asset sales in FY${summary.fiscalYear}`}
+          description="Proceeds recorded when devices were sold during this fiscal year."
+        >
+          <TableFrame>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Asset</TableHead>
+                  <TableHead>Sold</TableHead>
+                  <TableHead className="hidden sm:table-cell">Buyer</TableHead>
+                  <TableHead className="hidden md:table-cell">Cost center</TableHead>
+                  <TableHead className="hidden md:table-cell">Receipt</TableHead>
+                  <TableHead className="text-right">Proceeds</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {summary.saleProceeds.sales.map((sale) => (
+                  <TableRow key={sale.disposalId}>
+                    <TableCell>
+                      <Link to="/assets/$assetId" params={{ assetId: sale.assetId }} className="font-medium text-primary hover:underline">
+                        <span className="font-mono text-xs">{sale.assetTag}</span> · {sale.assetName}
+                      </Link>
+                    </TableCell>
+                    <TableCell className="text-sm">{formatDay(sale.soldDay)}</TableCell>
+                    <TableCell className="hidden sm:table-cell text-sm">{sale.buyerName ?? "—"}</TableCell>
+                    <TableCell className="hidden md:table-cell text-sm text-muted-foreground">{sale.costCenter ?? "No cost center"}</TableCell>
+                    <TableCell className="hidden md:table-cell text-sm">
+                      {sale.receiptId && sale.receiptStatus ? (
+                        <Link to="/receipts/$receiptId" params={{ receiptId: sale.receiptId }} className="inline-flex items-center hover:opacity-80">
+                          <ReceiptStatusBadge status={sale.receiptStatus} />
+                        </Link>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
+                      {formatMinor(sale.proceedsMinor, sale.currency)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableFrame>
+        </Section>
+      ) : null}
+
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         <p>
-          Spent is the purchase cost of assets bought in this fiscal year, archived ones included. An asset is charged to its own
-          cost center, set on the asset
+          Spent is the purchase cost of assets bought in this fiscal year, archived ones included. Sale proceeds follow the sale
+          date in this fiscal year. An asset is charged to its own cost center, set on the asset
           {summary.directoryCostCenters ? ", or else to its current holder's directory cost center" : ""}. There is no currency
           conversion.
         </p>
+        {summary.saleProceeds.unassigned.length > 0 ? (
+          <p>
+            Sale proceeds without a cost center:{" "}
+            {summary.saleProceeds.unassigned.map((row) => formatMinor(row.proceedsMinor, row.currency)).join(" + ")}.
+          </p>
+        ) : null}
         {summary.missingCost > 0 ? (
           <p>
             {summary.missingCost} asset{summary.missingCost === 1 ? " was" : "s were"} bought this year without a purchase cost and{" "}
             {summary.missingCost === 1 ? "is" : "are"} not counted.
           </p>
         ) : null}
-        {summary.capped ? <p>Only the first 5,000 assets were read, so spend may be low.</p> : null}
+        {summary.capped || summary.saleProceeds.capped ? (
+          <p>Only the first 5,000 records were read, so totals may be low.</p>
+        ) : null}
         {summary.canEdit ? (
           <p>
             Depreciation and the fiscal year start are set in{" "}
@@ -385,38 +475,7 @@ function BudgetForm({
   );
 }
 
-type CurrencyTotal = { currency: string; budget: number; spent: number; chargedToBudget: number; unassigned: number };
-
-function currencyTotals(
-  rows: Array<{ currency: string; budgetMinor: number | null; actualMinor: number }>,
-  unassigned: Array<{ currency: string; actualMinor: number }>,
-): CurrencyTotal[] {
-  const totals = new Map<string, CurrencyTotal>();
-  const get = (currency: string) => {
-    let total = totals.get(currency);
-    if (!total) {
-      total = { currency, budget: 0, spent: 0, chargedToBudget: 0, unassigned: 0 };
-      totals.set(currency, total);
-    }
-    return total;
-  };
-  for (const row of rows) {
-    const total = get(row.currency);
-    total.spent += row.actualMinor;
-    if (row.budgetMinor !== null) {
-      total.budget += row.budgetMinor;
-      total.chargedToBudget += row.actualMinor;
-    }
-  }
-  for (const row of unassigned) {
-    const total = get(row.currency);
-    total.spent += row.actualMinor;
-    total.unassigned += row.actualMinor;
-  }
-  return [...totals.values()].sort((left, right) => right.budget - left.budget || left.currency.localeCompare(right.currency));
-}
-
-function MoneyLines({ rows, pick }: { rows: CurrencyTotal[]; pick: (row: CurrencyTotal) => number }) {
+function MoneyLines({ rows, pick }: { rows: BudgetCurrencyTotal[]; pick: (row: BudgetCurrencyTotal) => number }) {
   return (
     <span className="flex flex-col tabular-nums">
       {rows.map((row) => (

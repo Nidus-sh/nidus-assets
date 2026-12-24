@@ -50,7 +50,13 @@ export function PersonReceipts({ target, name }: { target: ReceiptTarget; name: 
         <NavRow
           key={row.id}
           title={row.reference}
-          subtitle={`${whole(row.lineCount)} ${row.lineCount === 1 ? "item" : "items"} · ${formatDate(row.requestedAt)}`}
+          subtitle={[
+            row.kind === "sale" ? "Sale" : null,
+            `${whole(row.lineCount)} ${row.lineCount === 1 ? "item" : "items"}`,
+            formatDate(row.requestedAt),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
           value={row.itemsChanged ? "Items changed" : statusColorFor(row.status).label}
           onPress={() => router.push(routes.receipt(row.id))}
         />

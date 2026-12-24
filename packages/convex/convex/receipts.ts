@@ -1,9 +1,10 @@
 import {
-  RECEIPT_IN_PERSON_TEXT,
+  formatMinor,
   RECEIPT_LINK_TTL_MS,
   RECEIPT_MAX_LINES,
-  RECEIPT_TEXT,
   receiptReference,
+  receiptStatement,
+  type ReceiptKind,
   type ReceiptLine,
   type ReceiptSignedVia,
 } from "@itam/shared";
@@ -26,6 +27,7 @@ import { consumeRateLimits } from "./lib/rateLimit";
 import { inScope, loadLocationScope, requireAnyScoped, requireScoped, type LocationScope } from "./lib/locationScope";
 import {
   buildLines,
+  buildSaleLine,
   changedLines,
   completeHandoffs,
   insertReceipt,
@@ -33,8 +35,10 @@ import {
   personEmail,
   readLines,
   receiptInScope,
+  receiptKindOf,
   receiptSignatureHash,
   recipientReceipts,
+  resolveBuyer,
   resolveRecipient,
   signerKey,
   usableEmail,
@@ -42,11 +46,12 @@ import {
 } from "./lib/receipts";
 import { buildSignature } from "./lib/signatureEvidence";
 import { publicCompanyUrl, signupPolicy } from "./lib/tenets";
-import { assertModuleOn } from "./lib/features";
+import { assertModuleOn, requireFeature } from "./lib/features";
 import { checkKit } from "./kits";
 import { assignAsset } from "./custody";
 import { applyStockMovement } from "./stock";
-import { receiptStatus } from "./validators";
+import { receiptKind, receiptStatus } from "./validators";
+import { scopedAsset } from "./maintenance";
 
 /**
  * Staff receipts (#74). IT requests one for a person's assets and issued
@@ -57,12 +62,20 @@ import { receiptStatus } from "./validators";
 type Reader = QueryCtx | MutationCtx;
 
 const MANAGE_PERMISSIONS = ["assets.assign", "inventory.write"] as const;
+const ANY_MANAGE_PERMISSIONS = ["assets.assign", "inventory.write", "assets.archive"] as const;
 const LIST_LIMIT = 100;
 /** Assignment reads spent on "items changed" flags in one list. */
 const CHANGE_CHECK_BUDGET = 300;
 
-function canManage(permissions: readonly string[]) {
+function canManageFor(permissions: readonly string[], kind: ReceiptKind) {
+  if (kind === "sale") return permissions.includes("assets.archive");
   return MANAGE_PERMISSIONS.some((permission) => permissions.includes(permission));
+}
+
+function lineSummaryLabel(line: ReceiptLine) {
+  if (line.kind === "sale") return `${line.assetTag} ${line.name} (${formatMinor(line.unitCostMinor, line.currency)})`;
+  if (line.kind === "asset") return `${line.assetTag} ${line.name}`;
+  return `${line.quantity} ${line.unit} ${line.name}`;
 }
 
 async function nameOf(ctx: Reader, tenantId: Id<"tenants">, userId: Id<"users"> | undefined) {
@@ -87,6 +100,8 @@ function signatureView(payload: string | undefined) {
 function summary(row: Doc<"staffReceipts">) {
   return {
     id: row._id,
+    kind: receiptKindOf(row),
+    disposalId: row.disposalId ?? null,
     reference: receiptReference(row.contentHash),
     status: row.status,
     recipientUserId: row.recipientUserId ?? null,
@@ -106,10 +121,10 @@ async function withChangeFlags(ctx: Reader, rows: Doc<"staffReceipts">[]) {
   let budget = CHANGE_CHECK_BUDGET;
   const result = [];
   for (const row of rows) {
-    const assetLines = readLines(row).filter((line) => line.kind === "asset").length;
+    const trackedLines = readLines(row).filter((line) => line.kind === "asset" || line.kind === "sale").length;
     let itemsChanged: boolean | null = null;
-    if ((row.status === "pending" || row.status === "signed") && assetLines <= budget) {
-      budget -= assetLines;
+    if ((row.status === "pending" || row.status === "signed") && trackedLines <= budget) {
+      budget -= trackedLines;
       itemsChanged = (await changedLines(ctx, row)).length > 0;
     } else if (row.status !== "pending" && row.status !== "signed") {
       itemsChanged = false;
@@ -159,7 +174,7 @@ function receiptMatches(row: Doc<"staffReceipts">, needle: string) {
   const fields = [row.recipientName, row.recipientEmail ?? "", receiptReference(row.contentHash)];
   for (const line of readLines(row)) {
     fields.push(line.name);
-    if (line.kind === "asset") fields.push(line.assetTag, line.serial ?? "");
+    if (line.kind === "asset" || line.kind === "sale") fields.push(line.assetTag, line.serial ?? "");
     else fields.push(line.sku);
   }
   return fields.some((field) => field && searchKey(field).includes(needle));
@@ -171,13 +186,14 @@ function receiptMatches(row: Doc<"staffReceipts">, needle: string) {
  * SKU or name, across the newest receipts.
  */
 export const list = query({
-  args: { status: v.optional(receiptStatus), search: v.optional(v.string()) },
+  args: { status: v.optional(receiptStatus), kind: v.optional(receiptKind), search: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "people.read");
     await assertModuleOn(ctx, access.company._id, "receipts");
     const status = args.status;
     const needle = searchKey(args.search?.trim().slice(0, 100) ?? "");
-    const take = needle ? SEARCH_SCAN : LIST_LIMIT;
+    const filtering = Boolean(needle || args.kind);
+    const take = filtering ? SEARCH_SCAN : LIST_LIMIT;
     const scanned = status
       ? await ctx.db
           .query("staffReceipts")
@@ -191,10 +207,12 @@ export const list = query({
           .withIndex("by_company_and_requested", (q) => q.eq("tenantId", access.company._id))
           .order("desc")
           .take(take);
-    if (!needle) {
+    if (!filtering) {
       return { receipts: await withChangeFlags(ctx, scanned), capped: scanned.length >= LIST_LIMIT };
     }
-    const matched = scanned.filter((row) => receiptMatches(row, needle));
+    const matched = scanned.filter(
+      (row) => (!args.kind || receiptKindOf(row) === args.kind) && (!needle || receiptMatches(row, needle)),
+    );
     const rows = matched.slice(0, LIST_LIMIT);
     return {
       receipts: await withChangeFlags(ctx, rows),
@@ -259,8 +277,10 @@ export const get = query({
     const verification = await verifyReceipt(row);
     const signature = signatureView(row.signaturePayload);
     const isAdmin = access.permissions.includes("admin.access");
+    const kind = receiptKindOf(row);
+    const hasManagePerm = canManageFor(access.permissions, kind);
     // Admins can manage any receipt, including their own; others cannot change their own.
-    const manager = isAdmin || (canManage(access.permissions) && !isRecipient);
+    const manager = isAdmin || (hasManagePerm && !isRecipient);
     return {
       ...summary(row),
       recipientEmail: row.recipientEmail ?? null,
@@ -298,12 +318,12 @@ export const get = query({
       canSign: isRecipient && row.status === "pending" && changes.length === 0 && verification.content,
       // Hand this device to the recipient. The witness can never be the recipient.
       canSignInPerson:
-        canManage(access.permissions) && !isRecipient && row.status === "pending" && changes.length === 0 && verification.content,
+        hasManagePerm && !isRecipient && row.status === "pending" && changes.length === 0 && verification.content,
       canManage: manager,
       canResendEmail: manager && row.status === "pending" && Boolean(row.emailedTo),
       canResendSignedCopy: manager && row.status === "signed" && Boolean(row.signedCopyTo ?? row.emailedTo),
       canDownload: row.status === "signed",
-      canSendCopy: row.status === "signed" && (isRecipient || canManage(access.permissions)),
+      canSendCopy: row.status === "signed" && (isRecipient || hasManagePerm),
       extraCopies: await Promise.all(
         (row.extraCopies ?? []).map(async (copy) => ({
           to: copy.to,
@@ -461,6 +481,51 @@ export const request = mutation({
       actorUserId: access.user._id,
       recipient,
       lines,
+      note: args.note,
+      inPerson: args.signInPerson === true,
+    });
+  },
+});
+
+/** Request a signed sale receipt for a resold asset disposal (#151). */
+export const requestSale = mutation({
+  args: {
+    disposalId: v.id("assetDisposals"),
+    /** Optional email override (e.g. a departing employee's personal email or an outside buyer's email). */
+    buyerEmail: v.optional(v.string()),
+    note: v.optional(v.string()),
+    /** Sign it on this device now instead of emailing the link. */
+    signInPerson: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireFeature(ctx, "maintenance", "assets.archive");
+    const tenantId = access.company._id;
+    await assertModuleOn(ctx, tenantId, "receipts");
+    const disposal = await requireCompanyDoc(await ctx.db.get(args.disposalId), tenantId, "Disposal was not found.");
+    if (disposal.method !== "resold") {
+      throw itamError("BAD_REQUEST", "Only resold assets can have a sale receipt.");
+    }
+    const asset = await scopedAsset(ctx, tenantId, access.scope, disposal.assetId);
+    const buyer = await resolveBuyer(ctx, tenantId, {
+      ...(disposal.buyerUserId
+        ? { buyerUserId: disposal.buyerUserId }
+        : disposal.buyerPersonId
+          ? { buyerPersonId: disposal.buyerPersonId }
+          : {}),
+      buyerName: disposal.buyerName ?? disposal.vendor,
+      buyerEmail: args.buyerEmail?.trim() ? args.buyerEmail : disposal.buyerEmail,
+    });
+    if (args.buyerEmail?.trim() && buyer.email && buyer.email !== disposal.buyerEmail) {
+      await ctx.db.patch(disposal._id, { buyerEmail: buyer.email });
+    }
+    const line = await buildSaleLine(ctx, disposal, asset);
+    return await insertReceipt(ctx, {
+      tenantId,
+      actorUserId: access.user._id,
+      recipient: buyer,
+      lines: [line],
+      kind: "sale",
+      disposalId: disposal._id,
       note: args.note,
       inPerson: args.signInPerson === true,
     });
@@ -627,7 +692,14 @@ async function applySignature(
     await ctx.scheduler.runAfter(0, internal.receipts.dispatchSignedCopy, { receiptId: row._id });
   }
   const handoffs = await completeHandoffs(ctx, row, signature, now, input.actorUserId);
-  await notifyRequester(ctx, row, "Receipt signed", `${row.recipientName} signed receipt ${receiptReference(row.contentHash)}.`, now);
+  const isSale = receiptKindOf(row) === "sale";
+  await notifyRequester(
+    ctx,
+    row,
+    isSale ? "Sale receipt signed" : "Receipt signed",
+    `${row.recipientName} signed ${isSale ? "sale receipt" : "receipt"} ${receiptReference(row.contentHash)}.`,
+    now,
+  );
   await writeAudit(ctx, {
     tenantId: row.tenantId,
     ...(input.actorUserId ? { actorUserId: input.actorUserId } : {}),
@@ -655,11 +727,12 @@ async function applyDecline(ctx: MutationCtx, row: Doc<"staffReceipts">, reasonR
   const now = Date.now();
   const reason = reasonRaw?.trim().slice(0, 400) || undefined;
   await ctx.db.patch(row._id, { status: "declined", declinedAt: now, ...(reason ? { declineReason: reason } : {}) });
+  const isSale = receiptKindOf(row) === "sale";
   await notifyRequester(
     ctx,
     row,
-    "Receipt declined",
-    `${row.recipientName} declined receipt ${receiptReference(row.contentHash)}.${reason ? ` “${reason}”` : ""}`,
+    isSale ? "Sale receipt declined" : "Receipt declined",
+    `${row.recipientName} declined ${isSale ? "sale receipt" : "receipt"} ${receiptReference(row.contentHash)}.${reason ? ` “${reason}”` : ""}`,
     now,
   );
   await writeAudit(ctx, {
@@ -740,9 +813,12 @@ async function assertReceiptInScope(ctx: Reader, scope: LocationScope, row: Doc<
 }
 
 async function inPersonPending(ctx: MutationCtx, receiptId: Id<"staffReceipts">) {
-  const access = await requireAnyScoped(ctx, [...MANAGE_PERMISSIONS]);
+  const access = await requireAnyScoped(ctx, [...ANY_MANAGE_PERMISSIONS]);
   await assertModuleOn(ctx, access.company._id, "receipts");
   const row = await requireCompanyDoc(await ctx.db.get(receiptId), access.company._id, "Receipt was not found.");
+  if (!canManageFor(access.permissions, receiptKindOf(row))) {
+    throw itamError("FORBIDDEN", "You do not have permission to manage this receipt.");
+  }
   await assertReceiptInScope(ctx, access.scope, row);
   if (row.recipientUserId && row.recipientUserId === access.user._id) {
     throw itamError("BAD_REQUEST", "You cannot witness your own receipt. Sign it from your own receipts page, or ask someone else in IT.");
@@ -800,6 +876,24 @@ function publicLine(line: ReceiptLine) {
     vendor: invoice.vendor,
     invoiceDate: invoice.invoiceDate,
   }));
+  if (line.kind === "sale") {
+    return {
+      kind: "sale" as const,
+      code: line.assetTag,
+      name: line.name,
+      serial: line.serial,
+      quantity: 1,
+      unit: null,
+      unitCostMinor: line.unitCostMinor,
+      currency: line.currency,
+      issuedAt: null,
+      soldDay: line.soldDay,
+      wipeMethod: line.wipeMethod,
+      wipeConfirmedAt: line.wipeConfirmedAt,
+      wipeCertificateRef: line.wipeCertificateRef,
+      invoices,
+    };
+  }
   return line.kind === "asset"
     ? {
         kind: "asset" as const,
@@ -811,6 +905,10 @@ function publicLine(line: ReceiptLine) {
         unitCostMinor: line.unitCostMinor,
         currency: line.currency,
         issuedAt: null,
+        soldDay: null,
+        wipeMethod: null,
+        wipeConfirmedAt: null,
+        wipeCertificateRef: null,
         invoices,
       }
     : {
@@ -823,6 +921,10 @@ function publicLine(line: ReceiptLine) {
         unitCostMinor: line.unitCostMinor,
         currency: line.currency,
         issuedAt: line.issuedAt,
+        soldDay: null,
+        wipeMethod: null,
+        wipeConfirmedAt: null,
+        wipeCertificateRef: null,
         invoices,
       };
 }
@@ -844,6 +946,7 @@ export const byLink = query({
     const signature = signatureView(row.signaturePayload);
     return {
       state: "ok" as const,
+      kind: receiptKindOf(row),
       companyName: company.name,
       reference: receiptReference(row.contentHash),
       status: row.status,
@@ -914,12 +1017,13 @@ export const attachLink = internalMutation({
     const policy = await signupPolicy(ctx);
     return {
       tenantId: row.tenantId,
+      kind: receiptKindOf(row),
       issuedAt: now,
       expiresAt,
       email: row.emailedTo,
       recipientName: row.recipientName,
       reference: receiptReference(row.contentHash),
-      itemNames: readLines(row).map((line) => (line.kind === "asset" ? `${line.assetTag} ${line.name}` : `${line.quantity} ${line.unit} ${line.name}`)),
+      itemNames: readLines(row).map(lineSummaryLabel),
       requestedByName: await nameOf(ctx, row.tenantId, row.requestedByUserId),
       brand: await companyEmailBrand(ctx, company),
       base: publicCompanyUrl(company.slug, policy.apexDomain),
@@ -958,6 +1062,7 @@ export const dispatchEmail = internalAction({
     if (!context) return { status: "gone" as const };
     const link = `${context.base}/sign-receipt?token=${encodeURIComponent(token)}`;
     const rendered = receiptEmail(context.brand, {
+      kind: context.kind,
       link,
       reference: context.reference,
       recipientName: context.recipientName,
@@ -1016,7 +1121,9 @@ async function pdfInput(ctx: Reader, row: Doc<"staffReceipts">) {
   if (!company || company.status !== "active") return null;
   const signature = signatureView(row.signaturePayload);
   const witnessName = await nameOf(ctx, row.tenantId, row.witnessedByUserId);
+  const kind = receiptKindOf(row);
   return {
+    kind,
     companyName: company.name,
     reference: receiptReference(row.contentHash),
     recipientName: row.recipientName,
@@ -1029,7 +1136,7 @@ async function pdfInput(ctx: Reader, row: Doc<"staffReceipts">) {
     signerName: signature?.signerName ?? row.recipientName,
     strokes: signature?.strokes ?? null,
     howSigned: howSignedText(row, witnessName),
-    statement: row.signedVia === "in_person" ? RECEIPT_IN_PERSON_TEXT : RECEIPT_TEXT,
+    statement: receiptStatement(kind, row.signedVia === "in_person"),
     contentHash: row.contentHash,
     signatureHash: row.signatureHash,
     timeZone: company.timeZone ?? null,
@@ -1062,7 +1169,7 @@ export const signedCopyContext = internalQuery({
       brand: await companyEmailBrand(ctx, company),
       viewLink: canOpenInApp ? `${publicCompanyUrl(company.slug, policy.apexDomain)}/receipts/${row._id}` : null,
       sentBy: extra && !forRecipient ? await nameOf(ctx, row.tenantId, extra.byUserId) : null,
-      itemNames: pdf.lines.map((line) => (line.kind === "asset" ? `${line.assetTag} ${line.name}` : `${line.quantity} ${line.unit} ${line.name}`)),
+      itemNames: pdf.lines.map(lineSummaryLabel),
       pdf,
     };
   },
@@ -1102,8 +1209,8 @@ function deliveryOf(result: Awaited<ReturnType<typeof sendEmail>>): CopyDelivery
         : "skipped";
 }
 
-function pdfFilename(reference: string) {
-  return `receipt-${reference}.pdf`;
+function pdfFilename(reference: string, kind: ReceiptKind = "handoff") {
+  return kind === "sale" ? `sale-receipt-${reference}.pdf` : `receipt-${reference}.pdf`;
 }
 
 /**
@@ -1122,6 +1229,7 @@ export const dispatchSignedCopy = internalAction({
     if (!context) return { status: "gone" as const };
     const bytes = await buildSignedReceiptPdf(context.pdf);
     const rendered = signedReceiptEmail(context.brand, {
+      kind: context.pdf.kind,
       reference: context.pdf.reference,
       recipientName: context.pdf.recipientName,
       itemNames: context.itemNames,
@@ -1135,7 +1243,7 @@ export const dispatchSignedCopy = internalAction({
       ...rendered,
       category: "staff_receipt_signed",
       idempotencyKey: `receipt-copy:${args.receiptId}:${args.requestedAt ?? context.signedAt}`,
-      attachments: [{ filename: pdfFilename(context.pdf.reference), contentBase64: toBase64(bytes), contentType: "application/pdf" }],
+      attachments: [{ filename: pdfFilename(context.pdf.reference, context.pdf.kind), contentBase64: toBase64(bytes), contentType: "application/pdf" }],
     });
     await ctx.runMutation(internal.receipts.recordSignedCopy, {
       receiptId: args.receiptId,
@@ -1156,9 +1264,12 @@ export const dispatchSignedCopy = internalAction({
 export const resendSignedCopy = mutation({
   args: { receiptId: v.id("staffReceipts") },
   handler: async (ctx, args) => {
-    const access = await requireAnyScoped(ctx, [...MANAGE_PERMISSIONS]);
+    const access = await requireAnyScoped(ctx, [...ANY_MANAGE_PERMISSIONS]);
     await assertModuleOn(ctx, access.company._id, "receipts");
     const row = await requireCompanyDoc(await ctx.db.get(args.receiptId), access.company._id, "Receipt was not found.");
+    if (!canManageFor(access.permissions, receiptKindOf(row))) {
+      throw itamError("FORBIDDEN", "You do not have permission to manage this receipt.");
+    }
     await assertReceiptInScope(ctx, access.scope, row);
     if (row.status !== "signed") {
       throw itamError("BAD_REQUEST", "Only a signed receipt has a signed copy to send.");
@@ -1207,7 +1318,7 @@ export const sendSignedCopyTo = mutation({
     await assertModuleOn(ctx, access.company._id, "receipts");
     const row = await ctx.db.get(args.receiptId);
     const isRecipient = Boolean(row?.recipientUserId && row.recipientUserId === access.user._id);
-    if (!row || row.tenantId !== access.company._id || !(isRecipient || canManage(access.permissions))) {
+    if (!row || row.tenantId !== access.company._id || !(isRecipient || canManageFor(access.permissions, receiptKindOf(row)))) {
       throw itamError("NOT_FOUND", "Receipt was not found.");
     }
     if (!isRecipient) await assertReceiptInScope(ctx, await loadLocationScope(ctx, access), row);
@@ -1290,7 +1401,7 @@ export const downloadSignedPdf = action({
   args: { receiptId: v.id("staffReceipts") },
   handler: async (ctx, args): Promise<{ filename: string; base64: string }> => {
     const input = await ctx.runQuery(internal.receipts.pdfForViewer, { receiptId: args.receiptId });
-    return { filename: pdfFilename(input.reference), base64: toBase64(await buildSignedReceiptPdf(input)) };
+    return { filename: pdfFilename(input.reference, input.kind), base64: toBase64(await buildSignedReceiptPdf(input)) };
   },
 });
 
@@ -1299,16 +1410,19 @@ export const downloadSignedPdfByLink = action({
   args: { token: v.string() },
   handler: async (ctx, args): Promise<{ filename: string; base64: string }> => {
     const input = await ctx.runQuery(internal.receipts.pdfForLink, { token: args.token });
-    return { filename: pdfFilename(input.reference), base64: toBase64(await buildSignedReceiptPdf(input)) };
+    return { filename: pdfFilename(input.reference, input.kind), base64: toBase64(await buildSignedReceiptPdf(input)) };
   },
 });
 
 // --- Manage ------------------------------------------------------------------
 
 async function managedReceipt(ctx: MutationCtx, receiptId: Id<"staffReceipts">) {
-  const access = await requireAnyScoped(ctx, [...MANAGE_PERMISSIONS]);
+  const access = await requireAnyScoped(ctx, [...ANY_MANAGE_PERMISSIONS]);
   await assertModuleOn(ctx, access.company._id, "receipts");
   const row = await requireCompanyDoc(await ctx.db.get(receiptId), access.company._id, "Receipt was not found.");
+  if (!canManageFor(access.permissions, receiptKindOf(row))) {
+    throw itamError("FORBIDDEN", "You do not have permission to manage this receipt.");
+  }
   await assertReceiptInScope(ctx, access.scope, row);
   if (row.recipientUserId && row.recipientUserId === access.user._id && !access.permissions.includes("admin.access")) {
     throw itamError("BAD_REQUEST", "Someone else needs to change your receipt.");
@@ -1379,6 +1493,47 @@ export const reissue = mutation({
     const { access, row } = await managedReceipt(ctx, args.receiptId);
     if (row.status === "revoked" || row.status === "superseded") {
       throw itamError("BAD_REQUEST", "That receipt was already replaced or revoked.");
+    }
+    if (receiptKindOf(row) === "sale") {
+      const disposal = row.disposalId ? await ctx.db.get(row.disposalId) : null;
+      if (!disposal || disposal.tenantId !== access.company._id || disposal.method !== "resold") {
+        throw itamError("BAD_REQUEST", "The disposal record was removed. Revoke this receipt instead.");
+      }
+      const asset = await scopedAsset(ctx, access.company._id, access.scope, disposal.assetId);
+      const buyerUserId = disposal.buyerUserId ?? row.recipientUserId;
+      const buyerPersonId = buyerUserId ? undefined : (disposal.buyerPersonId ?? row.recipientPersonId);
+      const buyer = await resolveBuyer(ctx, access.company._id, {
+        ...(buyerUserId ? { buyerUserId } : buyerPersonId ? { buyerPersonId } : {}),
+        buyerName: disposal.buyerName ?? disposal.vendor ?? row.recipientName,
+        buyerEmail: disposal.buyerEmail ?? row.recipientEmail,
+      });
+      const line = await buildSaleLine(ctx, disposal, asset);
+      const created = await insertReceipt(ctx, {
+        tenantId: access.company._id,
+        actorUserId: access.user._id,
+        recipient: buyer,
+        lines: [line],
+        kind: "sale",
+        disposalId: disposal._id,
+        note: args.note ?? row.note,
+        supersedesReceiptId: row._id,
+        inPerson: row.inPersonRequested === true && !buyer.email && !buyer.canSignIn,
+      });
+      await ctx.db.patch(row._id, { status: "superseded", supersededByReceiptId: created.receiptId });
+      await writeAudit(ctx, {
+        tenantId: row.tenantId,
+        actorUserId: access.user._id,
+        action: "receipt.superseded",
+        entityTable: "staffReceipts",
+        entityId: row._id,
+        beforeJson: JSON.stringify({ status: row.status }),
+        afterJson: JSON.stringify({
+          status: "superseded",
+          supersededByReceiptId: created.receiptId,
+          droppedLines: 0,
+        }),
+      });
+      return { ...created, droppedLines: 0 };
     }
     const recipient = await resolveRecipient(
       ctx,

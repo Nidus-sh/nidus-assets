@@ -3,11 +3,14 @@ import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import {
+  RECEIPT_KIND_LABELS,
   RECEIPT_LEGAL_NOTE,
   RECEIPT_STATUS_LABELS,
-  RECEIPT_TEXT,
+  WIPE_METHOD_LABELS,
   formatMinor,
   readConvexError,
+  receiptStatement,
+  type ReceiptKind,
   type ReceiptLine,
   type ReceiptStatus,
 } from "@itam/shared";
@@ -20,8 +23,10 @@ import { CheckField } from "~/components/check-field";
 import { LocationCombobox } from "~/components/location-picker";
 import { PersonPicker, type PickedPerson } from "~/components/person-picker";
 import { Section, TableFrame, TableMessage, clickableRow, formatDate } from "~/components/page-kit";
+import { formatDay } from "~/components/projects-kit";
 import { SignaturePad } from "~/components/signature-pad";
 import { ToneBadge } from "~/components/status-badges";
+import { receiptConfirmText } from "~/lib/asset-sale";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
@@ -76,6 +81,7 @@ export function ReceiptLinesTable({
 }) {
   const changed = new Map(changes.map((change) => [change.index, change.reason]));
   const sum = totals(lines);
+  const allSale = lines.length > 0 && lines.every((line) => line.kind === "sale");
   return (
     <TableFrame>
       <Table>
@@ -83,7 +89,7 @@ export function ReceiptLinesTable({
           <TableRow>
             <TableHead>Item</TableHead>
             <TableHead className="text-right">Qty</TableHead>
-            <TableHead className="hidden text-right sm:table-cell">Value</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">{allSale ? "Price" : "Value"}</TableHead>
             <TableHead className="hidden md:table-cell">Invoice</TableHead>
           </TableRow>
         </TableHeader>
@@ -91,9 +97,9 @@ export function ReceiptLinesTable({
           {lines.length === 0 ? <TableMessage colSpan={4}>No items.</TableMessage> : null}
           {lines.map((line, index) => {
             const reason = changed.get(index);
-            const code = line.kind === "asset" ? line.assetTag : line.sku;
+            const code = line.kind === "stock" ? line.sku : line.assetTag;
             const codeNode =
-              line.kind === "asset" && linkItems.assets ? (
+              (line.kind === "asset" || line.kind === "sale") && linkItems.assets ? (
                 <Link to="/assets/$assetId" params={{ assetId: line.assetId }} className="hover:underline">
                   {code}
                 </Link>
@@ -110,9 +116,17 @@ export function ReceiptLinesTable({
                   <div className="font-medium">{line.name}</div>
                   <div className="font-mono text-xs text-muted-foreground">
                     {codeNode}
-                    {line.kind === "asset" && line.serial ? ` · SN ${line.serial}` : null}
+                    {(line.kind === "asset" || line.kind === "sale") && line.serial ? ` · SN ${line.serial}` : null}
                     {line.kind === "stock" ? ` · issued ${formatDate(line.issuedAt)}` : null}
+                    {line.kind === "sale" ? ` · sold ${formatDay(line.soldDay)}` : null}
                   </div>
+                  {line.kind === "sale" ? (
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      Data wipe: {WIPE_METHOD_LABELS[line.wipeMethod]}
+                      {line.wipeConfirmedAt ? " (confirmed)" : ""}
+                      {line.wipeCertificateRef ? ` · Cert ${line.wipeCertificateRef}` : ""}
+                    </div>
+                  ) : null}
                   {reason ? (
                     <ToneBadge tone="bad" className="mt-1">
                       Changed: {reason}
@@ -150,7 +164,7 @@ export function ReceiptLinesTable({
           })}
           {sum.length > 0 ? (
             <TableRow className="hover:bg-transparent">
-              <TableCell className="text-sm text-muted-foreground">Recorded value</TableCell>
+              <TableCell className="text-sm text-muted-foreground">{allSale ? "Sale price" : "Recorded value"}</TableCell>
               <TableCell />
               <TableCell className="text-right font-medium tabular-nums">{sum.join(" + ")}</TableCell>
               <TableCell className="hidden md:table-cell" />
@@ -167,12 +181,14 @@ export function ReceiptSignForm({
   defaultName,
   onSign,
   onDecline,
-  statement = RECEIPT_TEXT,
+  kind = "handoff",
+  statement,
   declineDescription = "Tell IT what does not match. They can send you a corrected receipt.",
 }: {
   defaultName: string;
   onSign: (input: { signerName: string; strokesJson?: string }) => Promise<unknown>;
   onDecline: (reason?: string) => Promise<unknown>;
+  kind?: ReceiptKind;
   /** The statement the person agrees to. In person it names the witness and the emailed copy. */
   statement?: string;
   declineDescription?: string;
@@ -184,6 +200,7 @@ export function ReceiptSignForm({
   const [declineReason, setDeclineReason] = useState("");
   const [busy, setBusy] = useState(false);
   const ready = confirmed && signerName.trim().length >= 2 && !busy;
+  const resolvedStatement = statement ?? receiptStatement(kind, false);
 
   async function submit() {
     setBusy(true);
@@ -211,7 +228,7 @@ export function ReceiptSignForm({
   }
 
   return (
-    <Section title="Sign this receipt" description={statement}>
+    <Section title={kind === "sale" ? "Sign this sale receipt" : "Sign this receipt"} description={resolvedStatement}>
       <div className="flex flex-col gap-4 rounded-lg border p-4">
         <Field>
           <FieldLabel htmlFor="receipt-signer">Your full name</FieldLabel>
@@ -231,7 +248,7 @@ export function ReceiptSignForm({
           id="receipt-confirm"
           checked={confirmed}
           onCheckedChange={setConfirmed}
-          label="I received every item listed above, and I am signing for myself."
+          label={receiptConfirmText(kind)}
         />
         <p className="text-xs text-muted-foreground">{RECEIPT_LEGAL_NOTE}</p>
         <div className="flex flex-wrap justify-end gap-2">
@@ -274,11 +291,20 @@ export function ReceiptSignForm({
 }
 
 /** Signing while signed in to Nidus as the recipient. */
-export function ReceiptSigner({ receiptId, defaultName }: { receiptId: Id<"staffReceipts">; defaultName: string }) {
+export function ReceiptSigner({
+  receiptId,
+  defaultName,
+  kind = "handoff",
+}: {
+  receiptId: Id<"staffReceipts">;
+  defaultName: string;
+  kind?: ReceiptKind;
+}) {
   const sign = useMutation(api.receipts.sign);
   const decline = useMutation(api.receipts.decline);
   return (
     <ReceiptSignForm
+      kind={kind}
       defaultName={defaultName}
       onSign={(input) => sign({ receiptId, confirmed: true, ...input })}
       onDecline={(reason) => decline({ receiptId, ...(reason ? { reason } : {}) })}
@@ -289,6 +315,7 @@ export function ReceiptSigner({ receiptId, defaultName }: { receiptId: Id<"staff
 type ReceiptSummary = {
   id: string;
   reference: string;
+  kind?: ReceiptKind;
   status: ReceiptStatus;
   recipientName: string;
   lineCount: number;
@@ -330,7 +357,10 @@ export function ReceiptsTable({
               {...clickableRow(() => void navigate({ to: "/receipts/$receiptId", params: { receiptId: row.id } }))}
             >
               <TableCell>
-                <div className="font-mono font-medium">{row.reference}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono font-medium">{row.reference}</span>
+                  {row.kind === "sale" ? <ToneBadge tone="info">{RECEIPT_KIND_LABELS.sale}</ToneBadge> : null}
+                </div>
                 <div className="text-xs text-muted-foreground">
                   {row.lineCount} {row.lineCount === 1 ? "item" : "items"}
                 </div>
@@ -577,7 +607,7 @@ export function PendingReceiptsPrompt({ receipts }: { receipts: ReceiptSummary[]
         {pending.map((row) => (
           <li key={row.id}>
             <Link to="/receipts/$receiptId" params={{ receiptId: row.id }} className="font-medium underline-offset-4 hover:underline">
-              Receipt <span className="font-mono">{row.reference}</span>
+              {row.kind === "sale" ? "Sale receipt" : "Receipt"} <span className="font-mono">{row.reference}</span>
             </Link>{" "}
             <span className="text-muted-foreground">
               · {row.lineCount} {row.lineCount === 1 ? "item" : "items"} · sent {formatDate(row.requestedAt)}
