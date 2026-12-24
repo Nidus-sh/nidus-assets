@@ -412,8 +412,19 @@ async function financialReport(
 ): Promise<BuiltReport> {
   const loaded = await loadAssets(ctx, tenantId, filters.includeArchived, EXPORT_CAP);
   const lifeOf = await depreciationLookup(ctx, tenantId);
+  const disposals = await ctx.db
+    .query("assetDisposals")
+    .withIndex("by_company_and_day", (q) => q.eq("tenantId", tenantId))
+    .take(EXPORT_CAP);
+  const salesByAsset = new Map<Id<"assets">, Doc<"assetDisposals">>();
+  for (const disposal of disposals) {
+    if (disposal.method === "resold" && disposal.proceedsMinor !== undefined && disposal.currency) {
+      salesByAsset.set(disposal.assetId, disposal);
+    }
+  }
   const lives = new Set<number>();
   const totals = new Map<string, { cost: number; book: number; count: number }>();
+  const saleTotals = new Map<string, { proceeds: number; count: number }>();
   let missing = 0;
   let expiring = 0;
   let notOwned = 0;
@@ -428,6 +439,15 @@ async function financialReport(
       warrantyIsExpiring(asset.warrantyExpiresAt, now, WARRANTY_ALERT_DAYS)
     ) {
       expiring += 1;
+    }
+    const sale = salesByAsset.get(asset._id);
+    let proceedsLabel = "—";
+    if (sale && sale.proceedsMinor !== undefined && sale.currency) {
+      proceedsLabel = formatMinor(sale.proceedsMinor, sale.currency);
+      const saleBucket = saleTotals.get(sale.currency) ?? { proceeds: 0, count: 0 };
+      saleBucket.proceeds += sale.proceedsMinor;
+      saleBucket.count += 1;
+      saleTotals.set(sale.currency, saleBucket);
     }
     const currency = asset.purchaseCurrency;
     const cost = asset.purchaseCostMinor;
@@ -470,6 +490,7 @@ async function financialReport(
       ASSET_OWNERSHIP_LABELS[asset.ownership ?? "owned"],
       bookLabel,
       forecastLabel,
+      proceedsLabel,
       asset.isArchived ? "Yes" : "No",
     ]);
   }
@@ -484,10 +505,13 @@ async function financialReport(
       `${currency}: cost ${formatMinor(bucket.cost, currency)}, book ${formatMinor(bucket.book, currency)}, ${bucket.count} assets.`,
     );
   }
+  for (const [currency, bucket] of [...saleTotals.entries()].sort(([left], [right]) => left.localeCompare(right))) {
+    summary.push(`Sale proceeds (${currency}): ${formatMinor(bucket.proceeds, currency)} (${bucket.count} sold).`);
+  }
   return {
     family: "financial",
     title: REPORT_FAMILY_LABELS.financial,
-    headers: ["Tag", "Name", "Cost", "Purchased", "Warranty", "Ownership", "Book value", "Book value in 12 months", "Archived"],
+    headers: ["Tag", "Name", "Cost", "Purchased", "Warranty", "Ownership", "Book value", "Book value in 12 months", "Sale proceeds", "Archived"],
     rows,
     summary,
     capped: loaded.capped,
@@ -578,6 +602,7 @@ export async function buildDashboard(
       ? {
           ...financialSnapshot(assetScan.assets, args.now, assetScan.capped, await depreciationLookup(ctx, args.tenantId)),
           leaseMonthly: await leaseMonthlySpend(ctx, args.tenantId, args.now),
+          saleProceeds: await saleProceedsTotals(ctx, args.tenantId, args.assetFilter),
         }
       : null;
 
@@ -748,6 +773,32 @@ async function leaseMonthlySpend(ctx: Reader, tenantId: Id<"tenants">, now: numb
     totals.set(contract.currency, bucket);
   }
   return [...totals].map(([currency, bucket]) => ({ currency, monthlyMinor: bucket.minor, contracts: bucket.count }));
+}
+
+async function saleProceedsTotals(
+  ctx: Reader,
+  tenantId: Id<"tenants">,
+  assetFilter?: (asset: Doc<"assets">) => boolean,
+) {
+  const rows = await ctx.db
+    .query("assetDisposals")
+    .withIndex("by_company_and_day", (q) => q.eq("tenantId", tenantId))
+    .take(DASHBOARD_SCAN_CAP);
+  const totals = new Map<string, { proceedsMinor: number; count: number }>();
+  for (const row of rows) {
+    if (row.method !== "resold" || row.proceedsMinor === undefined || !row.currency) continue;
+    if (assetFilter) {
+      const asset = await ctx.db.get(row.assetId);
+      if (!asset || asset.tenantId !== tenantId || !assetFilter(asset)) continue;
+    }
+    const bucket = totals.get(row.currency) ?? { proceedsMinor: 0, count: 0 };
+    bucket.proceedsMinor += row.proceedsMinor;
+    bucket.count += 1;
+    totals.set(row.currency, bucket);
+  }
+  return [...totals.entries()]
+    .map(([currency, bucket]) => ({ currency, ...bucket }))
+    .sort((left, right) => left.currency.localeCompare(right.currency));
 }
 
 function financialSnapshot(

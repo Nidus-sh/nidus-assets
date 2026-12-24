@@ -1,5 +1,5 @@
 import { api } from "@itam/convex/api";
-import { RECEIPT_STATUS_LABELS, formatMinor } from "@itam/shared";
+import { RECEIPT_STATUS_LABELS, WIPE_METHOD_LABELS, formatMinor, receiptStatement } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -8,7 +8,9 @@ import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AuthLayout } from "~/components/auth/auth-layout";
 import { formatDate } from "~/components/page-kit";
+import { formatDay } from "~/components/projects-kit";
 import { ReceiptSignForm, saveBase64Pdf } from "~/components/receipts";
+import { receiptHeading } from "~/lib/asset-sale";
 import { Button } from "~/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
@@ -84,7 +86,7 @@ function SignReceiptPage() {
     <Shell>
       <header className="flex flex-col gap-1">
         <p className="text-sm text-muted-foreground">{receipt.companyName}</p>
-        <h1 className="text-2xl font-semibold">Receipt for {receipt.recipientName}</h1>
+        <h1 className="text-2xl font-semibold">{receiptHeading(receipt.kind, receipt.recipientName)}</h1>
         <p className="text-sm text-muted-foreground">
           <span className="font-mono">{receipt.reference}</span> · sent {formatDate(receipt.requestedAt)}
           {receipt.requestedByName ? ` by ${receipt.requestedByName}` : ""}
@@ -98,6 +100,8 @@ function SignReceiptPage() {
 
       {receipt.canSign ? (
         <ReceiptSignForm
+          kind={receipt.kind}
+          statement={receiptStatement(receipt.kind, false)}
           defaultName={receipt.recipientName}
           onSign={(input) => sign({ token, confirmed: true, ...input })}
           onDecline={(reason) => decline({ token, ...(reason ? { reason } : {}) })}
@@ -184,6 +188,7 @@ function StatusNotice({ receipt, token }: { receipt: Opened; token: string }) {
 }
 
 function PublicLines({ lines }: { lines: Opened["lines"] }) {
+  const allSale = lines.length > 0 && lines.every((line) => line.kind === "sale");
   return (
     <div className="rounded-lg border">
       <Table>
@@ -191,7 +196,7 @@ function PublicLines({ lines }: { lines: Opened["lines"] }) {
           <TableRow>
             <TableHead>Item</TableHead>
             <TableHead className="text-right">Qty</TableHead>
-            <TableHead className="hidden text-right sm:table-cell">Value</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">{allSale ? "Price" : "Value"}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -203,7 +208,15 @@ function PublicLines({ lines }: { lines: Opened["lines"] }) {
                   {line.code}
                   {line.serial ? ` · SN ${line.serial}` : ""}
                   {line.issuedAt ? ` · issued ${formatDate(line.issuedAt)}` : ""}
+                  {line.kind === "sale" && line.soldDay ? ` · sold ${formatDay(line.soldDay)}` : ""}
                 </div>
+                {line.kind === "sale" && line.wipeMethod ? (
+                  <div className="mt-1 text-xs text-muted-foreground">
+                    Data wipe: {WIPE_METHOD_LABELS[line.wipeMethod]}
+                    {line.wipeConfirmedAt ? " (confirmed)" : ""}
+                    {line.wipeCertificateRef ? ` · Cert ${line.wipeCertificateRef}` : ""}
+                  </div>
+                ) : null}
                 {line.invoices.length > 0 ? (
                   <div className="text-xs text-muted-foreground">
                     Invoice{" "}

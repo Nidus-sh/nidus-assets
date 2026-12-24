@@ -1,5 +1,6 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
+import { RECEIPT_KIND_LABELS, WIPE_METHOD_LABELS, receiptStatement, type ReceiptKind, type WipeMethod } from "@itam/shared";
 import { Host } from "@expo/ui";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
@@ -10,22 +11,38 @@ import { HeaderTextButton } from "~/components/sheet";
 import { type Point, SignaturePad, strokesJson } from "~/components/signature-pad";
 import { Glyph, Loading, Message } from "~/components/ui";
 import { errorMessage, useLive, useMutation } from "~/lib/data";
+import { formatDay, formatMoney } from "~/lib/format";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
-
-const IN_PERSON_TEXT =
-  "I confirm that I personally received the items listed on this receipt, in the quantities shown. I am signing for myself, in person, on a device handed to me by IT. Nidus records the IT person who handed it to me as the witness, the time, and my signature, and emails me a signed copy.";
-const OWN_TEXT =
-  "I confirm that I personally received the items listed on this receipt, in the quantities shown. I am signing for myself, not for anyone else. Nidus records how I opened this receipt (my sign-in or the link emailed to me), the time, and my signature as a record of this receipt.";
 
 /** The readable column the whole page sits in, centered on wide windows. */
 const COLUMN = 640;
 
-type Line = { kind: string; name: string; assetTag?: string; sku?: string; serial?: string | null; quantity: number; unit?: string };
+type Line = {
+  kind: string;
+  name: string;
+  assetTag?: string;
+  sku?: string;
+  serial?: string | null;
+  quantity: number;
+  unit?: string;
+  unitCostMinor?: number | null;
+  currency?: string | null;
+  soldDay?: string;
+  wipeMethod?: WipeMethod;
+  wipeConfirmedAt?: number | null;
+  wipeCertificateRef?: string | null;
+};
 
 const lineCode = (line: Line) => line.assetTag ?? line.sku ?? "";
 const quantityText = (line: Line) =>
-  line.kind === "stock" ? `${Math.round(line.quantity).toLocaleString()} ${line.unit ?? ""}`.trim() : `× ${Math.round(line.quantity).toLocaleString()}`;
+  line.kind === "sale"
+    ? line.unitCostMinor != null
+      ? formatMoney(line.unitCostMinor, line.currency ?? "USD")
+      : "—"
+    : line.kind === "stock"
+      ? `${Math.round(line.quantity).toLocaleString()} ${line.unit ?? ""}`.trim()
+      : `× ${Math.round(line.quantity).toLocaleString()}`;
 
 /** The person signs (or declines) on this device: in person with IT as witness, or for their own receipt. */
 export default function SignReceiptScreen() {
@@ -167,12 +184,14 @@ export default function SignReceiptScreen() {
   }
 
   const lines = r.lines as Line[];
+  const kind: ReceiptKind = r.kind ?? "handoff";
+  const isSale = kind === "sale";
 
   return (
     <>
       <Stack.Screen
         options={{
-          title: "Sign receipt",
+          title: isSale ? "Sign sale receipt" : "Sign receipt",
           headerLeft: () => <HeaderTextButton label="Cancel" onPress={() => router.back()} />,
           gestureEnabled: false,
         }}
@@ -189,8 +208,10 @@ export default function SignReceiptScreen() {
           <View style={styles.column}>
             {/* Who signs, and who witnesses. */}
             <View style={styles.hero}>
-              <Text style={[styles.eyebrow, { color: theme.tint }]}>{`Receipt ${r.reference}`}</Text>
-              <Text style={[styles.title, { color: theme.text }]}>{`${first}, please check these items and sign.`}</Text>
+              <Text style={[styles.eyebrow, { color: theme.tint }]}>{`${RECEIPT_KIND_LABELS[kind]} ${r.reference}`}</Text>
+              <Text style={[styles.title, { color: theme.text }]}>
+                {isSale ? `${first}, please review the sale details and sign.` : `${first}, please check these items and sign.`}
+              </Text>
               {inPerson ? (
                 <View style={styles.witness}>
                   <Host matchContents>
@@ -201,15 +222,27 @@ export default function SignReceiptScreen() {
               ) : null}
             </View>
 
-            {/* What they are receiving. */}
+            {/* What they are receiving or buying. */}
             <Card
-              title="What you're receiving"
-              trailing={`${lines.length} ${lines.length === 1 ? "item" : "items"}`}
+              title={isSale ? "Device being sold" : "What you're receiving"}
+              trailing={isSale ? undefined : `${lines.length} ${lines.length === 1 ? "item" : "items"}`}
             >
               {r.note ? <Text style={[styles.note, { color: theme.secondaryText, borderColor: theme.separator }]}>{r.note}</Text> : null}
               {lines.map((line, index) => {
                 const change = r.changes.find((row) => Math.round(row.index) === index);
                 const code = lineCode(line);
+                const saleMeta =
+                  line.kind === "sale"
+                    ? [
+                        line.soldDay ? `Sold ${formatDay(line.soldDay)}` : null,
+                        line.wipeMethod
+                          ? `${WIPE_METHOD_LABELS[line.wipeMethod] ?? line.wipeMethod}${line.wipeConfirmedAt ? " (confirmed)" : ""}`
+                          : null,
+                        line.wipeCertificateRef ? `Cert ${line.wipeCertificateRef}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : null;
                 return (
                   <View
                     key={index}
@@ -222,6 +255,11 @@ export default function SignReceiptScreen() {
                       <Text style={[styles.itemCode, { color: theme.secondaryText }]} numberOfLines={1}>
                         {[code, line.serial ? `SN ${line.serial}` : null].filter(Boolean).join(" · ")}
                       </Text>
+                      {saleMeta ? (
+                        <Text style={[styles.itemCode, { color: theme.secondaryText }]} numberOfLines={2}>
+                          {saleMeta}
+                        </Text>
+                      ) : null}
                       {change ? <Text style={[styles.itemChange, { color: theme.warning }]}>{`Changed: ${change.reason}`}</Text> : null}
                     </View>
                     <Text style={[styles.qty, { color: theme.secondaryText }]}>{quantityText(line)}</Text>
@@ -292,8 +330,12 @@ export default function SignReceiptScreen() {
                 ) : null}
               </View>
               <View style={{ flex: 1, gap: 6 }}>
-                <Text style={[styles.confirmTitle, { color: theme.text }]}>I received every item listed above, and I am signing for myself.</Text>
-                <Text style={[styles.legal, { color: theme.secondaryText }]}>{inPerson ? IN_PERSON_TEXT : OWN_TEXT}</Text>
+                <Text style={[styles.confirmTitle, { color: theme.text }]}>
+                  {isSale
+                    ? "I confirm this purchase and receipt of the device listed above."
+                    : "I received every item listed above, and I am signing for myself."}
+                </Text>
+                <Text style={[styles.legal, { color: theme.secondaryText }]}>{receiptStatement(kind, inPerson)}</Text>
               </View>
             </Pressable>
 
@@ -321,7 +363,12 @@ export default function SignReceiptScreen() {
                 <Text style={[styles.wrong, { color: busy ? theme.tertiaryText : theme.danger }]}>Something is wrong</Text>
               </Pressable>
               <View style={{ flex: 1 }}>
-                <BigButton label={busy ? "Signing…" : "Sign receipt"} disabled={!canSign} busy={busy} onPress={() => void sign()} />
+                <BigButton
+                  label={busy ? "Signing…" : isSale ? "Sign sale receipt" : "Sign receipt"}
+                  disabled={!canSign}
+                  busy={busy}
+                  onPress={() => void sign()}
+                />
               </View>
             </View>
           </View>

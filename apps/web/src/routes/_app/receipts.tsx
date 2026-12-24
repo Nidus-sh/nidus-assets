@@ -1,6 +1,13 @@
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
-import { RECEIPT_STATUSES, RECEIPT_STATUS_LABELS, type ReceiptStatus } from "@itam/shared";
+import {
+  RECEIPT_KINDS,
+  RECEIPT_KIND_LABELS,
+  RECEIPT_STATUSES,
+  RECEIPT_STATUS_LABELS,
+  type ReceiptKind,
+  type ReceiptStatus,
+} from "@itam/shared";
 import { createFileRoute, Outlet, useMatch } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { useState } from "react";
@@ -38,11 +45,18 @@ function ReceiptsList() {
   const canReadAll = access?.permissions.includes("people.read") ?? false;
   const mine = useQuery(api.receipts.listMine, access ? {} : "skip");
   const [status, setStatus] = useState<ReceiptStatus | typeof ALL>("pending");
+  const [kind, setKind] = useState<ReceiptKind | typeof ALL>(ALL);
   const [search, setSearch] = useState("");
   const term = useDebounced(search.trim(), 250);
   const everyone = useQuery(
     api.receipts.list,
-    canReadAll ? { ...(status === ALL ? {} : { status }), ...(term ? { search: term } : {}) } : "skip",
+    canReadAll
+      ? {
+          ...(status === ALL ? {} : { status }),
+          ...(kind === ALL ? {} : { kind }),
+          ...(term ? { search: term } : {}),
+        }
+      : "skip",
   );
 
   const mineTable = (
@@ -53,7 +67,7 @@ function ReceiptsList() {
     <Page>
       <PageHeader
         title="Receipts"
-        description="Signed receipts for equipment and stock handed to staff. Only the named person can sign their own receipt."
+        description="Signed receipts for equipment handed to staff and asset sales. Only the named person can sign their own receipt."
       />
       {canReadAll ? (
         <Tabs defaultValue="everyone">
@@ -70,6 +84,15 @@ function ReceiptsList() {
                 label="Search receipts"
               />
               <FilterSelect
+                ariaLabel="Type"
+                value={kind}
+                onValueChange={(value) => setKind(value as ReceiptKind | typeof ALL)}
+                options={[
+                  { value: ALL, label: "Every type" },
+                  ...RECEIPT_KINDS.map((value) => ({ value, label: RECEIPT_KIND_LABELS[value] })),
+                ]}
+              />
+              <FilterSelect
                 ariaLabel="Status"
                 value={status}
                 onValueChange={(value) => setStatus(value as ReceiptStatus | typeof ALL)}
@@ -82,7 +105,7 @@ function ReceiptsList() {
             <ReceiptsTable
               receipts={everyone?.receipts}
               showRecipient
-              empty="No receipts match. Request one from a person's page, or when assigning an asset or issuing stock."
+              empty="No receipts match. Request one from a person's page, when assigning an asset, or when selling a device."
             />
             {everyone?.capped ? (
               <p className="text-xs text-muted-foreground">

@@ -5,6 +5,7 @@ import {
   BILLING_STATUSES,
   PLAN_KEYS,
   ACKNOWLEDGMENT_STATUSES,
+  RECEIPT_KINDS,
   RECEIPT_STATUSES,
   RECEIPT_SIGNED_VIA,
   EMAIL_DELIVERY_STATUSES,
@@ -52,6 +53,7 @@ import {
   WARRANTY_PROVIDERS,
   WARRANTY_SOURCES,
   type AcknowledgmentStatus,
+  type ReceiptKind,
   type ReceiptStatus,
   type ReceiptSignedVia,
   type EmailDeliveryStatus,
@@ -136,6 +138,7 @@ export const countReviewStatus = v.union(
 );
 export const custodyStatus = literals(CUSTODY_STATUSES);
 export const acknowledgmentStatus = literals(ACKNOWLEDGMENT_STATUSES);
+export const receiptKind = literals(RECEIPT_KINDS);
 export const receiptStatus = literals(RECEIPT_STATUSES);
 export const receiptSignedVia = literals(RECEIPT_SIGNED_VIA);
 export const emailDeliveryStatus = literals(EMAIL_DELIVERY_STATUSES);
@@ -213,6 +216,7 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof discrepancyStatus>, DiscrepancyStatus>>,
   Expect<Equal<Infer<typeof custodyStatus>, CustodyStatus>>,
   Expect<Equal<Infer<typeof acknowledgmentStatus>, AcknowledgmentStatus>>,
+  Expect<Equal<Infer<typeof receiptKind>, ReceiptKind>>,
   Expect<Equal<Infer<typeof receiptStatus>, ReceiptStatus>>,
   Expect<Equal<Infer<typeof receiptSignedVia>, ReceiptSignedVia>>,
   Expect<Equal<Infer<typeof emailDeliveryStatus>, EmailDeliveryStatus>>,

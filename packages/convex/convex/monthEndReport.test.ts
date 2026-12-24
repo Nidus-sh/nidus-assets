@@ -613,9 +613,10 @@ describe("month-end report", () => {
     const xlsx = await admin.mutation(api.dataExports.start, { kind: "month_end", format: "xlsx", period: "2026-10" });
     const book = await fileText(t, xlsx.jobId);
     expect(Array.from(book.bytes.slice(0, 2))).toEqual([0x50, 0x4b]);
-    for (let n = 1; n <= 7; n += 1) expect(book.text).toContain(`xl/worksheets/sheet${n}.xml`);
-    expect(book.text).not.toContain("xl/worksheets/sheet8.xml");
+    for (let n = 1; n <= 8; n += 1) expect(book.text).toContain(`xl/worksheets/sheet${n}.xml`);
+    expect(book.text).not.toContain("xl/worksheets/sheet9.xml");
     expect(book.text).toContain(`name="${MONTH_END_SECTIONS.received_out.title}"`);
+    expect(book.text).toContain(`name="${MONTH_END_SECTIONS.sales.title}"`);
     expect(book.text).toContain(`name="${MONTH_END_SECTIONS.assets.title}"`);
 
     const pdf = await admin.mutation(api.dataExports.start, { kind: "month_end", format: "pdf", period: "2026-10" });

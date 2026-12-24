@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { ASSET_OWNERSHIP_LABELS, TICKET_CLASSIFICATION_LABELS, TICKET_CLASSIFICATIONS, WARRANTY_SOURCE_LABELS, WIPE_METHOD_LABELS, type WipeMethod } from "@itam/shared";
+import { ASSET_OWNERSHIP_LABELS, DISPOSAL_METHOD_LABELS, TICKET_CLASSIFICATION_LABELS, TICKET_CLASSIFICATIONS, WARRANTY_SOURCE_LABELS, WIPE_METHOD_LABELS, type DisposalMethod, type WipeMethod } from "@itam/shared";
 import { Button, Column, RNHostView, Row, Text } from "@expo/ui";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
@@ -8,6 +8,7 @@ import * as ImagePicker from "expo-image-picker";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { ActionSheetIOS, Alert, Linking, Platform, Pressable, ScrollView, Share } from "react-native";
+import { statusColorFor } from "~/components/receipt-status";
 import { RecordProjects } from "~/components/record-projects";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, InfoRow, Loading, Message, NavRow, Note, Pill, Section, SectionFooter } from "~/components/ui";
@@ -44,6 +45,7 @@ export default function AssetDetailScreen() {
   const remote = useLive(api.discovery.dattoWebRemoteLink, { assetId });
   const warrantyCapability = useLive(api.warranty.assetCapability, { assetId });
   const leases = useLive(api.leaseReturns.forAsset, { assetId });
+  const maintenance = useLive(api.maintenance.forAsset, has("maintenance") ? { assetId } : "skip");
 
   const assign = useMutation(api.custody.assign);
   const checkWarranty = useAction(api.warranty.checkAsset);
@@ -56,6 +58,7 @@ export default function AssetDetailScreen() {
   const record = useMutation(api.attachments.record);
   const classify = useMutation(api.support.classify);
   const undoReturn = useMutation(api.leaseReturns.undoReturn);
+  const undoDisposal = useMutation(api.maintenance.undoDisposal);
 
   useEffect(() => {
     if (data) recents.remember({ kind: "asset", id: data.id, title: data.name, subtitle: data.assetTag });
@@ -133,6 +136,21 @@ export default function AssetDetailScreen() {
       { text: "Cancel", style: "cancel" },
       { text: "Undo return", style: "destructive", onPress: () => void run(() => undoReturn({ assetId }), "Couldn't undo the return") },
     ]);
+  }
+
+  function confirmUndoDisposal(disposalId: Id<"assetDisposals">, isSale: boolean) {
+    Alert.alert(
+      isSale ? "Undo this sale?" : "Undo this disposal?",
+      "The asset goes back to its previous status. Any pending sale receipt will be revoked.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: isSale ? "Undo sale" : "Undo disposal",
+          style: "destructive",
+          onPress: () => void run(() => undoDisposal({ disposalId }), isSale ? "Couldn't undo the sale" : "Couldn't undo the disposal"),
+        },
+      ],
+    );
   }
 
   function photoMenu(photo: { id: Id<"attachments">; isPreview?: boolean }) {
@@ -531,6 +549,140 @@ export default function AssetDetailScreen() {
                 </Note>
               </SectionFooter>
             ) : null}
+          </Section>
+        ) : null}
+
+        {has("maintenance") && maintenance.data && (maintenance.data.disposal || (!a.isArchived && maintenance.data.canDispose)) ? (
+          <Section title={maintenance.data.disposal?.method === "resold" ? "Asset sale" : "Sale and disposal"}>
+            {maintenance.data.disposal ? (() => {
+              const d = maintenance.data.disposal;
+              const isSale = d.method === "resold";
+              const buyerHref =
+                d.buyerUserId
+                  ? routes.person(d.buyerUserId)
+                  : d.buyerPersonId
+                    ? routes.directoryPerson(d.buyerPersonId)
+                    : null;
+              const canSendSaleReceipt =
+                isSale &&
+                maintenance.data.receiptsEnabled &&
+                maintenance.data.canDispose &&
+                (!d.saleReceipt || (d.saleReceipt.status !== "pending" && d.saleReceipt.status !== "signed"));
+              return (
+                <>
+                  <InfoRow label="Method" value={DISPOSAL_METHOD_LABELS[d.method as DisposalMethod] ?? d.method} />
+                  <InfoRow label={isSale ? "Sold on" : "Disposed on"} value={formatDay(d.disposedDay)} />
+                  {isSale ? (
+                    <>
+                      {buyerHref && can("people.read") ? (
+                        <NavRow
+                          icon="person"
+                          title={d.buyerName ?? "Company person"}
+                          value="Company person"
+                          onPress={() => router.push(buyerHref)}
+                        />
+                      ) : (
+                        <InfoRow
+                          label="Buyer"
+                          value={[
+                            d.buyerName ?? d.vendor ?? "Outside party",
+                            d.buyerKind === "outside" ? "Outside party" : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        />
+                      )}
+                      {d.buyerEmail ? <InfoRow label="Buyer email" value={d.buyerEmail} /> : null}
+                      {d.proceedsMinor != null ? (
+                        <InfoRow label="Sale price" value={formatMoney(d.proceedsMinor, d.currency ?? "USD")} />
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      {d.vendor ? <InfoRow label="Vendor" value={d.vendor} /> : null}
+                      {d.proceedsMinor != null ? (
+                        <InfoRow label="Proceeds" value={formatMoney(d.proceedsMinor, d.currency ?? "USD")} />
+                      ) : null}
+                    </>
+                  )}
+                  <InfoRow
+                    label="Data wipe"
+                    value={WIPE_METHOD_LABELS[d.wipeMethod as WipeMethod] ?? d.wipeMethod}
+                  />
+                  {d.wipeConfirmedAt ? (
+                    <InfoRow
+                      label="Wipe confirmed"
+                      value={[formatDateTime(d.wipeConfirmedAt), d.wipeConfirmedByName ? `by ${d.wipeConfirmedByName}` : null]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    />
+                  ) : null}
+                  {d.wipeCertificateRef ? <InfoRow label="Wipe certificate" value={d.wipeCertificateRef} /> : null}
+                  {d.ewasteCertificateRef ? <InfoRow label="E-waste certificate" value={d.ewasteCertificateRef} /> : null}
+                  {d.certificateUrl ? (
+                    <NavRow
+                      icon="document"
+                      title={d.certificateFileName ?? "Disposal certificate"}
+                      onPress={() => void Linking.openURL(d.certificateUrl!)}
+                    />
+                  ) : null}
+                  {d.notes ? <Note tone="secondary">{d.notes}</Note> : null}
+                  {d.saleReceipt ? (
+                    <NavRow
+                      icon="signature"
+                      title={`Sale receipt · ${d.saleReceipt.reference}`}
+                      value={statusColorFor(d.saleReceipt.status).label}
+                      onPress={() => router.push(routes.receipt(d.saleReceipt!.id))}
+                    />
+                  ) : null}
+                  {canSendSaleReceipt ? (
+                    <NavRow
+                      icon="signature"
+                      title={d.saleReceipt ? "Send new sale receipt" : "Create sale receipt"}
+                      onPress={() =>
+                        router.push(
+                          routes.requestSaleReceipt({
+                            disposalId: d.id,
+                            assetName: a.name,
+                            buyerName: d.buyerName ?? d.vendor ?? "",
+                            buyerEmail: d.buyerEmail ?? "",
+                            buyerHasAccount: d.buyerUserId ? "1" : "",
+                          }),
+                        )
+                      }
+                    />
+                  ) : null}
+                  {maintenance.data.canDispose ? (
+                    d.saleReceipt?.status === "signed" ? (
+                      <SectionFooter>
+                        <Note tone="secondary">Revoke the signed sale receipt before undoing this sale.</Note>
+                      </SectionFooter>
+                    ) : (
+                      <NavRow
+                        icon="undo"
+                        title={isSale ? "Undo sale" : "Undo disposal"}
+                        onPress={() => confirmUndoDisposal(d.id, isSale)}
+                      />
+                    )
+                  ) : null}
+                </>
+              );
+            })() : maintenance.data.assetHeld ? (
+              <Note tone="secondary">Return this asset from its holder before selling or disposing of it.</Note>
+            ) : (
+              <>
+                <NavRow
+                  icon="money"
+                  title="Sell asset (buyout)"
+                  onPress={() => router.push(routes.disposeAsset(assetId, "resold"))}
+                />
+                <NavRow
+                  icon="archive"
+                  title="Record disposal"
+                  onPress={() => router.push(routes.disposeAsset(assetId))}
+                />
+              </>
+            )}
           </Section>
         ) : null}
 

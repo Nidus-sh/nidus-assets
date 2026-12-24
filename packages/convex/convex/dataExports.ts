@@ -41,7 +41,9 @@ import {
   exportTimestamp,
   isoDate,
   minorToAmount,
+  receiptReference,
   toCsv,
+  WIPE_METHOD_LABELS,
   type ExportKind,
 } from "@itam/shared";
 import { paginationOptsValidator } from "convex/server";
@@ -57,7 +59,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { refreshPage } from "./lib/fiscal";
+import { costCenterResolver, refreshPage } from "./lib/fiscal";
 import { requireActor } from "./lib/access";
 import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScope";
 import { writeAudit } from "./lib/audit";
@@ -962,8 +964,61 @@ const hardwareRefreshPage: PageBuilder = async (ctx, job, opts) => {
   return { rows, isDone, continueCursor };
 };
 
+const assetSalesPage: PageBuilder = async (ctx, job, opts, lookup) => {
+  const { from, to } = jobDays(job);
+  const result = await ctx.db
+    .query("assetDisposals")
+    .withIndex("by_company_and_day", (q) => q.eq("tenantId", job.tenantId).gte("disposedDay", from).lte("disposedDay", to))
+    .order("desc")
+    .paginate(opts);
+  const resolveCenter = await costCenterResolver(ctx, job.tenantId);
+  const rows: PageRow[] = [];
+  for (const disposal of result.page) {
+    if (disposal.method !== "resold") continue;
+    const asset = await ctx.db.get(disposal.assetId);
+    if (!asset || asset.tenantId !== job.tenantId) continue;
+    const serials = await ctx.db
+      .query("assetSerials")
+      .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+      .take(10);
+    const ownSerials = serials.filter((row) => row.tenantId === job.tenantId);
+    const primary = ownSerials.find((row) => row.isPrimary) ?? ownSerials[0];
+    const receipt = disposal.saleReceiptId ? await ctx.db.get(disposal.saleReceiptId) : null;
+    const ownReceipt = receipt && receipt.tenantId === job.tenantId ? receipt : null;
+    const recordedBy = await lookup.user(disposal.createdByUserId);
+    rows.push({
+      cells: [
+        disposal.disposedDay,
+        asset.assetTag,
+        asset.name,
+        await lookup.categoryName(asset.categoryId),
+        primary?.serialRaw ?? "",
+        disposal.buyerName ?? disposal.vendor ?? "",
+        disposal.buyerEmail ?? "",
+        disposal.buyerUserId || disposal.buyerPersonId ? "person" : "outside",
+        (await resolveCenter(asset)) ?? "",
+        asset.purchaseCostMinor === undefined ? "" : minorToAmount(asset.purchaseCostMinor),
+        asset.purchaseCurrency ?? "",
+        disposal.proceedsMinor === undefined ? "" : minorToAmount(disposal.proceedsMinor),
+        disposal.currency ?? "",
+        WIPE_METHOD_LABELS[disposal.wipeMethod],
+        yesNo(Boolean(disposal.wipeConfirmedAt)),
+        disposal.wipeCertificateRef ?? "",
+        ownReceipt ? receiptReference(ownReceipt.contentHash) : "",
+        ownReceipt ? ownReceipt.status : "",
+        recordedBy?.displayName ?? "",
+        disposal.notes ?? "",
+      ],
+      custom: [],
+      sort: "",
+    });
+  }
+  return { rows, isDone: result.isDone, continueCursor: result.continueCursor };
+};
+
 const PAGES: Record<ExportKind, PageBuilder> = {
   hardware_refresh: hardwareRefreshPage,
+  asset_sales: assetSalesPage,
   assets: assetsPage,
   stock: stockPage,
   tickets: ticketsPage,

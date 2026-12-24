@@ -19,6 +19,7 @@ import {
   projectStatus,
   vehicleOwnership,
   acknowledgmentStatus,
+  receiptKind,
   receiptStatus,
   receiptSignedVia,
   emailDeliveryStatus,
@@ -865,9 +866,14 @@ export default defineSchema({
    */
   staffReceipts: defineTable({
     tenantId: v.id("tenants"),
+    /** Unset means "handoff" (equipment issued to staff). "sale" is an asset buyout/sale receipt (#151). */
+    kind: v.optional(receiptKind),
+    /** For "sale" receipts: the disposal record this sale receipt belongs to. */
+    disposalId: v.optional(v.id("assetDisposals")),
     /**
      * The only person who can sign: an account holder, a directory person, or
-     * both. A directory-only person signs from the emailed link.
+     * both. A directory-only person or outside buyer signs from the emailed link
+     * or in person on IT's device.
      */
     recipientUserId: v.optional(v.id("users")),
     recipientPersonId: v.optional(v.id("directoryPeople")),
@@ -939,6 +945,7 @@ export default defineSchema({
     .index("by_company_recipient_status", ["tenantId", "recipientUserId", "status"])
     .index("by_company_person_requested", ["tenantId", "recipientPersonId", "requestedAt"])
     .index("by_company_person_status", ["tenantId", "recipientPersonId", "status"])
+    .index("by_company_and_disposal", ["tenantId", "disposalId"])
     .index("by_link_token_hash", ["linkTokenHash"]),
 
   // Publish all three Graph feeds together by swapping the current snapshot ID.
@@ -2467,6 +2474,16 @@ export default defineSchema({
     certificateFileName: v.optional(v.string()),
     proceedsMinor: v.optional(v.number()),
     currency: v.optional(v.string()),
+    /** Sale/buyout (#151): buyer when method is "resold" (company person or outside party). */
+    buyerUserId: v.optional(v.id("users")),
+    buyerPersonId: v.optional(v.id("directoryPeople")),
+    buyerName: v.optional(v.string()),
+    buyerEmail: v.optional(v.string()),
+    /** Sale/buyout (#151): when IT confirmed the device was wiped before sale. */
+    wipeConfirmedAt: v.optional(v.number()),
+    wipeConfirmedByUserId: v.optional(v.id("users")),
+    /** Sale/buyout (#151): latest sale receipt created for this disposal. */
+    saleReceiptId: v.optional(v.id("staffReceipts")),
     notes: v.optional(v.string()),
     /** Asset status before disposal, so an undo can restore it. */
     previousStatus: v.string(),

@@ -14,6 +14,7 @@ import {
   isValidFiscalStartMonth,
   isValidFiscalYear,
   isOwnedAsset,
+  isoDate,
   normalizeCostCenter,
   validateMoney,
 } from "@itam/shared";
@@ -201,6 +202,8 @@ type BudgetRow = {
   notes: string | null;
   actualMinor: number;
   assetCount: number;
+  proceedsMinor: number;
+  soldCount: number;
 };
 
 /**
@@ -228,7 +231,18 @@ export const budgets = query({
       const key = `${costCenterKey(costCenter)}|${currency}`;
       let row = rows.get(key);
       if (!row) {
-        row = { key, costCenter, currency, budgetId: null, budgetMinor: null, notes: null, actualMinor: 0, assetCount: 0 };
+        row = {
+          key,
+          costCenter,
+          currency,
+          budgetId: null,
+          budgetMinor: null,
+          notes: null,
+          actualMinor: 0,
+          assetCount: 0,
+          proceedsMinor: 0,
+          soldCount: 0,
+        };
         rows.set(key, row);
       }
       return row;
@@ -280,6 +294,57 @@ export const budgets = query({
       row.assetCount += 1;
     }
 
+    const startDay = isoDate(range.start);
+    const endDay = isoDate(range.end);
+    const disposals = await ctx.db
+      .query("assetDisposals")
+      .withIndex("by_company_and_day", (q) =>
+        q.eq("tenantId", tenantId).gte("disposedDay", startDay).lt("disposedDay", endDay),
+      )
+      .take(BUDGET_SCAN_CAP + 1);
+    const saleTotals = new Map<string, { proceedsMinor: number; count: number }>();
+    const saleUnassigned = new Map<string, { proceedsMinor: number; count: number }>();
+    const sales = [];
+    for (const disposal of disposals.slice(0, BUDGET_SCAN_CAP)) {
+      if (disposal.method !== "resold") continue;
+      const proceeds = disposal.proceedsMinor;
+      const currency = disposal.currency;
+      if (proceeds === undefined || !currency || !Number.isInteger(proceeds) || proceeds < 0) continue;
+      const asset = await ctx.db.get(disposal.assetId);
+      if (!asset || asset.tenantId !== tenantId) continue;
+      const costCenter = await resolve(asset);
+      const totalBucket = saleTotals.get(currency) ?? { proceedsMinor: 0, count: 0 };
+      totalBucket.proceedsMinor += proceeds;
+      totalBucket.count += 1;
+      saleTotals.set(currency, totalBucket);
+      if (costCenter) {
+        const row = rowFor(costCenter, currency);
+        row.proceedsMinor += proceeds;
+        row.soldCount += 1;
+      } else {
+        const bucket = saleUnassigned.get(currency) ?? { proceedsMinor: 0, count: 0 };
+        bucket.proceedsMinor += proceeds;
+        bucket.count += 1;
+        saleUnassigned.set(currency, bucket);
+      }
+      const receipt = disposal.saleReceiptId ? await ctx.db.get(disposal.saleReceiptId) : null;
+      const ownReceipt = receipt && receipt.tenantId === tenantId ? receipt : null;
+      sales.push({
+        disposalId: disposal._id,
+        assetId: asset._id,
+        assetTag: asset.assetTag,
+        assetName: asset.name,
+        soldDay: disposal.disposedDay,
+        buyerName: disposal.buyerName ?? disposal.vendor ?? null,
+        costCenter,
+        proceedsMinor: proceeds,
+        currency,
+        receiptId: ownReceipt ? ownReceipt._id : null,
+        receiptStatus: ownReceipt ? ownReceipt.status : null,
+      });
+    }
+    sales.sort((left, right) => right.soldDay.localeCompare(left.soldDay) || left.assetTag.localeCompare(right.assetTag));
+
     const directory = await loadDirectorySettings(ctx, tenantId);
     return {
       fiscalYear,
@@ -292,12 +357,23 @@ export const budgets = query({
       rows: [...rows.values()]
         .map((row) => ({
           ...row,
+          netSpendMinor: row.actualMinor - row.proceedsMinor,
           remainingMinor: row.budgetMinor === null ? null : row.budgetMinor - row.actualMinor,
         }))
         .sort((left, right) => left.costCenter.localeCompare(right.costCenter) || left.currency.localeCompare(right.currency)),
       unassigned: [...unassigned.entries()]
         .map(([currency, bucket]) => ({ currency, ...bucket }))
         .sort((left, right) => left.currency.localeCompare(right.currency)),
+      saleProceeds: {
+        totals: [...saleTotals.entries()]
+          .map(([currency, bucket]) => ({ currency, ...bucket }))
+          .sort((left, right) => left.currency.localeCompare(right.currency)),
+        unassigned: [...saleUnassigned.entries()]
+          .map(([currency, bucket]) => ({ currency, ...bucket }))
+          .sort((left, right) => left.currency.localeCompare(right.currency)),
+        sales,
+        capped: disposals.length > BUDGET_SCAN_CAP,
+      },
       missingCost,
       capped: assets.length > BUDGET_SCAN_CAP,
       /** Open projects with a budget, grouped under their cost center on the page (#94). */

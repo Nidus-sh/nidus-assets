@@ -1,9 +1,21 @@
+import type { WipeMethod } from "./maintenance";
+
 /**
- * Staff receipts (#74): the named recipient signs for a list of assets and
- * issued stock. Distinct from the one-asset handoff acknowledgment, which is
- * policy text only. This is basic audit evidence, not a certified e-signature.
+ * Staff receipts (#74) and asset sale receipts (#151): the named recipient or
+ * buyer signs for listed items. Distinct from the one-asset handoff
+ * acknowledgment, which is policy text only. This is basic audit evidence, not
+ * a certified e-signature.
  */
+export const RECEIPT_KINDS = ["handoff", "sale"] as const;
+export type ReceiptKind = (typeof RECEIPT_KINDS)[number];
+
+export const RECEIPT_KIND_LABELS: Record<ReceiptKind, string> = {
+  handoff: "Equipment receipt",
+  sale: "Sale receipt",
+};
+
 export const RECEIPT_TEXT_VERSION = "staff-receipt-v1";
+export const SALE_RECEIPT_TEXT_VERSION = "sale-receipt-v1";
 
 export const RECEIPT_TEXT =
   "I confirm that I personally received the items listed on this receipt, in the quantities shown. I am signing for myself, not for anyone else. Nidus records how I opened this receipt (my sign-in or the link emailed to me), the time, and my signature as a record of this receipt.";
@@ -15,6 +27,17 @@ export const RECEIPT_TEXT =
  */
 export const RECEIPT_IN_PERSON_TEXT =
   "I confirm that I personally received the items listed on this receipt, in the quantities shown. I am signing for myself, in person, on a device handed to me by IT. Nidus records the IT person who handed it to me as the witness, the time, and my signature, and emails me a signed copy.";
+
+export const SALE_RECEIPT_TEXT =
+  "I confirm that I am buying the device listed on this receipt at the price shown, as-is, and that I received it for personal use. I am signing for myself. Nidus records how I opened this receipt (my sign-in or the link emailed to me), the time, and my signature as a record of this sale.";
+
+export const SALE_RECEIPT_IN_PERSON_TEXT =
+  "I confirm that I am buying the device listed on this receipt at the price shown, as-is, and that I received it for personal use. I am signing for myself, in person, on a device handed to me by IT. Nidus records the IT person who handed it to me as the witness, the time, and my signature, and emails me a signed copy.";
+
+export function receiptStatement(kind: ReceiptKind, inPerson = false): string {
+  if (kind === "sale") return inPerson ? SALE_RECEIPT_IN_PERSON_TEXT : SALE_RECEIPT_TEXT;
+  return inPerson ? RECEIPT_IN_PERSON_TEXT : RECEIPT_TEXT;
+}
 
 /** Shown next to the signature. Keeps the copy from over-claiming. */
 export const RECEIPT_LEGAL_NOTE =
@@ -80,6 +103,22 @@ export type ReceiptLine =
       unitCostMinor: number | null;
       currency: string | null;
       issuedAt: number;
+      invoices: ReceiptInvoiceRef[];
+    }
+  | {
+      kind: "sale";
+      assetId: string;
+      disposalId: string;
+      assetTag: string;
+      name: string;
+      serial: string | null;
+      quantity: 1;
+      unitCostMinor: number;
+      currency: string;
+      soldDay: string;
+      wipeMethod: WipeMethod;
+      wipeConfirmedAt: number | null;
+      wipeCertificateRef: string | null;
       invoices: ReceiptInvoiceRef[];
     };
 

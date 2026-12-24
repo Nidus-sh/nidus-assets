@@ -240,6 +240,14 @@ function DashboardPage() {
                     </p>
                   </div>
                 ))}
+                {dashboard.financial.saleProceeds.map((row) => (
+                  <div key={`sales-${row.currency}`}>
+                    <p className="text-lg font-semibold tabular-nums">{formatMinor(row.proceedsMinor, row.currency)}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {row.count} {row.count === 1 ? "asset sold" : "assets sold"} · sale proceeds
+                    </p>
+                  </div>
+                ))}
                 <MiniStat label="Warranties ending in 30 days" value={dashboard.financial.warrantyExpiring30} tone="warn" />
                 <MiniStat label="Missing purchase data" value={dashboard.financial.missingPurchaseData} />
                 {dashboard.financial.notOwnedCount > 0 ? (

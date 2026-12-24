@@ -396,6 +396,7 @@ export function acknowledgmentEmail(brand: EmailBrand, input: { assetTag: string
 export function receiptEmail(
   brand: EmailBrand,
   input: {
+    kind?: "handoff" | "sale";
     link: string;
     reference: string;
     recipientName: string;
@@ -404,6 +405,7 @@ export function receiptEmail(
     expiresAt: number;
   },
 ) {
+  const isSale = input.kind === "sale";
   const shown = input.itemNames.slice(0, 8);
   const more = input.itemNames.length - shown.length;
   const expires = new Date(input.expiresAt).toLocaleDateString("en-US", {
@@ -414,18 +416,24 @@ export function receiptEmail(
   });
   const count = input.itemNames.length;
   return layout(brand, {
-    subject: `Please sign for your ${count === 1 ? "item" : "items"} from ${brand.name}`,
-    preheader: `${count} ${count === 1 ? "item is" : "items are"} waiting for your signature (receipt ${input.reference}).`,
-    heading: "Please confirm what you received",
+    subject: isSale
+      ? `Please sign your sale receipt from ${brand.name}`
+      : `Please sign for your ${count === 1 ? "item" : "items"} from ${brand.name}`,
+    preheader: isSale
+      ? `Your sale receipt ${input.reference} is waiting for your signature.`
+      : `${count} ${count === 1 ? "item is" : "items are"} waiting for your signature (receipt ${input.reference}).`,
+    heading: isSale ? "Please sign your sale receipt" : "Please confirm what you received",
     blocks: [
       {
         kind: "p",
-        text: `Hi ${input.recipientName}, ${input.requestedByName ?? brand.name} recorded handing you the ${count === 1 ? "item" : "items"} below. Check ${count === 1 ? "it" : "them"} and sign the receipt. You do not need to sign in.`,
+        text: isSale
+          ? `Hi ${input.recipientName}, ${input.requestedByName ?? brand.name} recorded the sale of the device below to you. Review the details and sign the sale receipt. You do not need to sign in.`
+          : `Hi ${input.recipientName}, ${input.requestedByName ?? brand.name} recorded handing you the ${count === 1 ? "item" : "items"} below. Check ${count === 1 ? "it" : "them"} and sign the receipt. You do not need to sign in.`,
       },
       {
         kind: "facts",
         rows: [
-          ...shown.map((name): [string, string] => ["Item", name]),
+          ...shown.map((name): [string, string] => [isSale ? "Device" : "Item", name]),
           ...(more > 0 ? ([["More", `${more} more on the receipt`]] as Array<[string, string]>) : []),
           ["Receipt", input.reference],
         ],
@@ -436,14 +444,19 @@ export function receiptEmail(
         text: `This link is for you only and works until ${expires}. Do not forward this email. If something is wrong, open the link and choose "Something is wrong".`,
       },
     ],
-    footer: { reason: `You got this because ${brand.name} recorded handing you equipment.` },
+    footer: {
+      reason: isSale
+        ? `You got this because ${brand.name} recorded an equipment sale to you.`
+        : `You got this because ${brand.name} recorded handing you equipment.`,
+    },
   });
 }
 
-/** The signed copy of a staff receipt, sent to the recipient after they sign. The PDF is attached. */
+/** The signed copy of a receipt, sent to the recipient after they sign. The PDF is attached. */
 export function signedReceiptEmail(
   brand: EmailBrand,
   input: {
+    kind?: "handoff" | "sale";
     reference: string;
     recipientName: string;
     itemNames: string[];
@@ -454,28 +467,32 @@ export function signedReceiptEmail(
     sentBy?: string | null;
   },
 ) {
+  const isSale = input.kind === "sale";
   const shown = input.itemNames.slice(0, 8);
   const more = input.itemNames.length - shown.length;
   const count = input.itemNames.length;
+  const kindWord = isSale ? "sale receipt" : "receipt";
   return layout(brand, {
     subject: input.sentBy
-      ? `Signed receipt ${input.reference} for ${input.recipientName}`
-      : `Your signed receipt ${input.reference} from ${brand.name}`,
+      ? `Signed ${kindWord} ${input.reference} for ${input.recipientName}`
+      : `Your signed ${kindWord} ${input.reference} from ${brand.name}`,
     preheader: input.sentBy
-      ? `${input.sentBy} sent you a copy of the receipt ${input.recipientName} signed.`
-      : `A copy of the receipt you signed for ${count} ${count === 1 ? "item" : "items"}.`,
-    heading: input.sentBy ? "A signed receipt" : "Your signed receipt",
+      ? `${input.sentBy} sent you a copy of the ${kindWord} ${input.recipientName} signed.`
+      : isSale
+        ? `A copy of the sale receipt you signed with ${brand.name}.`
+        : `A copy of the receipt you signed for ${count} ${count === 1 ? "item" : "items"}.`,
+    heading: input.sentBy ? `A signed ${kindWord}` : `Your signed ${kindWord}`,
     blocks: [
       {
         kind: "p",
         text: input.sentBy
-          ? `${input.sentBy} at ${brand.name} sent you a copy of the receipt ${input.recipientName} signed for ${count} ${count === 1 ? "item" : "items"}. The signed PDF is attached.`
-          : `Hi ${input.recipientName}, here is a copy of the receipt you signed. The signed PDF is attached; keep it for your records.`,
+          ? `${input.sentBy} at ${brand.name} sent you a copy of the ${kindWord} ${input.recipientName} signed. The signed PDF is attached.`
+          : `Hi ${input.recipientName}, here is a copy of the ${kindWord} you signed. The signed PDF is attached; keep it for your records.`,
       },
       {
         kind: "facts",
         rows: [
-          ...shown.map((name): [string, string] => ["Item", name]),
+          ...shown.map((name): [string, string] => [isSale ? "Device" : "Item", name]),
           ...(more > 0 ? ([["More", `${more} more in the PDF`]] as Array<[string, string]>) : []),
           ["Receipt", input.reference],
           ["Signed", input.signedAtText],
@@ -493,7 +510,9 @@ export function signedReceiptEmail(
     footer: {
       reason: input.sentBy
         ? `You got this because ${input.sentBy} sent it to this address.`
-        : `You got this because you signed a receipt for equipment from ${brand.name}.`,
+        : isSale
+          ? `You got this because you signed a sale receipt with ${brand.name}.`
+          : `You got this because you signed a receipt for equipment from ${brand.name}.`,
     },
   });
 }

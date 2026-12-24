@@ -1,4 +1,4 @@
-import { formatMinor, RECEIPT_LEGAL_NOTE, type ReceiptLine } from "@itam/shared";
+import { formatMinor, RECEIPT_LEGAL_NOTE, WIPE_METHOD_LABELS, type ReceiptKind, type ReceiptLine } from "@itam/shared";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
 /**
@@ -8,6 +8,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
  * who signed and how, and both fingerprints.
  */
 export type SignedReceiptPdfInput = {
+  kind?: ReceiptKind;
   companyName: string;
   reference: string;
   recipientName: string;
@@ -175,6 +176,17 @@ function lineValue(line: ReceiptLine) {
 }
 
 function lineDetail(line: ReceiptLine) {
+  if (line.kind === "sale") {
+    const parts = [
+      line.assetTag,
+      line.serial ? `SN ${line.serial}` : null,
+      `sold ${line.soldDay}`,
+      WIPE_METHOD_LABELS[line.wipeMethod],
+      line.wipeConfirmedAt ? "wipe confirmed" : null,
+      line.wipeCertificateRef ? `wipe cert ${line.wipeCertificateRef}` : null,
+    ];
+    return parts.filter(Boolean).join(" - ");
+  }
   const invoices = line.invoices
     .map((invoice) => [invoice.invoiceNumber, invoice.vendor].filter(Boolean).join(" / "))
     .filter(Boolean);
@@ -186,7 +198,7 @@ function lineDetail(line: ReceiptLine) {
   return parts.filter(Boolean).join(" - ");
 }
 
-function drawItems(writer: Writer, lines: ReceiptLine[]) {
+function drawItems(writer: Writer, lines: ReceiptLine[], isSale: boolean) {
   const qtyX = MARGIN + writer.width - 150;
   const valueRight = PAGE_WIDTH - MARGIN;
   const nameWidth = qtyX - MARGIN - 12;
@@ -194,7 +206,7 @@ function drawItems(writer: Writer, lines: ReceiptLine[]) {
     writer.need(20);
     writer.page.drawText("Item", { x: MARGIN, y: writer.y - 9, size: 9, font: writer.bold, color: MUTED });
     writer.page.drawText("Qty", { x: qtyX, y: writer.y - 9, size: 9, font: writer.bold, color: MUTED });
-    const valueLabel = "Value";
+    const valueLabel = isSale ? "Sale price" : "Value";
     writer.page.drawText(valueLabel, {
       x: valueRight - writer.bold.widthOfTextAtSize(valueLabel, 9),
       y: writer.y - 9,
@@ -242,7 +254,7 @@ function drawItems(writer: Writer, lines: ReceiptLine[]) {
   if (totals.size > 0) {
     const total = pdfSafe([...totals].map(([currency, amount]) => formatMinor(amount, currency)).join(" + "));
     writer.need(16);
-    writer.page.drawText("Recorded value", { x: MARGIN, y: writer.y - 10, size: 10, font: writer.regular, color: MUTED });
+    writer.page.drawText(isSale ? "Sale total" : "Recorded value", { x: MARGIN, y: writer.y - 10, size: 10, font: writer.regular, color: MUTED });
     writer.page.drawText(total, {
       x: valueRight - writer.bold.widthOfTextAtSize(total, 10),
       y: writer.y - 10,
@@ -277,10 +289,12 @@ function drawSignature(writer: Writer, strokes: NonNullable<SignedReceiptPdfInpu
 }
 
 export async function buildSignedReceiptPdf(input: SignedReceiptPdfInput): Promise<Uint8Array> {
+  const isSale = input.kind === "sale";
+  const title = isSale ? `Signed sale receipt ${input.reference}` : `Signed receipt ${input.reference}`;
   const doc = await PDFDocument.create();
-  doc.setTitle(pdfSafe(`Signed receipt ${input.reference}`));
+  doc.setTitle(pdfSafe(title));
   doc.setAuthor(pdfSafe(input.companyName));
-  doc.setSubject(pdfSafe(`Staff receipt signed by ${input.signerName}`));
+  doc.setSubject(pdfSafe(`${isSale ? "Sale" : "Staff"} receipt signed by ${input.signerName}`));
   doc.setProducer("Nidus");
   doc.setCreator("Nidus");
   doc.setCreationDate(new Date(input.signedAt));
@@ -293,8 +307,8 @@ export async function buildSignedReceiptPdf(input: SignedReceiptPdfInput): Promi
   );
 
   writer.text(input.companyName, { size: 11, font: writer.bold, color: MUTED, gap: 2 });
-  writer.text(`Signed receipt ${input.reference}`, { size: 20, font: writer.bold, gap: 6 });
-  writer.fact("Recipient", input.recipientEmail ? `${input.recipientName} (${input.recipientEmail})` : input.recipientName);
+  writer.text(title, { size: 20, font: writer.bold, gap: 6 });
+  writer.fact(isSale ? "Buyer" : "Recipient", input.recipientEmail ? `${input.recipientName} (${input.recipientEmail})` : input.recipientName);
   writer.fact(
     "Requested",
     `${formatPdfWhen(input.requestedAt, input.timeZone)}${input.requestedByName ? ` by ${input.requestedByName}` : ""}`,
@@ -303,8 +317,8 @@ export async function buildSignedReceiptPdf(input: SignedReceiptPdfInput): Promi
   writer.fact("How", input.howSigned);
   if (input.note) writer.fact("Note", input.note);
 
-  writer.heading(`Items (${input.lines.length})`);
-  drawItems(writer, input.lines);
+  writer.heading(isSale ? "Device" : `Items (${input.lines.length})`);
+  drawItems(writer, input.lines, isSale);
 
   writer.heading("Statement");
   writer.text(input.statement, { size: 10, gap: 8 });

@@ -40,3 +40,11 @@ export const WIPE_METHOD_LABELS: Record<WipeMethod, string> = {
 export function wipeNeedsNote(method: WipeMethod) {
   return method === "none";
 }
+
+/** A sale with a wipe method needs explicit confirmation that the device was wiped. */
+export function wipeRequiresConfirmation(method: WipeMethod) {
+  return method === "nist_clear" || method === "nist_purge" || method === "physical";
+}
+
+export const BUYER_KINDS = ["person", "outside"] as const;
+export type BuyerKind = (typeof BUYER_KINDS)[number];

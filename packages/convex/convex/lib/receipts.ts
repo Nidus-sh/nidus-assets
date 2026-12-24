@@ -2,8 +2,11 @@ import {
   canonicalJson,
   RECEIPT_MAX_LINES,
   RECEIPT_TEXT_VERSION,
+  SALE_RECEIPT_TEXT_VERSION,
   receiptReference,
+  type BuyerKind,
   type ReceiptInvoiceRef,
+  type ReceiptKind,
   type ReceiptLine,
   type ReceiptSignedVia,
 } from "@itam/shared";
@@ -34,7 +37,11 @@ export async function sha256Hex(text: string): Promise<string> {
 
 // --- Recipient ---------------------------------------------------------------
 
-/** Who a receipt is for. At least one of the ids is set. */
+export function receiptKindOf(row: Pick<Doc<"staffReceipts">, "kind">): ReceiptKind {
+  return row.kind ?? "handoff";
+}
+
+/** Who a receipt is for. For handoffs at least one id is set; for sales an outside buyer has neither. */
 export type ReceiptRecipient = {
   userId?: Id<"users">;
   personId?: Id<"directoryPeople">;
@@ -43,6 +50,10 @@ export type ReceiptRecipient = {
   email: string | null;
   /** True when they can sign in to Nidus and sign there. */
   canSignIn: boolean;
+};
+
+export type ResolvedBuyer = ReceiptRecipient & {
+  buyerKind: BuyerKind;
 };
 
 export function usableEmail(...values: Array<string | undefined | null>) {
@@ -108,6 +119,88 @@ export async function resolveRecipient(
 }
 
 /**
+ * Resolves the buyer for an asset buyout/resale (#151): either a company
+ * person (including departing/disabled directory people) or an outside party.
+ * An explicit `buyerEmail` overrides the directory/account email (for example,
+ * a departing employee's personal email).
+ */
+export async function resolveBuyer(
+  ctx: Reader,
+  tenantId: Id<"tenants">,
+  input: {
+    buyerUserId?: Id<"users">;
+    buyerPersonId?: Id<"directoryPeople">;
+    buyerName?: string;
+    buyerEmail?: string;
+  },
+): Promise<ResolvedBuyer> {
+  const rawEmail = input.buyerEmail?.trim();
+  const explicitEmail = rawEmail ? usableEmail(rawEmail) : null;
+  if (rawEmail && !explicitEmail) {
+    throw itamError("BAD_REQUEST", "Enter a valid buyer email address.");
+  }
+  if (input.buyerUserId && input.buyerPersonId) {
+    const [user, person] = await Promise.all([ctx.db.get(input.buyerUserId), ctx.db.get(input.buyerPersonId)]);
+    if (!user || user.tenantId !== tenantId || !person || person.tenantId !== tenantId || person.excluded) {
+      throw itamError("NOT_FOUND", "That person is not in this company.");
+    }
+    const linked = await personForUser(ctx, tenantId, user._id);
+    if (person.userId !== user._id && linked?._id !== person._id) {
+      throw itamError("BAD_REQUEST", "Choose one buyer.");
+    }
+    return {
+      buyerKind: "person",
+      userId: user._id,
+      personId: person._id,
+      name: user.displayName,
+      email: explicitEmail ?? usableEmail(user.email, user.userPrincipalName, person.mail, person.userPrincipalName),
+      canSignIn: userCanSignIn(user),
+    };
+  }
+  if (input.buyerUserId) {
+    const user = await ctx.db.get(input.buyerUserId);
+    if (!user || user.tenantId !== tenantId) {
+      throw itamError("NOT_FOUND", "That person is not in this company.");
+    }
+    const person = await personForUser(ctx, tenantId, user._id);
+    return {
+      buyerKind: "person",
+      userId: user._id,
+      ...(person ? { personId: person._id } : {}),
+      name: user.displayName,
+      email: explicitEmail ?? usableEmail(user.email, user.userPrincipalName, person?.mail, person?.userPrincipalName),
+      canSignIn: userCanSignIn(user),
+    };
+  }
+  if (input.buyerPersonId) {
+    const person = await ctx.db.get(input.buyerPersonId);
+    if (!person || person.tenantId !== tenantId || person.excluded) {
+      throw itamError("NOT_FOUND", "That person is not in this company.");
+    }
+    const user = person.userId ? await ctx.db.get(person.userId) : null;
+    const linked = user && user.tenantId === tenantId && !user.isArchived ? user : null;
+    return {
+      buyerKind: "person",
+      ...(linked ? { userId: linked._id } : {}),
+      personId: person._id,
+      name: linked?.displayName ?? person.displayName,
+      email: explicitEmail ?? usableEmail(linked?.email, person.mail, person.userPrincipalName, linked?.userPrincipalName),
+      canSignIn: linked ? userCanSignIn(linked) : false,
+    };
+  }
+  const name = input.buyerName?.trim().slice(0, 120);
+  if (!name) {
+    throw itamError("BAD_REQUEST", "Enter who bought the asset.");
+  }
+  return {
+    buyerKind: "outside",
+    name,
+    email: explicitEmail,
+    canSignIn: false,
+  };
+}
+
+/**
  * The address for anyone in the company picked to get a copy: an account or
  * a directory person. Null when they have none. Looser than
  * `resolveRecipient`: they only receive an email.
@@ -155,6 +248,8 @@ function rowRecipient(row: Pick<Doc<"staffReceipts">, "recipientUserId" | "recip
 type ContentFields = Pick<
   Doc<"staffReceipts">,
   | "tenantId"
+  | "kind"
+  | "disposalId"
   | "recipientUserId"
   | "recipientPersonId"
   | "recipientName"
@@ -168,6 +263,25 @@ type ContentFields = Pick<
 >;
 
 export async function receiptContentHash(row: ContentFields): Promise<string> {
+  if (row.kind === "sale") {
+    return await sha256Hex(
+      canonicalJson({
+        kind: "nidus.sale_receipt",
+        tenantId: row.tenantId,
+        disposalId: row.disposalId ?? null,
+        recipientUserId: row.recipientUserId ?? null,
+        recipientPersonId: row.recipientPersonId ?? null,
+        recipientName: row.recipientName,
+        recipientEmail: row.recipientEmail ?? null,
+        lines: JSON.parse(row.linesJson) as unknown,
+        textVersion: row.textVersion,
+        note: row.note ?? null,
+        requestedByUserId: row.requestedByUserId,
+        requestedAt: row.requestedAt,
+        supersedesReceiptId: row.supersedesReceiptId ?? null,
+      }),
+    );
+  }
   return await sha256Hex(
     canonicalJson({
       kind: "nidus.staff_receipt",
@@ -408,15 +522,49 @@ export async function buildLines(
   return lines;
 }
 
+/** Builds the frozen sale line for a resold asset disposal (#151). */
+export async function buildSaleLine(
+  ctx: Reader,
+  disposal: Doc<"assetDisposals">,
+  asset: Doc<"assets">,
+): Promise<Extract<ReceiptLine, { kind: "sale" }>> {
+  if (disposal.proceedsMinor === undefined || !disposal.currency) {
+    throw itamError("BAD_REQUEST", "Record a sale price before creating a sale receipt.");
+  }
+  return {
+    kind: "sale",
+    assetId: asset._id,
+    disposalId: disposal._id,
+    assetTag: asset.assetTag,
+    name: asset.name,
+    serial: await primarySerial(ctx, asset._id),
+    quantity: 1,
+    unitCostMinor: disposal.proceedsMinor,
+    currency: disposal.currency,
+    soldDay: disposal.disposedDay,
+    wipeMethod: disposal.wipeMethod,
+    wipeConfirmedAt: disposal.wipeConfirmedAt ?? null,
+    wipeCertificateRef: disposal.wipeCertificateRef ?? null,
+    invoices: [],
+  };
+}
+
 /**
  * Lines that no longer match: an asset that was returned or reassigned since
- * the receipt was requested. Stock issues are permanent movements and never
- * change.
+ * the receipt was requested, or a sale disposal that was undone. Stock issues
+ * are permanent movements and never change.
  */
 export async function changedLines(ctx: Reader, row: Doc<"staffReceipts">) {
   const changes: Array<{ index: number; reason: string }> = [];
   const lines = readLines(row);
   for (const [index, line] of lines.entries()) {
+    if (line.kind === "sale") {
+      const disposal = await ctx.db.get(line.disposalId as Id<"assetDisposals">);
+      if (!disposal || disposal.tenantId !== row.tenantId || disposal.method !== "resold") {
+        changes.push({ index, reason: "The disposal record was removed." });
+      }
+      continue;
+    }
     if (line.kind !== "asset") continue;
     const assignment = await ctx.db.get(line.custodyAssignmentId as Id<"custodyAssignments">);
     if (!assignment || assignment.tenantId !== row.tenantId) {
@@ -460,7 +608,9 @@ export async function recipientReceipts(
 }
 
 export function lineKey(line: ReceiptLine) {
-  return line.kind === "asset" ? `a:${line.custodyAssignmentId}` : `s:${line.stockMovementId}`;
+  if (line.kind === "asset") return `a:${line.custodyAssignmentId}`;
+  if (line.kind === "sale") return `d:${line.disposalId}`;
+  return `s:${line.stockMovementId}`;
 }
 
 // --- Create ------------------------------------------------------------------
@@ -478,6 +628,8 @@ export async function insertReceipt(
     actorUserId: Id<"users">;
     recipient: ReceiptRecipient;
     lines: ReceiptLine[];
+    kind?: ReceiptKind;
+    disposalId?: Id<"assetDisposals">;
     note?: string;
     supersedesReceiptId?: Id<"staffReceipts">;
     /** To be signed on IT's device now: no signing email and no inbox item. */
@@ -485,27 +637,52 @@ export async function insertReceipt(
   },
 ) {
   const { recipient } = input;
+  const kind: ReceiptKind = input.kind ?? "handoff";
   const inPerson = input.inPerson === true;
-  const keys = new Set(input.lines.map(lineKey));
-  const duplicates = (await recipientReceipts(ctx, input.tenantId, recipient, "pending")).filter(
-    (row) => row._id !== input.supersedesReceiptId && readLines(row).some((line) => keys.has(lineKey(line))),
-  );
-  if (duplicates.length > 0) {
-    throw itamError(
-      "BAD_REQUEST",
-      `Some of these items are already waiting for a signature on receipt ${receiptReference(duplicates[0]!.contentHash)}. Reissue or revoke that one first.`,
+  if (kind === "sale") {
+    if (!input.disposalId) {
+      throw itamError("BAD_REQUEST", "A sale receipt must link to a disposal.");
+    }
+    if (!inPerson && !recipient.email && !recipient.canSignIn) {
+      throw itamError("BAD_REQUEST", "Enter a buyer email address, or choose Sign in person.");
+    }
+    const existing = await ctx.db
+      .query("staffReceipts")
+      .withIndex("by_company_and_disposal", (q) => q.eq("tenantId", input.tenantId).eq("disposalId", input.disposalId))
+      .take(20);
+    const active = existing.find(
+      (row) => row._id !== input.supersedesReceiptId && (row.status === "pending" || row.status === "signed"),
     );
+    if (active) {
+      throw itamError(
+        "BAD_REQUEST",
+        `This sale already has a ${active.status} receipt (${receiptReference(active.contentHash)}). Reissue or revoke that one first.`,
+      );
+    }
+  } else {
+    const keys = new Set(input.lines.map(lineKey));
+    const duplicates = (await recipientReceipts(ctx, input.tenantId, recipient, "pending")).filter(
+      (row) => row._id !== input.supersedesReceiptId && readLines(row).some((line) => keys.has(lineKey(line))),
+    );
+    if (duplicates.length > 0) {
+      throw itamError(
+        "BAD_REQUEST",
+        `Some of these items are already waiting for a signature on receipt ${receiptReference(duplicates[0]!.contentHash)}. Reissue or revoke that one first.`,
+      );
+    }
   }
   const now = Date.now();
   const note = input.note?.trim().slice(0, 400) || undefined;
   const fields = {
     tenantId: input.tenantId,
+    kind: kind === "sale" ? ("sale" as const) : undefined,
+    disposalId: kind === "sale" ? input.disposalId : undefined,
     recipientUserId: recipient.userId,
     recipientPersonId: recipient.personId,
     recipientName: recipient.name,
     recipientEmail: recipient.email ?? undefined,
     linesJson: canonicalJson(input.lines),
-    textVersion: RECEIPT_TEXT_VERSION,
+    textVersion: kind === "sale" ? SALE_RECEIPT_TEXT_VERSION : RECEIPT_TEXT_VERSION,
     note,
     requestedByUserId: input.actorUserId,
     requestedAt: now,
@@ -514,6 +691,8 @@ export async function insertReceipt(
   const contentHash = await receiptContentHash(fields);
   const receiptId = await ctx.db.insert("staffReceipts", {
     tenantId: fields.tenantId,
+    ...(fields.kind ? { kind: fields.kind } : {}),
+    ...(fields.disposalId ? { disposalId: fields.disposalId } : {}),
     recipientName: fields.recipientName,
     linesJson: fields.linesJson,
     lineCount: input.lines.length,
@@ -530,6 +709,9 @@ export async function insertReceipt(
     ...(note ? { note } : {}),
     ...(input.supersedesReceiptId ? { supersedesReceiptId: input.supersedesReceiptId } : {}),
   });
+  if (kind === "sale" && input.disposalId) {
+    await ctx.db.patch(input.disposalId, { saleReceiptId: receiptId });
+  }
   const reference = receiptReference(contentHash);
   const count = input.lines.length;
   if (recipient.email && !inPerson) {
@@ -541,8 +723,11 @@ export async function insertReceipt(
       userId: recipient.userId,
       channel: "in_app",
       severity: "info",
-      title: "Sign for your items",
-      body: `${count} ${count === 1 ? "item is" : "items are"} waiting for your signature on receipt ${reference}.`,
+      title: kind === "sale" ? "Sign your sale receipt" : "Sign for your items",
+      body:
+        kind === "sale"
+          ? `Sale receipt ${reference} is waiting for your signature.`
+          : `${count} ${count === 1 ? "item is" : "items are"} waiting for your signature on receipt ${reference}.`,
       href: `/receipts/${receiptId}`,
       isRead: false,
       createdAt: now,
@@ -555,7 +740,9 @@ export async function insertReceipt(
     entityTable: "staffReceipts",
     entityId: receiptId,
     afterJson: JSON.stringify({
+      kind,
       status: "pending",
+      disposalId: input.disposalId ?? null,
       recipientUserId: recipient.userId ?? null,
       recipientPersonId: recipient.personId ?? null,
       emailedTo: inPerson ? null : recipient.email,
@@ -637,7 +824,7 @@ export async function completeHandoffs(
 export async function receiptInScope(ctx: Reader, scope: LocationScope, row: Doc<"staffReceipts">) {
   if (scope.all) return true;
   for (const line of readLines(row)) {
-    if (line.kind === "asset") {
+    if (line.kind === "asset" || line.kind === "sale") {
       const asset = await ctx.db.get(line.assetId as Id<"assets">);
       if (asset && asset.tenantId === row.tenantId && !inScope(scope, asset.locationId)) return false;
     } else {
