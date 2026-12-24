@@ -1,0 +1,27 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "nidus": {
+      "type": "streamable-http",
+      "url": "https://nidus.sh/api/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "client": {
+              "mode": "cimd"
+            },
+            "authorizationServerBase": "https://nidus.sh",
+            "authorizationUrl": "https://nidus.sh/oauth/authorize",
+            "tokenUrl": "https://nidus.sh/oauth/token",
+            "resource": "https://nidus.sh/api/mcp",
+            "baseScopes": [
+              "assets.read",
+              "people.read"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

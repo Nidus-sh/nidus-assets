@@ -5,6 +5,14 @@ export const MCP_SERVER_INFO = {
   name: "nidus-mcp",
   title: "Nidus IT Asset Management",
   version: "1.0.0",
+  websiteUrl: "https://nidus.sh",
+  icons: [
+    {
+      src: "https://nidus.sh/android-chrome-512.png",
+      mimeType: "image/png",
+      sizes: ["512x512"],
+    },
+  ],
 } as const;
 
 export const MCP_INSTRUCTIONS =
@@ -13,8 +21,8 @@ export const MCP_INSTRUCTIONS =
 export type McpToolAnnotations = {
   title: string;
   readOnlyHint: boolean;
-  destructiveHint?: boolean;
-  idempotentHint?: boolean;
+  destructiveHint: boolean;
+  idempotentHint: boolean;
   openWorldHint: false;
 };
 
@@ -35,7 +43,7 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
     name: "nidus_overview",
     description: "Get a high-level summary of this Nidus workspace: company name, enabled modules, record counts, locations, and categories.",
     kind: "read",
-    annotations: { title: "Workspace overview", readOnlyHint: true, openWorldHint: false },
+    annotations: { title: "Workspace overview", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: emptySchema,
   },
   {
@@ -43,7 +51,7 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
     description: "List active offices, rooms, warehouses, and sites in Nidus.",
     scope: "assets.read",
     kind: "read",
-    annotations: { title: "List locations", readOnlyHint: true, openWorldHint: false },
+    annotations: { title: "List locations", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {
@@ -57,7 +65,7 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
     description: "List active asset and stock categories in Nidus.",
     scope: "assets.read",
     kind: "read",
-    annotations: { title: "List categories", readOnlyHint: true, openWorldHint: false },
+    annotations: { title: "List categories", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {
@@ -71,7 +79,7 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
     description: "Search Nidus users and synced directory people by name, email, department, or title.",
     scope: "people.read",
     kind: "read",
-    annotations: { title: "Search people", readOnlyHint: true, openWorldHint: false },
+    annotations: { title: "Search people", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {
@@ -86,7 +94,7 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
     description: "Search and filter IT assets by fuzzy name/tag/make/model/serial, status, location, holder, category, linked project, or warranty expiration window.",
     scope: "assets.read",
     kind: "read",
-    annotations: { title: "Search assets", readOnlyHint: true, openWorldHint: false },
+    annotations: { title: "Search assets", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {
@@ -108,7 +116,7 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
     description: "Get full details for a single asset by its asset tag or ID, including serials, holder, location, warranty, linked projects, and repairs.",
     scope: "assets.read",
     kind: "read",
-    annotations: { title: "Get asset details", readOnlyHint: true, openWorldHint: false },
+    annotations: { title: "Get asset details", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {
@@ -226,7 +234,7 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
     scope: "projects.read",
     feature: "projects",
     kind: "read",
-    annotations: { title: "Search projects", readOnlyHint: true, openWorldHint: false },
+    annotations: { title: "Search projects", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {
@@ -245,7 +253,7 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
     scope: "projects.read",
     feature: "projects",
     kind: "read",
-    annotations: { title: "Get project details", readOnlyHint: true, openWorldHint: false },
+    annotations: { title: "Get project details", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {
@@ -371,7 +379,7 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
     scope: "inventory.read",
     feature: "inventory",
     kind: "read",
-    annotations: { title: "Search stock", readOnlyHint: true, openWorldHint: false },
+    annotations: { title: "Search stock", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {
@@ -415,7 +423,7 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
     scope: "maintenance.read",
     feature: "maintenance",
     kind: "read",
-    annotations: { title: "List repairs", readOnlyHint: true, openWorldHint: false },
+    annotations: { title: "List repairs", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {
@@ -475,7 +483,7 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
     scope: "licenses.read",
     feature: "licenses",
     kind: "read",
-    annotations: { title: "Search licenses", readOnlyHint: true, openWorldHint: false },
+    annotations: { title: "Search licenses", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {
@@ -493,7 +501,7 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
     scope: "contracts.read",
     feature: "contracts",
     kind: "read",
-    annotations: { title: "Search contracts", readOnlyHint: true, openWorldHint: false },
+    annotations: { title: "Search contracts", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {
@@ -537,7 +545,7 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
     scope: "loaners.read",
     feature: "loaners",
     kind: "read",
-    annotations: { title: "List loaners", readOnlyHint: true, openWorldHint: false },
+    annotations: { title: "List loaners", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: "object",
       properties: {

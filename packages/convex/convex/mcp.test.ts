@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { bootTwoCompanies, makeAsset } from "../test/kit";
 import { api } from "./_generated/api";
 import { handleMcpHttp, type McpRunner } from "./lib/mcpHttp";
+import { MCP_TOOLS } from "./lib/mcpSpec";
 import { MCP_WIDGETS_ENABLED, mcpWidgetResourceContent, mcpWidgetToolMeta } from "./lib/mcpWidgets";
 
 type TestCtx = Awaited<ReturnType<typeof bootTwoCompanies>>["t"];
@@ -279,4 +280,12 @@ test("MCP keeps inline Apps SDK widgets disabled by default while preserving wid
   const templates = await mcpPost(t, key, { jsonrpc: "2.0", id: "tpl", method: "resources/templates/list" });
   expect(templates.status).toBe(200);
   expect(templates.json?.result).toEqual({ resourceTemplates: [] });
+
+  // Every MCP tool must declare all four boolean safety annotations explicitly
+  for (const tool of MCP_TOOLS) {
+    expect(typeof tool.annotations.readOnlyHint).toBe("boolean");
+    expect(typeof tool.annotations.destructiveHint).toBe("boolean");
+    expect(typeof tool.annotations.idempotentHint).toBe("boolean");
+    expect(typeof tool.annotations.openWorldHint).toBe("boolean");
+  }
 });

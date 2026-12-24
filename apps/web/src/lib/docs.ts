@@ -1454,7 +1454,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "MCP for ChatGPT and AI agents",
         blocks: [
           p(
-            "With **Public API and webhooks** on, Nidus exposes a Streamable HTTP Model Context Protocol (MCP) server at `https://<your company>.nidus.sh/api/mcp`. Connect with **Sign in with Nidus (OAuth 2.1 + PKCE)** — which works with your existing Microsoft Entra SSO or password login and enforces each person's live roles and location scope — or create a company API key (`Authorization: Bearer nds_…`) on **Administration → API and webhooks**.",
+            "With **Public API and webhooks** on, Nidus exposes a Streamable HTTP Model Context Protocol (MCP) server at `https://nidus.sh/api/mcp` (works for any company via **Sign in with Nidus (OAuth 2.1 + PKCE)** — using your existing Microsoft Entra SSO or password login and enforcing each person's live roles and location scope) as well as your company host (`https://<your company>.nidus.sh/api/mcp`). You can also connect with a company API key (`Authorization: Bearer nds_…`) created on **Administration → API and webhooks**.",
           ),
           p(
             "Works with ChatGPT Apps and Custom Connectors, Claude, Cursor, Codex, T3 Code, and any standard MCP client. Discovery metadata is published at `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` with Dynamic Client Registration (`/oauth/register`) and Client ID Metadata Documents (CIMD). Admins can review and revoke connected OAuth apps on **Administration → API and webhooks**. Every write is logged in the audit log.",
