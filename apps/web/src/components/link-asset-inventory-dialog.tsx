@@ -3,19 +3,18 @@ import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
 import { readConvexError, type AssetOwnership } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
-import { ArrowLeft, Check, PackagePlus, Unlink } from "lucide-react";
+import { Check, PackagePlus, Unlink } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { CategoryPicker, LocationPicker } from "~/components/catalog-pickers";
+import { LocationPicker } from "~/components/catalog-pickers";
 import { CheckField } from "~/components/check-field";
 import { BlockSkeleton } from "~/components/loading";
-import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
 import { SearchInput } from "~/components/page-kit";
+import { CreateStockItemForm } from "~/components/stock-create-form";
 import { LevelBadge } from "~/components/stock-level";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
-import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
 
 type StockAction = "none" | "add" | "pull";
@@ -197,12 +196,18 @@ export function LinkAssetInventoryDialog({
         {loading ? (
           <BlockSkeleton bordered={false} lines={4} label="Loading inventory…" />
         ) : creatingStock && canWriteInventory ? (
-          <InlineCreateInventoryForm
+          <CreateStockItemForm
+            categoryKind="both"
             initialName={search.trim() || assetName}
             defaultReorderPoint={stockList.defaultReorderPoint}
             categories={bothCategories}
+            categoryDescription={
+              <>Choose an &ldquo;Assets and stock&rdquo; category so this SKU stays available for assets.</>
+            }
+            submitLabel="Create and select"
+            idPrefix="link-new"
             onBack={() => setCreatingStock(false)}
-            onCreated={(stockItemId) => {
+            onCreated={({ stockItemId }) => {
               setSelectedId(stockItemId);
               setCreatingStock(false);
             }}
@@ -417,131 +422,5 @@ export function LinkAssetInventoryDialog({
         )}
       </DialogContent>
     </Dialog>
-  );
-}
-
-function InlineCreateInventoryForm({
-  initialName,
-  defaultReorderPoint,
-  categories,
-  onBack,
-  onCreated,
-}: {
-  initialName: string;
-  defaultReorderPoint: number | null;
-  categories: Array<{ id: string; name: string }>;
-  onBack: () => void;
-  onCreated: (stockItemId: string) => void;
-}) {
-  const create = useMutation(api.stock.create);
-  const [sku, setSku] = useState("");
-  const [name, setName] = useState(initialName);
-  const [categoryId, setCategoryId] = useState("");
-  const [unit, setUnit] = useState("each");
-  const [reorderPoint, setReorderPoint] = useState("");
-  const [unitCost, setUnitCost] = useState(() => moneyDraft(null, null));
-  const [busy, setBusy] = useState(false);
-
-  const reorderTrimmed = reorderPoint.trim();
-  const reorderInvalid = reorderTrimmed !== "" && !/^\d+$/.test(reorderTrimmed);
-
-  return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (reorderInvalid) return;
-        const cost = readMoney(unitCost, "Unit cost");
-        if (!cost.ok) {
-          toast.error(cost.error);
-          return;
-        }
-        setBusy(true);
-        void create({
-          sku,
-          name,
-          ...(unit.trim() ? { unit: unit.trim() } : {}),
-          ...(categoryId ? { categoryId: categoryId as never } : {}),
-          ...(reorderTrimmed ? { reorderPoint: Number(reorderTrimmed) } : {}),
-          ...(cost.value ? { unitCostMinor: cost.value.minor, unitCurrency: cost.value.currency } : {}),
-        })
-          .then((result) => {
-            toast.success("Inventory item created");
-            onCreated(result.stockItemId);
-          })
-          .catch((error: unknown) => toast.error(readConvexError(error, "Could not create the inventory item.")))
-          .finally(() => setBusy(false));
-      }}
-    >
-      <div className="grid gap-4 sm:grid-cols-[10rem_1fr]">
-        <Field>
-          <FieldLabel htmlFor="link-new-sku">SKU</FieldLabel>
-          <Input
-            id="link-new-sku"
-            value={sku}
-            onChange={(event) => setSku(event.target.value)}
-            placeholder="MBP-14-M4"
-            required
-            autoFocus
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="link-new-name">Name</FieldLabel>
-          <Input
-            id="link-new-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            required
-            autoComplete="off"
-          />
-        </Field>
-      </div>
-      <Field>
-        <FieldLabel htmlFor="link-new-category">Category</FieldLabel>
-        <CategoryPicker
-          id="link-new-category"
-          kind="both"
-          value={categoryId}
-          onValueChange={setCategoryId}
-          placeholder="Choose a category"
-          noneLabel="None"
-          categories={categories}
-        />
-        <FieldDescription>
-          Choose an &ldquo;Assets and stock&rdquo; category so this SKU stays available for assets.
-        </FieldDescription>
-      </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field>
-          <FieldLabel htmlFor="link-new-unit">Unit</FieldLabel>
-          <Input id="link-new-unit" value={unit} onChange={(event) => setUnit(event.target.value)} placeholder="each" />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="link-new-reorder">Reorder at</FieldLabel>
-          <Input
-            id="link-new-reorder"
-            inputMode="numeric"
-            value={reorderPoint}
-            aria-invalid={reorderInvalid || undefined}
-            onChange={(event) => setReorderPoint(event.target.value)}
-            placeholder={defaultReorderPoint === null ? "Default" : `Default (${defaultReorderPoint})`}
-          />
-        </Field>
-      </div>
-      <MoneyFields id="link-new-cost" label="Unit cost (optional)" value={unitCost} onChange={setUnitCost} placeholder="1299.00" />
-      <div className="flex justify-between gap-2 pt-1">
-        <Button type="button" variant="outline" onClick={onBack} disabled={busy}>
-          <ArrowLeft />
-          Back
-        </Button>
-        <Button type="submit" disabled={busy || reorderInvalid}>
-          {busy ? "Creating…" : "Create and select"}
-        </Button>
-      </div>
-    </form>
   );
 }

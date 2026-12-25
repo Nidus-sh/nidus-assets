@@ -11,7 +11,7 @@ import {
 import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { ChevronRight, FileDown, FileUp, Plus } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { InlineLoading, TableSkeleton } from "~/components/loading";
 import { ScopeNotice, useScoped } from "~/components/scope-notice";
 import { CheckField } from "~/components/check-field";
@@ -20,12 +20,15 @@ import {
   Page,
   PageHeader,
   SearchInput,
+  SortHeader,
   StatGrid,
   StatTile,
   TableFrame,
   TableMessage,
   Toolbar,
+  ariaSortFor,
   clickableRow,
+  type SortState,
 } from "~/components/page-kit";
 import { AssetStatusBadge, ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
@@ -34,7 +37,13 @@ import { useDebounced } from "~/lib/use-debounced";
 
 const PAGE_SIZE = 50;
 
+type AssetSortKey = "tag" | "name" | "category" | "status" | "assignee" | "location";
+
 export const Route = createFileRoute("/_app/assets")({
+  validateSearch: (search: Record<string, unknown>): { status?: AssetStatus } => {
+    const raw = typeof search.status === "string" ? search.status : undefined;
+    return raw && (ASSET_STATUSES as readonly string[]).includes(raw) ? { status: raw as AssetStatus } : {};
+  },
   component: AssetsPage,
 });
 
@@ -49,14 +58,23 @@ function AssetsPage() {
 
 function AssetsList() {
   const navigate = useNavigate();
+  const { status: searchStatus } = Route.useSearch();
   const access = useMyAccess();
   // Bulk import and export cover every location, so a location-scoped person cannot use them (#66).
   const scoped = useScoped();
   const counts = useQuery(api.assets.statusCounts, {});
   const [term, setTerm] = useState("");
-  const [status, setStatus] = useState<AssetStatus | "all">("all");
+  const status: AssetStatus | "all" = searchStatus ?? "all";
   const [ownership, setOwnership] = useState<AssetOwnership | "all">("all");
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [sort, setSort] = useState<SortState<AssetSortKey>>({ key: "tag", direction: "asc" });
+  const setStatus = (next: AssetStatus | "all") => {
+    void navigate({
+      to: "/assets",
+      search: next === "all" ? {} : { status: next },
+      replace: true,
+    });
+  };
   const query = useDebounced(term.trim());
   const {
     results,
@@ -74,7 +92,47 @@ function AssetsList() {
   );
   const canWrite = access?.permissions.includes("assets.write") ?? false;
   const total = counts ? Object.values(counts.counts).reduce((sum, value) => sum + (value ?? 0), 0) : null;
-  const pick = (next: AssetStatus | "all") => setStatus((current) => (current === next && next !== "all" ? "all" : next));
+  const pick = (next: AssetStatus | "all") => setStatus(status === next && next !== "all" ? "all" : next);
+
+  const sortedResults = useMemo(() => {
+    const factor = sort.direction === "asc" ? 1 : -1;
+    const compare = (left: string | null | undefined, right: string | null | undefined) => {
+      const a = (left ?? "").trim();
+      const b = (right ?? "").trim();
+      if (!a && !b) return 0;
+      if (!a) return 1;
+      if (!b) return -1;
+      return a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }) * factor;
+    };
+    return [...results].sort((left, right) => {
+      let diff = 0;
+      switch (sort.key) {
+        case "tag":
+          diff = compare(left.assetTag, right.assetTag);
+          break;
+        case "name":
+          diff = compare(left.name, right.name);
+          break;
+        case "category":
+          diff = compare(left.categoryName, right.categoryName);
+          break;
+        case "status":
+          diff = compare(
+            left.isArchived ? "Archived" : ASSET_STATUS_LABELS[left.status],
+            right.isArchived ? "Archived" : ASSET_STATUS_LABELS[right.status],
+          );
+          break;
+        case "assignee":
+          diff = compare(left.assigneeName, right.assigneeName);
+          break;
+        case "location":
+          diff = compare(left.locationName, right.locationName);
+          break;
+      }
+      if (diff !== 0) return diff;
+      return left.assetTag.localeCompare(right.assetTag, undefined, { sensitivity: "base", numeric: true });
+    });
+  }, [results, sort]);
 
   return (
     <Page>
@@ -169,32 +227,64 @@ function AssetsList() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Tag</TableHead>
-                <TableHead>Name</TableHead>
+                <TableHead aria-sort={ariaSortFor(sort, "tag")}>
+                  <SortHeader column="tag" sort={sort} onSort={setSort}>
+                    Tag
+                  </SortHeader>
+                </TableHead>
+                <TableHead aria-sort={ariaSortFor(sort, "name")}>
+                  <SortHeader column="name" sort={sort} onSort={setSort}>
+                    Name
+                  </SortHeader>
+                </TableHead>
                 <TableHead className="hidden lg:table-cell">Model</TableHead>
-                <TableHead className="hidden md:table-cell">Category</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="hidden sm:table-cell">With</TableHead>
-                <TableHead className="hidden xl:table-cell">Location</TableHead>
+                <TableHead className="hidden md:table-cell" aria-sort={ariaSortFor(sort, "category")}>
+                  <SortHeader column="category" sort={sort} onSort={setSort}>
+                    Category
+                  </SortHeader>
+                </TableHead>
+                <TableHead aria-sort={ariaSortFor(sort, "status")}>
+                  <SortHeader column="status" sort={sort} onSort={setSort}>
+                    Status
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="hidden sm:table-cell" aria-sort={ariaSortFor(sort, "assignee")}>
+                  <SortHeader column="assignee" sort={sort} onSort={setSort}>
+                    With
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="hidden xl:table-cell" aria-sort={ariaSortFor(sort, "location")}>
+                  <SortHeader column="location" sort={sort} onSort={setSort}>
+                    Location
+                  </SortHeader>
+                </TableHead>
                 <TableHead className="w-8" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {pageStatus === "LoadingFirstPage" ? (
                 <TableSkeleton colSpan={8} label="Loading assets…" />
-              ) : results.length === 0 ? (
+              ) : sortedResults.length === 0 ? (
                 <TableMessage colSpan={8}>
                   {term.trim() || status !== "all" || ownership !== "all"
                     ? "No asset matches these filters."
                     : "No assets yet. Use New asset to add a tagged asset."}
                 </TableMessage>
               ) : (
-                results.map((asset) => (
+                sortedResults.map((asset) => (
                   <TableRow
                     key={asset.id}
                     {...clickableRow(() => void navigate({ to: "/assets/$assetId", params: { assetId: asset.id } }))}
                   >
-                    <TableCell className="font-mono text-xs">{asset.assetTag}</TableCell>
+                    <TableCell className="font-mono text-xs">
+                      <Link
+                        to="/assets/$assetId"
+                        params={{ assetId: asset.id }}
+                        className="font-mono text-xs font-medium text-foreground underline-offset-4 hover:underline"
+                      >
+                        {asset.assetTag}
+                      </Link>
+                    </TableCell>
                     <TableCell className="max-w-[14rem] truncate font-medium">{asset.name}</TableCell>
                     <TableCell className="hidden max-w-[14rem] truncate text-muted-foreground lg:table-cell">
                       {[asset.make, asset.model].filter(Boolean).join(" ") || "—"}

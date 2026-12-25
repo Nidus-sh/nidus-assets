@@ -14,15 +14,18 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
-import { SwitchField } from "~/components/switch-field";
+import { Page, PageHeader } from "~/components/page-kit";
+import { SettingsActions, SettingsRow, SettingsSection } from "~/components/settings-section";
+import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { PageHeader } from "~/components/page-kit";
-import { SettingsSection } from "~/components/settings-section";
+import { Switch } from "~/components/ui/switch";
 
 export const Route = createFileRoute("/_app/admin/alerts")({
+  head: () => ({ meta: [{ title: "Alerts · Nidus" }] }),
   component: AlertsPage,
 });
 
@@ -33,7 +36,11 @@ function AlertsPage() {
   const evaluate = useMutation(api.alerts.evaluateNow);
 
   if (access === undefined || (allowed && settings === undefined)) {
-    return <PageSkeleton variant="settings" label="Loading alert rules…" />;
+    return (
+      <Page narrow>
+        <PageSkeleton variant="settings" label="Loading alert rules…" />
+      </Page>
+    );
   }
   if (!allowed || !settings) {
     return (
@@ -45,16 +52,17 @@ function AlertsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <Page narrow>
       <PageHeader
         title="Alerts"
         description={<>Rules fan out only to people in this company. Info mail waits for the 07:15 UTC digest during quiet hours (20:00–07:00 UTC). Urgent alerts, including acknowledgment reminders, still go out. A missing device is flagged and is not retired.</>}
       />
       <SettingsSection
+        card
         title="Run a check"
         description={settings.sampleAllowed ? "Local preview records deliveries as a dry run and does not call email or Teams." : "Live delivery still needs the email or Teams credentials. In-app alerts are stored either way."}
       >
-        <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
+        <SettingsActions className="pt-0">
           <Button
             type="button"
             onClick={() => {
@@ -65,11 +73,17 @@ function AlertsPage() {
           >
             Run alert check
           </Button>
-        </div>
+        </SettingsActions>
       </SettingsSection>
-      {settings.rules.map((rule) => (
-        <RuleCard key={`${rule.key}:${rule.updatedAt ?? "default"}`} rule={rule} />
-      ))}
+      <SettingsSection
+        flush
+        title="Alert rules"
+        description="Turn rules on or off and choose their severity and delivery channels. Changes save right away."
+      >
+        {settings.rules.map((rule) => (
+          <RuleRow key={`${rule.key}:${rule.updatedAt ?? "default"}`} rule={rule} />
+        ))}
+      </SettingsSection>
       <ReorderDefaultCard
         key={`reorder:${settings.defaultReorderPoint ?? "builtin"}`}
         defaultReorderPoint={settings.defaultReorderPoint}
@@ -78,11 +92,19 @@ function AlertsPage() {
         key={`${settings.teams.updatedAt ?? "none"}:${settings.teams.last4 ?? "none"}`}
         teams={settings.teams}
       />
-    </div>
+    </Page>
   );
 }
 
-function RuleCard({
+type RuleDraft = {
+  enabled: boolean;
+  severity: NotificationSeverity;
+  email: boolean;
+  teams: boolean;
+  push: boolean;
+};
+
+function RuleRow({
   rule,
 }: {
   rule: {
@@ -97,46 +119,92 @@ function RuleCard({
   };
 }) {
   const update = useMutation(api.alerts.updateRule);
-  const [enabled, setEnabled] = useState(rule.enabled);
-  const [severity, setSeverity] = useState(rule.severity);
-  const [email, setEmail] = useState(rule.email);
-  const [teams, setTeams] = useState(rule.teams);
-  const [push, setPush] = useState(rule.push);
-  const [pending, setPending] = useState(false);
+  const [draft, setDraft] = useState<RuleDraft>({
+    enabled: rule.enabled,
+    severity: rule.severity,
+    email: rule.email,
+    teams: rule.teams,
+    push: rule.push,
+  });
+
+  function apply(patch: Partial<RuleDraft>) {
+    const previous = draft;
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    void update({ key: rule.key, ...next }).catch((error: unknown) => {
+      setDraft(previous);
+      toast.error(readConvexError(error, "Could not save the rule."));
+    });
+  }
 
   return (
-    <SettingsSection title={rule.label} description={rule.description}>
-      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
-        <SwitchField id={`${rule.key}-enabled`} label="Enabled" checked={enabled} onCheckedChange={setEnabled} />
-        <Field className="max-w-xs">
-          <FieldLabel htmlFor={`${rule.key}-severity`}>Severity</FieldLabel>
+    <SettingsRow
+      htmlFor={`${rule.key}-enabled`}
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          {rule.label}
+          {draft.enabled ? (
+            <ToneBadge tone={draft.severity === "urgent" ? "bad" : "info"}>
+              {draft.severity === "urgent" ? "Urgent" : "Info"}
+            </ToneBadge>
+          ) : (
+            <ToneBadge tone="muted">Off</ToneBadge>
+          )}
+        </span>
+      }
+      description={rule.description}
+      control={
+        <Switch
+          id={`${rule.key}-enabled`}
+          checked={draft.enabled}
+          onCheckedChange={(enabled) => apply({ enabled })}
+        />
+      }
+    >
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-sm">
+        <div className="flex items-center gap-2">
+          <label htmlFor={`${rule.key}-severity`} className="text-xs text-muted-foreground">
+            Severity
+          </label>
           <OptionSelect
             id={`${rule.key}-severity`}
-            value={severity}
-            onValueChange={(value) => setSeverity(value as NotificationSeverity)}
-            options={NOTIFICATION_SEVERITIES.map((item) => ({ value: item, label: item }))}
+            value={draft.severity}
+            onValueChange={(value) => apply({ severity: value as NotificationSeverity })}
+            options={NOTIFICATION_SEVERITIES.map((item) => ({
+              value: item,
+              label: item === "urgent" ? "Urgent" : "Info",
+            }))}
+            className="h-8 w-28"
           />
-        </Field>
-        <div className="flex flex-wrap gap-4">
-          <SwitchField id={`${rule.key}-email`} label="Email" checked={email} onCheckedChange={setEmail} />
-          <SwitchField id={`${rule.key}-teams`} label="Teams" checked={teams} onCheckedChange={setTeams} />
-          <SwitchField id={`${rule.key}-push`} label="Mobile push" checked={push} onCheckedChange={setPush} />
         </div>
-        <Button
-          type="button"
-          disabled={pending}
-          onClick={() => {
-            setPending(true);
-            void update({ key: rule.key, enabled, severity, email, teams, push })
-              .then(() => toast.success("Alert rule saved."))
-              .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the rule.")))
-              .finally(() => setPending(false));
-          }}
-        >
-          Save rule
-        </Button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <label htmlFor={`${rule.key}-email`} className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Checkbox
+              id={`${rule.key}-email`}
+              checked={draft.email}
+              onCheckedChange={(checked) => apply({ email: checked === true })}
+            />
+            <span className="text-foreground">Email</span>
+          </label>
+          <label htmlFor={`${rule.key}-teams`} className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Checkbox
+              id={`${rule.key}-teams`}
+              checked={draft.teams}
+              onCheckedChange={(checked) => apply({ teams: checked === true })}
+            />
+            <span className="text-foreground">Teams</span>
+          </label>
+          <label htmlFor={`${rule.key}-push`} className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Checkbox
+              id={`${rule.key}-push`}
+              checked={draft.push}
+              onCheckedChange={(checked) => apply({ push: checked === true })}
+            />
+            <span className="text-foreground">Mobile push</span>
+          </label>
+        </div>
       </div>
-    </SettingsSection>
+    </SettingsRow>
   );
 }
 
@@ -150,11 +218,12 @@ function ReorderDefaultCard({ defaultReorderPoint }: { defaultReorderPoint: numb
 
   return (
     <SettingsSection
+      card
       title="Default reorder point"
-      description="Stock items without their own reorder point show as low, and join the low-stock alert, at or below this many units. Set a single item&apos;s value from its page in Inventory."
+      description="Stock items without their own reorder point show as low, and join the low-stock alert, at or below this many units. Set a single item's value from its page in Inventory."
     >
       <form
-        className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5"
+        className="flex min-w-0 flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
           if (invalid) return;
@@ -177,9 +246,11 @@ function ReorderDefaultCard({ defaultReorderPoint }: { defaultReorderPoint: numb
           />
           <FieldDescription>Leave blank for the built-in default of {DEFAULT_REORDER_POINT}.</FieldDescription>
         </Field>
-        <Button type="submit" disabled={pending || invalid}>
-          Save default
-        </Button>
+        <SettingsActions>
+          <Button type="submit" disabled={pending || invalid}>
+            Save default
+          </Button>
+        </SettingsActions>
       </form>
     </SettingsSection>
   );
@@ -203,18 +274,29 @@ function TeamsCard({
 
   return (
     <SettingsSection
+      card
       title="Teams webhook"
       description={<>Write-only https URL for this company. {teams.configured && teams.last4 ? `Saved URL ends in ${teams.last4}.` : "No URL is stored yet."}{" "} Source: {teams.source}. Leave the field blank to keep the saved URL. In Teams, add the Workflows template &ldquo;Post to a channel when a webhook request is received&rdquo; to the channel and paste its URL here.</>}
     >
-      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
-        <SwitchField id="teams-enabled" label="Enabled" checked={enabled} onCheckedChange={setEnabled} />
+      <div className="-mx-5 -mt-5 border-b">
+        <SettingsRow
+          htmlFor="teams-enabled"
+          title="Send alerts to Microsoft Teams"
+          control={<Switch id="teams-enabled" checked={enabled} onCheckedChange={setEnabled} />}
+        />
+      </div>
+      <Field>
+        <FieldLabel htmlFor="teams-webhook-url">Webhook URL</FieldLabel>
         <Input
+          id="teams-webhook-url"
           type="password"
           autoComplete="off"
           value={webhookUrl}
           placeholder="https://"
           onChange={(event) => setWebhookUrl(event.target.value)}
         />
+      </Field>
+      <SettingsActions>
         <Button
           type="button"
           disabled={pending}
@@ -231,7 +313,7 @@ function TeamsCard({
         >
           Save webhook
         </Button>
-      </div>
+      </SettingsActions>
     </SettingsSection>
   );
 }

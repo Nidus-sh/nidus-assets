@@ -24,6 +24,7 @@ import {
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
+import { toast } from "sonner";
 import { cn } from "~/lib/utils";
 
 export type AskAnswer = FunctionReturnType<typeof api.ask.ask>;
@@ -101,20 +102,26 @@ export function AskNidusProvider({
     }
   }, [sessionKey]);
 
-  // Global keyboard shortcut: Cmd/Ctrl + J toggles GUS popover; Escape closes it.
+  // Global keyboard shortcut: Cmd/Ctrl + J toggles GUS popover (or explains when disabled); Escape closes it.
   useEffect(() => {
-    if (!status?.enabled) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() === "j" && (event.metaKey || event.ctrlKey) && !event.altKey) {
         event.preventDefault();
-        setOpen((v) => !v);
+        if (status?.enabled) {
+          setOpen((v) => !v);
+        } else if (!allowed || status !== undefined) {
+          toast("GUS isn't enabled for this company", {
+            id: "gus-disabled",
+            description: "A company admin can turn on GUS in Administration → AI.",
+          });
+        }
       } else if (event.key === "Escape" && open) {
         setOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [status?.enabled, open]);
+  }, [allowed, status, open]);
 
   const send = useCallback(
     async (raw: string) => {
@@ -169,13 +176,93 @@ export function AskNidusProvider({
   return (
     <AskNidusContext.Provider value={value}>
       {children}
-      {status?.enabled ? <AskNidusFloatingPopover /> : null}
+      {status?.enabled ? <AskNidusPanel /> : null}
     </AskNidusContext.Provider>
   );
 }
 
 export function useAskNidus() {
   return useContext(AskNidusContext);
+}
+
+function useIsMac() {
+  const [mac, setMac] = useState(false);
+  useEffect(() => {
+    setMac(typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
+  }, []);
+  return mac;
+}
+
+/** Header trigger button for GUS (rendered only when GUS/AI is enabled for the company). */
+export function AskNidusTrigger({
+  compact = false,
+  className,
+}: {
+  compact?: boolean;
+  className?: string;
+}) {
+  const ctx = useAskNidus();
+  const isMac = useIsMac();
+
+  if (!ctx || !ctx.status?.enabled) return null;
+  const { open, toggle, messages } = ctx;
+  const shortcut = isMac ? "⌘J" : "Ctrl+J";
+  const hasActivity = !open && messages.length > 0;
+
+  if (compact) {
+    return (
+      <Button
+        type="button"
+        variant={open ? "secondary" : "ghost"}
+        size="icon"
+        aria-label={open ? "Close GUS" : "Ask GUS"}
+        aria-expanded={open}
+        onClick={toggle}
+        className={cn("relative size-10 shrink-0", className)}
+      >
+        <Sparkles className="size-4.5" />
+        {hasActivity ? (
+          <span
+            aria-hidden
+            className="absolute top-1.5 right-1.5 size-2 rounded-full bg-emerald-500 ring-2 ring-background"
+          />
+        ) : null}
+      </Button>
+    );
+  }
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={open ? "Close GUS" : "Ask GUS"}
+          aria-expanded={open}
+          onClick={toggle}
+          className={cn(
+            "relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium shadow-2xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+            open
+              ? "border-primary/40 bg-accent text-accent-foreground"
+              : "border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground",
+            className,
+          )}
+        >
+          <Sparkles className="size-3.5 text-brand" aria-hidden />
+          <span>GUS</span>
+          <kbd className="pointer-events-none hidden rounded border bg-muted px-1 font-mono text-[10px] font-medium text-muted-foreground lg:inline-block">
+            {shortcut}
+          </kbd>
+          {hasActivity ? (
+            <span
+              aria-hidden
+              className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-emerald-500 ring-2 ring-background"
+            />
+          ) : null}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>{open ? "Close GUS" : `Ask GUS (${shortcut})`}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 export function NidusAvatar({ size = "sm", className }: { size?: "sm" | "md"; className?: string }) {
@@ -193,7 +280,7 @@ export function NidusAvatar({ size = "sm", className }: { size?: "sm" | "md"; cl
   );
 }
 
-function AskNidusFloatingPopover() {
+function AskNidusPanel() {
   const ctx = useAskNidus();
   const [thinkingIdx, setThinkingIdx] = useState(0);
 
@@ -204,123 +291,88 @@ function AskNidusFloatingPopover() {
     return () => window.clearInterval(timer);
   }, [ctx?.busy]);
 
-  if (!ctx || !ctx.status?.enabled) return null;
-  const { open, setOpen, toggle, messages, busy, clear, status } = ctx;
-  const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-  const shortcut = isMac ? "⌘J" : "Ctrl+J";
+  if (!ctx || !ctx.status?.enabled || !ctx.open) return null;
+  const { setOpen, messages, busy, clear, status } = ctx;
 
   return (
-    <>
-      {open ? (
-        <section
-          role="dialog"
-          aria-label="GUS chat"
-          className={cn(
-            "fixed z-50 flex flex-col overflow-hidden rounded-2xl border bg-background shadow-2xl ring-1 ring-black/5 dark:ring-white/10",
-            "right-5 bottom-20 h-[min(640px,calc(100dvh-7rem))] w-[min(430px,calc(100vw-2.5rem))]",
-            "max-md:inset-x-3 max-md:right-3 max-md:bottom-[calc(4.75rem+env(safe-area-inset-bottom))] max-md:h-[min(72dvh,560px)] max-md:w-auto",
-            "animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-2 duration-150",
-          )}
-        >
-          <header className="flex shrink-0 items-center justify-between gap-2 border-b bg-card/80 px-3.5 py-2.5 backdrop-blur">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <NidusAvatar size="md" />
-              <div className="min-w-0 leading-tight">
-                <p className="truncate text-sm font-semibold">GUS</p>
-                <p className="truncate text-[11px] text-muted-foreground">
-                  {busy ? THINKING_LINES[thinkingIdx] : "IT sidekick · Read-only"}
-                </p>
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-0.5">
-              {messages.length > 0 ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="size-8"
-                      aria-label="New chat"
-                      disabled={busy}
-                      onClick={clear}
-                    >
-                      <RotateCcw className="size-4" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>New chat</TooltipContent>
-                </Tooltip>
-              ) : null}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-8"
-                    aria-label="Close GUS"
-                    onClick={() => setOpen(false)}
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Close (Esc)</TooltipContent>
-              </Tooltip>
-            </div>
-          </header>
+    <section
+      role="dialog"
+      aria-label="GUS chat"
+      className={cn(
+        "fixed z-50 flex flex-col overflow-hidden rounded-2xl border bg-background shadow-2xl ring-1 ring-black/5 dark:ring-white/10",
+        "top-[calc(var(--desktop-titlebar,0px)+3.5rem)] right-4 h-[min(640px,calc(100dvh-var(--desktop-titlebar,0px)-4.5rem))] w-[min(430px,calc(100vw-2rem))]",
+        "max-md:inset-x-3 max-md:top-[calc(3.75rem+env(safe-area-inset-top))] max-md:right-3 max-md:h-[min(70dvh,calc(100dvh-9.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] max-md:w-auto",
+        "animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 duration-150",
+      )}
+    >
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b bg-card/80 px-3.5 py-2.5 backdrop-blur">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <NidusAvatar size="md" />
+          <div className="min-w-0 leading-tight">
+            <p className="truncate text-sm font-semibold">GUS</p>
+            <p className="truncate text-[11px] text-muted-foreground">
+              {busy ? THINKING_LINES[thinkingIdx] : "IT sidekick · Read-only"}
+            </p>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-0.5">
+          {messages.length > 0 ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  aria-label="New chat"
+                  disabled={busy}
+                  onClick={clear}
+                >
+                  <RotateCcw className="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>New chat</TooltipContent>
+            </Tooltip>
+          ) : null}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8"
+                aria-label="Close GUS"
+                onClick={() => setOpen(false)}
+              >
+                <X className="size-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Close (Esc)</TooltipContent>
+          </Tooltip>
+        </div>
+      </header>
 
-          <AskChatThread
-            compact
-            status={status}
-            messages={messages}
-            busy={busy}
-            thinkingLine={THINKING_LINES[thinkingIdx]!}
-            onSend={(q) => void ctx.send(q)}
-            onNavigateRecord={() => {
-              if (window.innerWidth < 768) setOpen(false);
-            }}
-          />
+      <AskChatThread
+        compact
+        status={status}
+        messages={messages}
+        busy={busy}
+        thinkingLine={THINKING_LINES[thinkingIdx]!}
+        onSend={(q) => void ctx.send(q)}
+        onNavigateRecord={() => {
+          if (window.innerWidth < 768) setOpen(false);
+        }}
+      />
 
-          <AskComposer
-            compact
-            provider={status.provider}
-            placeholder={messages.length ? "Ask a follow-up…" : (status.examples[0] ?? "Ask GUS anything…")}
-            busy={busy}
-            autoFocus
-            onSend={(q) => void ctx.send(q)}
-          />
-        </section>
-      ) : null}
-
-      <div className="fixed right-5 bottom-5 z-40 max-md:right-4 max-md:bottom-[calc(4.75rem+env(safe-area-inset-bottom))]">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              aria-label={open ? "Close GUS" : "Ask GUS"}
-              aria-expanded={open}
-              onClick={toggle}
-              className={cn(
-                "group relative flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-lg ring-1 ring-black/10 transition-all hover:brightness-110 active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                "max-md:size-12 max-md:justify-center max-md:p-0",
-              )}
-            >
-              {open ? <X className="size-4.5" /> : <Sparkles className="size-4.5" />}
-              <span className="max-md:hidden">{open ? "Close" : "Ask GUS"}</span>
-              {!open && messages.length > 0 ? (
-                <span
-                  aria-hidden
-                  className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-emerald-400 ring-2 ring-background"
-                />
-              ) : null}
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="left">
-            {open ? "Close GUS" : `Ask GUS (${shortcut})`}
-          </TooltipContent>
-        </Tooltip>
-      </div>
-    </>
+      <AskComposer
+        compact
+        provider={status.provider}
+        placeholder={messages.length ? "Ask a follow-up…" : (status.examples[0] ?? "Ask GUS anything…")}
+        busy={busy}
+        autoFocus
+        onSend={(q) => void ctx.send(q)}
+      />
+    </section>
   );
 }
 

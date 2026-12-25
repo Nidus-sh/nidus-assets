@@ -7,6 +7,8 @@ import {
   effectiveColors,
   accentSuggestions,
   companyThemeVars,
+  darkSidebarCssVars,
+  darkSidebarSurfaces,
   darkSurfaces,
   darkTintCssVars,
   logoBackground,
@@ -317,4 +319,47 @@ test("brand text stays readable in both modes, even for a dark or a pale brand c
   }
   // A color that already reads well is left alone.
   assert.equal(brandCssVars("#1d4ed8", "#f59e0b")?.["--brand-text-light"], "#1d4ed8");
+});
+
+test("dark sidebar surfaces stay dark and clear WCAG AA across any brand color", () => {
+  const combos: Array<[string, string]> = [
+    ["#ffab01", "#18181b"],
+    ["#ffab01", "#f59e0b"],
+    [DEFAULT_PRIMARY, DEFAULT_ACCENT],
+    ["#2563eb", "#f59e0b"],
+    ["#1e4d2b", "#1f8a7b"],
+    ["#be3455", "#1d6fb8"],
+    ["#ffffff", "#ffffff"],
+    ["#000000", "#000000"],
+    ["#ffff00", "#ffff00"],
+    ["#808080", "#808080"],
+  ];
+  for (const [primary, accent] of combos) {
+    const sidebar = darkSidebarSurfaces(primary, accent);
+    assert.ok(sidebar, `${primary}/${accent}`);
+    const bg = parseHexColor(sidebar["--sidebar"])!;
+    const fg = parseHexColor(sidebar["--sidebar-foreground"])!;
+    const accentBg = parseHexColor(sidebar["--sidebar-accent"])!;
+    const accentFg = parseHexColor(sidebar["--sidebar-accent-foreground"])!;
+    const brandFill = parseHexColor(sidebar["--sidebar-primary"])!;
+    const brandFg = parseHexColor(sidebar["--sidebar-primary-foreground"])!;
+    const ring = parseHexColor(sidebar["--sidebar-ring"])!;
+
+    // Sidebar stays a refined dark surface (no neon glare even for bright amber/yellow/white).
+    const bgOklch = rgbToOklch(bg);
+    assert.ok(bgOklch.l < 0.22, `${primary}/${accent} sidebar stays dark (l=${bgOklch.l})`);
+    assert.ok(bgOklch.c <= 0.025, `${primary}/${accent} sidebar tint stays subtle (c=${bgOklch.c})`);
+
+    assert.ok(contrastRatio(bg, fg) >= 4.5, `${primary}/${accent} sidebar fg`);
+    assert.ok(contrastRatio(accentBg, accentFg) >= 4.5, `${primary}/${accent} sidebar accent fg`);
+    assert.ok(contrastRatio(brandFill, bg) >= 4.5, `${primary}/${accent} sidebar primary on bg`);
+    assert.ok(contrastRatio(brandFill, brandFg) >= 4.5, `${primary}/${accent} sidebar primary fg`);
+    assert.ok(contrastRatio(ring, bg) >= 3, `${primary}/${accent} sidebar ring`);
+  }
+  const cssVars = darkSidebarCssVars("#ffab01", "#18181b");
+  assert.ok(cssVars);
+  assert.ok(Object.keys(cssVars).every((key) => key.startsWith("--tint-sidebar")));
+  const theme = companyThemeVars("#ffab01", "#18181b");
+  assert.ok(theme?.["--tint-sidebar"]);
+  assert.equal(darkSidebarCssVars("nope", "#18181b"), null);
 });

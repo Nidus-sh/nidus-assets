@@ -7,6 +7,7 @@ import { useMutation, useQuery } from "convex/react";
 import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { HardwareForecast } from "~/components/hardware-forecast";
 import { PageSkeleton } from "~/components/loading";
 import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
@@ -17,7 +18,7 @@ import { ReceiptStatusBadge } from "~/components/receipts";
 import { useScoped } from "~/components/scope-notice";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -51,6 +52,7 @@ function BudgetsPage() {
   const summary = useQuery(api.fiscal.budgets, allowed && !forecast ? { fiscalYear: year } : "skip");
   const remove = useMutation(api.fiscal.deleteBudget);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [removingBudget, setRemovingBudget] = useState<{ id: Id<"costCenterBudgets">; costCenter: string } | null>(null);
 
   if (forecast && allowed) return <HardwareForecast year={year} />;
   if (access === undefined || (allowed && summary === undefined)) {
@@ -245,11 +247,12 @@ function BudgetsPage() {
                             {row.budgetId ? (
                               <DropdownMenuItem
                                 variant="destructive"
-                                onSelect={() => {
-                                  void remove({ budgetId: row.budgetId as Id<"costCenterBudgets"> })
-                                    .then(() => toast.success(`Removed the ${row.costCenter} budget.`))
-                                    .catch((error: unknown) => toast.error(readConvexError(error, "Could not remove the budget.")));
-                                }}
+                                onSelect={() =>
+                                  setRemovingBudget({
+                                    id: row.budgetId as Id<"costCenterBudgets">,
+                                    costCenter: row.costCenter,
+                                  })
+                                }
                               >
                                 <Trash2 />
                                 Remove budget
@@ -268,30 +271,32 @@ function BudgetsPage() {
       </TableFrame>
 
       {summary.projectBudgets.length > 0 ? (
-        <TableFrame>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Project budget</TableHead>
-                <TableHead>Cost center</TableHead>
-                <TableHead className="text-right">Budget</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {summary.projectBudgets.map((project) => (
-                <TableRow key={project.id}>
-                  <TableCell>
-                    <Link to="/projects/$projectId" params={{ projectId: project.id }} className="font-medium text-primary hover:underline">
-                      {project.name}
-                    </Link>
-                  </TableCell>
-                  <TableCell>{project.costCenter}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatMinor(project.budgetMinor, project.currency)}</TableCell>
+        <Section title="Project budgets">
+          <TableFrame>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Project budget</TableHead>
+                  <TableHead>Cost center</TableHead>
+                  <TableHead className="text-right">Budget</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableFrame>
+              </TableHeader>
+              <TableBody>
+                {summary.projectBudgets.map((project) => (
+                  <TableRow key={project.id}>
+                    <TableCell>
+                      <Link to="/projects/$projectId" params={{ projectId: project.id }} className="font-medium text-primary hover:underline">
+                        {project.name}
+                      </Link>
+                    </TableCell>
+                    <TableCell>{project.costCenter}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatMinor(project.budgetMinor, project.currency)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableFrame>
+        </Section>
       ) : null}
 
       {hasSales ? (
@@ -374,6 +379,32 @@ function BudgetsPage() {
           </p>
         ) : null}
       </div>
+
+      <ConfirmDialog
+        open={removingBudget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemovingBudget(null);
+        }}
+        destructive
+        title="Remove budget?"
+        description={
+          removingBudget
+            ? `Remove the FY${summary.fiscalYear} budget for ${removingBudget.costCenter}? Recorded spend on assets stays unchanged.`
+            : undefined
+        }
+        confirmLabel="Remove budget"
+        onConfirm={async () => {
+          if (!removingBudget) return;
+          try {
+            await remove({ budgetId: removingBudget.id });
+            toast.success(`Removed the ${removingBudget.costCenter} budget.`);
+            setRemovingBudget(null);
+          } catch (error) {
+            toast.error(readConvexError(error, "Could not remove the budget."));
+            return false;
+          }
+        }}
+      />
 
       <Dialog open={editing !== null} onOpenChange={(open) => (open ? null : setEditing(null))}>
         <DialogContent>
@@ -466,11 +497,14 @@ function BudgetForm({
         <FieldLabel htmlFor="budget-notes">Notes (optional)</FieldLabel>
         <Input id="budget-notes" value={notes} maxLength={200} onChange={(event) => setNotes(event.target.value)} />
       </Field>
-      <div className="flex justify-end">
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onSaved}>
+          Cancel
+        </Button>
         <Button type="submit" disabled={busy}>
           Save budget
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }

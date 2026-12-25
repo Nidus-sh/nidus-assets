@@ -15,17 +15,35 @@ import {
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { Camera, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Camera, ChevronRight, Plus, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useMyAccess } from "~/components/access-gate";
+import { LocationPicker } from "~/components/catalog-pickers";
 import { CustomFieldControl, shownValue } from "~/components/category-fields";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { ItemSearchPicker } from "~/components/item-search-picker";
-import { LocationCombobox } from "~/components/location-picker";
+import { PageSkeleton, TableSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
-import { Page, PageHeader, SearchInput, Section, TableFrame, TableMessage, StatGrid, StatTile } from "~/components/page-kit";
+import {
+  FilterSelect,
+  Page,
+  PageHeader,
+  SearchInput,
+  Section,
+  SortHeader,
+  StatGrid,
+  StatTile,
+  TableFrame,
+  TableMessage,
+  Toolbar,
+  ariaSortFor,
+  clickableRow,
+  type SortState,
+} from "~/components/page-kit";
 import { ModuleOff } from "~/components/projects-kit";
 import { useScoped } from "~/components/scope-notice";
+import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -65,13 +83,54 @@ function Orders() {
   return <OrderList />;
 }
 
+type OrderStatus = keyof typeof PURCHASE_STATUS;
+type OrderSortKey = "number" | "vendor" | "costCenter" | "expectedDay" | "status" | "total";
+
+function orderStatusTone(status: OrderStatus) {
+  if (status === "received") return "good" as const;
+  if (status === "partial") return "warn" as const;
+  if (status === "ordered") return "info" as const;
+  return "muted" as const;
+}
+
 function OrderList() {
+  const navigate = useNavigate();
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<OrderStatus | "">("");
+  const [sort, setSort] = useState<SortState<OrderSortKey>>({ key: "expectedDay", direction: "desc" });
   const orders = useQuery(api.purchaseOrders.list, { search: useDebounced(search, 200) });
+
+  const visible = useMemo(() => {
+    if (!orders) return [];
+    const filtered = statusFilter ? orders.filter((row) => row.status === statusFilter) : orders;
+    const dir = sort.direction === "asc" ? 1 : -1;
+    return [...filtered].sort((left, right) => {
+      switch (sort.key) {
+        case "number":
+          return left.number.localeCompare(right.number) * dir;
+        case "vendor":
+          return left.vendor.localeCompare(right.vendor) * dir;
+        case "costCenter":
+          return left.costCenter.localeCompare(right.costCenter) * dir;
+        case "expectedDay":
+          return left.expectedDay.localeCompare(right.expectedDay) * dir;
+        case "status":
+          return PURCHASE_STATUS[left.status].localeCompare(PURCHASE_STATUS[right.status]) * dir;
+        case "total":
+          return (left.totalMinor - right.totalMinor) * dir;
+      }
+    });
+  }, [orders, statusFilter, sort]);
+
   return (
     <Page>
       <PageHeader
-        eyebrow={<Link to="/invoices">Invoices</Link>}
+        breadcrumbs={[
+          <Link key="invoices" to="/invoices" className="hover:text-foreground hover:underline">
+            Invoices
+          </Link>,
+          "Purchase orders",
+        ]}
         title="Purchase orders"
         description="Record orders before invoices arrive. Receive each delivery into a location."
         actions={
@@ -83,46 +142,101 @@ function OrderList() {
           </Button>
         }
       />
-      <SearchInput
-        label="Find purchase orders"
-        value={search}
-        onChange={setSearch}
-        placeholder="Recent vendor, cost center or exact PO number"
-        className="sm:max-w-sm"
-      />
-      <TableFrame>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              {["Purchase order", "Vendor", "Cost center", "Expected", "Status", "Total"].map((title) => (
-                <TableHead key={title}>{title}</TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {!orders?.length ? (
-              <TableMessage colSpan={6}>
-                {!orders ? "Loading…" : search ? "No matching orders." : "No purchase orders yet."}
-              </TableMessage>
-            ) : (
-              orders.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell>
-                    <Link className="font-medium underline underline-offset-4" to="/purchase-orders" search={{ order: row.id }}>
-                      {row.number}
-                    </Link>
-                  </TableCell>
-                  <TableCell>{row.vendor}</TableCell>
-                  <TableCell>{row.costCenter}</TableCell>
-                  <TableCell>{row.expectedDay}</TableCell>
-                  <TableCell>{PURCHASE_STATUS[row.status]}</TableCell>
-                  <TableCell>{formatMinor(row.totalMinor, row.currency)}</TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </TableFrame>
+      <div className="flex flex-col gap-3">
+        <Toolbar>
+          <SearchInput
+            label="Find purchase orders"
+            value={search}
+            onChange={setSearch}
+            placeholder="Recent vendor, cost center or exact PO number"
+            className="sm:max-w-sm"
+          />
+          <FilterSelect
+            ariaLabel="Status"
+            value={statusFilter}
+            onValueChange={(value) => setStatusFilter(value as OrderStatus | "")}
+            options={[
+              { value: "", label: "All statuses" },
+              ...Object.entries(PURCHASE_STATUS).map(([value, label]) => ({ value, label })),
+            ]}
+          />
+        </Toolbar>
+        <TableFrame>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead aria-sort={ariaSortFor(sort, "number")}>
+                  <SortHeader column="number" sort={sort} onSort={setSort}>
+                    Purchase order
+                  </SortHeader>
+                </TableHead>
+                <TableHead aria-sort={ariaSortFor(sort, "vendor")}>
+                  <SortHeader column="vendor" sort={sort} onSort={setSort}>
+                    Vendor
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="hidden md:table-cell" aria-sort={ariaSortFor(sort, "costCenter")}>
+                  <SortHeader column="costCenter" sort={sort} onSort={setSort}>
+                    Cost center
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="hidden sm:table-cell" aria-sort={ariaSortFor(sort, "expectedDay")}>
+                  <SortHeader column="expectedDay" sort={sort} onSort={setSort} defaultDirection="desc">
+                    Expected
+                  </SortHeader>
+                </TableHead>
+                <TableHead aria-sort={ariaSortFor(sort, "status")}>
+                  <SortHeader column="status" sort={sort} onSort={setSort}>
+                    Status
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="text-right" aria-sort={ariaSortFor(sort, "total")}>
+                  <SortHeader column="total" sort={sort} onSort={setSort} defaultDirection="desc" align="right">
+                    Total
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="w-8" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {orders === undefined ? (
+                <TableSkeleton colSpan={7} label="Loading purchase orders…" />
+              ) : visible.length === 0 ? (
+                <TableMessage colSpan={7}>
+                  {search || statusFilter ? "No matching purchase orders." : "No purchase orders yet."}
+                </TableMessage>
+              ) : (
+                visible.map((row) => (
+                  <TableRow
+                    key={row.id}
+                    {...clickableRow(() => void navigate({ to: "/purchase-orders", search: { order: row.id } }))}
+                  >
+                    <TableCell>
+                      <Link
+                        className="font-mono font-medium hover:underline"
+                        to="/purchase-orders"
+                        search={{ order: row.id }}
+                      >
+                        {row.number}
+                      </Link>
+                    </TableCell>
+                    <TableCell>{row.vendor}</TableCell>
+                    <TableCell className="hidden text-muted-foreground md:table-cell">{row.costCenter}</TableCell>
+                    <TableCell className="hidden text-muted-foreground sm:table-cell">{row.expectedDay}</TableCell>
+                    <TableCell>
+                      <ToneBadge tone={orderStatusTone(row.status)}>{PURCHASE_STATUS[row.status]}</ToneBadge>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{formatMinor(row.totalMinor, row.currency)}</TableCell>
+                    <TableCell>
+                      <ChevronRight className="size-4 text-muted-foreground" />
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TableFrame>
+      </div>
     </Page>
   );
 }
@@ -138,7 +252,12 @@ function NewOrder({ assets, stock }: { assets: boolean; stock: boolean }) {
   return (
     <Page>
       <PageHeader
-        eyebrow={<Link to="/purchase-orders">Purchase orders</Link>}
+        breadcrumbs={[
+          <Link key="po" to="/purchase-orders" className="hover:text-foreground hover:underline">
+            Purchase orders
+          </Link>,
+          "New purchase order",
+        ]}
         title="New purchase order"
         description="This records the order in Nidus. Send it to your vendor separately."
       />
@@ -299,28 +418,48 @@ function Detail({ id }: { id: Id<"purchaseOrders"> }) {
   const order = useQuery(api.purchaseOrders.get, { orderId: id });
   const cancel = useMutation(api.purchaseOrders.cancel);
   const [receiving, setReceiving] = useState(false);
-  if (!order) return <Page>Loading order…</Page>;
+  if (!order) return <PageSkeleton variant="detail" label="Loading order…" />;
   const open = order.status === "ordered" || order.status === "partial";
   return (
     <Page>
       <PageHeader
-        eyebrow={<Link to="/purchase-orders">Purchase orders</Link>}
+        breadcrumbs={[
+          <Link key="po" to="/purchase-orders" className="hover:text-foreground hover:underline">
+            Purchase orders
+          </Link>,
+          order.number,
+        ]}
         title={order.number}
-        description={order.vendor}
+        description={
+          <span className="mt-1 flex flex-wrap items-center gap-2">
+            <ToneBadge tone={orderStatusTone(order.status)}>{PURCHASE_STATUS[order.status]}</ToneBadge>
+            <span>{order.vendor}</span>
+          </span>
+        }
         actions={
           <>
             {order.status === "ordered" && !order.invoiceId ? (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  if (window.confirm("Cancel this purchase order?"))
-                    void cancel({ orderId: id, revision: order.revision }).catch((error) =>
-                      toast.error(readConvexError(error, "Could not cancel.")),
-                    );
+              <ConfirmDialog
+                trigger={
+                  <Button type="button" variant="outline">
+                    Cancel order
+                  </Button>
+                }
+                title={`Cancel purchase order ${order.number}?`}
+                description="This marks the purchase order as cancelled. You will not be able to receive deliveries against it."
+                confirmLabel="Cancel order"
+                cancelLabel="Keep order"
+                destructive
+                onConfirm={async () => {
+                  try {
+                    await cancel({ orderId: id, revision: order.revision });
+                    toast.success("Purchase order cancelled.");
+                  } catch (error) {
+                    toast.error(readConvexError(error, "Could not cancel."));
+                    return false;
+                  }
                 }}
-              >
-                Cancel order
-              </Button>
+              />
             ) : null}
             {open && !receiving ? <Button onClick={() => setReceiving(true)}>Receive delivery</Button> : null}
           </>
@@ -336,9 +475,11 @@ function Detail({ id }: { id: Id<"purchaseOrders"> }) {
         <Table>
           <TableHeader>
             <TableRow>
-              {["Item", "Unit cost", "Ordered", "Received", "Remaining"].map((label) => (
-                <TableHead key={label}>{label}</TableHead>
-              ))}
+              <TableHead>Item</TableHead>
+              <TableHead className="text-right">Unit cost</TableHead>
+              <TableHead className="text-right">Ordered</TableHead>
+              <TableHead className="text-right">Received</TableHead>
+              <TableHead className="text-right">Remaining</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -348,10 +489,10 @@ function Detail({ id }: { id: Id<"purchaseOrders"> }) {
                   {line.sku ? `${line.sku} · ` : ""}
                   {line.name}
                 </TableCell>
-                <TableCell>{formatMinor(line.unitCostMinor, order.currency)}</TableCell>
-                <TableCell>{line.quantity}</TableCell>
-                <TableCell>{line.received}</TableCell>
-                <TableCell>{line.quantity - line.received}</TableCell>
+                <TableCell className="text-right tabular-nums">{formatMinor(line.unitCostMinor, order.currency)}</TableCell>
+                <TableCell className="text-right tabular-nums">{line.quantity}</TableCell>
+                <TableCell className="text-right tabular-nums">{line.received}</TableCell>
+                <TableCell className="text-right tabular-nums">{line.quantity - line.received}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -423,9 +564,10 @@ function Receive({ order, close }: { order: Order; close: () => void }) {
       title="Receive delivery"
       description={`Leave missing items blank. Scan or enter one serial per device. Nidus generates asset tags. Receive up to ${DELIVERY_ASSET_LIMIT} devices at a time.`}
     >
-      <LocationCombobox
+      <LocationPicker
         ariaLabel="Delivery location"
         locations={locations?.locations ?? []}
+        loading={locations === undefined}
         value={location}
         onValueChange={setLocation}
       />

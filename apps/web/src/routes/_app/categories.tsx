@@ -17,21 +17,26 @@ import {
   Page,
   PageHeader,
   SearchInput,
+  SortHeader,
   StatGrid,
   StatTile,
   TableFrame,
   TableMessage,
   Toolbar,
+  ariaSortFor,
   clickableRow,
+  type SortState,
 } from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 
 export const Route = createFileRoute("/_app/categories")({
+  head: () => ({ meta: [{ title: "Categories · Nidus" }] }),
   component: CategoriesRoute,
 });
 
@@ -41,6 +46,7 @@ function CategoriesRoute() {
 }
 
 const KIND_TONES = { asset: "info", stock: "good", both: "neutral" } as const;
+type CategorySortKey = "name" | "kind";
 
 function CategoriesPage() {
   const categories = useQuery(api.categories.list, { includeArchived: false });
@@ -48,12 +54,19 @@ function CategoriesPage() {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<CategoryKind | "">("");
+  const [sort, setSort] = useState<SortState<CategorySortKey>>({ key: "name", direction: "asc" });
   const rows = categories?.categories ?? [];
   const term = search.trim().toLowerCase();
-  const visible = rows
+  const filtered = rows
     .filter((row) => !kind || row.kind === kind)
-    .filter((row) => !term || row.name.toLowerCase().includes(term))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .filter((row) => !term || row.name.toLowerCase().includes(term));
+  const visible = [...filtered].sort((left, right) => {
+    const cmp =
+      sort.key === "name"
+        ? left.name.localeCompare(right.name)
+        : CATEGORY_KIND_LABELS[left.kind].localeCompare(CATEGORY_KIND_LABELS[right.kind]);
+    return sort.direction === "asc" ? cmp : -cmp;
+  });
   const count = (value: CategoryKind) => rows.filter((row) => row.kind === value).length;
   const pick = (value: CategoryKind) => setKind((now) => (now === value ? "" : value));
 
@@ -78,65 +91,102 @@ function CategoriesPage() {
         }
       />
 
-      <StatGrid>
-        <StatTile label="Categories" value={categories ? rows.length : null} onClick={() => setKind("")} active={kind === ""} />
-        <StatTile label="Asset" value={categories ? count("asset") : null} onClick={() => pick("asset")} active={kind === "asset"} />
-        <StatTile label="Stock" value={categories ? count("stock") : null} onClick={() => pick("stock")} active={kind === "stock"} />
-        <StatTile label="Both" value={categories ? count("both") : null} onClick={() => pick("both")} active={kind === "both"} />
-      </StatGrid>
+      <Tabs defaultValue="categories" className="gap-6">
+        <TabsList>
+          <TabsTrigger value="categories">Categories</TabsTrigger>
+          <TabsTrigger value="fields">Custom fields</TabsTrigger>
+        </TabsList>
 
-      <div className="flex flex-col gap-3">
-        <Toolbar>
-          <SearchInput value={search} onChange={setSearch} placeholder="Search categories" />
-        </Toolbar>
-        <TableFrame>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Used for</TableHead>
-                <TableHead className="w-8" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {categories === undefined ? (
-                <TableSkeleton colSpan={3} label="Loading categories…" />
-              ) : visible.length === 0 ? (
-                <TableMessage colSpan={3}>
-                  {rows.length === 0 ? (
-                    <>
-                      No categories yet.{" "}
-                      <Link to="/categories/templates" className="text-primary hover:underline">
-                        Start from a template
-                      </Link>
-                      .
-                    </>
-                  ) : (
-                    "No category matches these filters."
-                  )}
-                </TableMessage>
-              ) : (
-                visible.map((category) => (
-                  <TableRow key={category.id} {...clickableRow(() => void navigate({ to: "/categories/$categoryId", params: { categoryId: category.id } }))}>
-                    <TableCell>
-                      <div className="font-medium">{category.name}</div>
-                      {category.description ? (
-                        <div className="truncate text-xs text-muted-foreground">{category.description}</div>
-                      ) : null}
-                    </TableCell>
-                    <TableCell>
-                      <ToneBadge tone={KIND_TONES[category.kind]}>{CATEGORY_KIND_LABELS[category.kind]}</ToneBadge>
-                    </TableCell>
-                    <TableCell>
-                      <ChevronRight className="size-4 text-muted-foreground" />
-                    </TableCell>
+        <TabsContent value="categories" className="flex flex-col gap-6">
+          <StatGrid>
+            <StatTile label="Categories" value={categories ? rows.length : null} onClick={() => setKind("")} active={kind === ""} />
+            <StatTile label="Asset" value={categories ? count("asset") : null} onClick={() => pick("asset")} active={kind === "asset"} />
+            <StatTile label="Stock" value={categories ? count("stock") : null} onClick={() => pick("stock")} active={kind === "stock"} />
+            <StatTile label="Both" value={categories ? count("both") : null} onClick={() => pick("both")} active={kind === "both"} />
+          </StatGrid>
+
+          <div className="flex flex-col gap-3">
+            <Toolbar>
+              <SearchInput value={search} onChange={setSearch} placeholder="Search categories" />
+            </Toolbar>
+            <TableFrame>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead aria-sort={ariaSortFor(sort, "name")}>
+                      <SortHeader column="name" sort={sort} onSort={setSort}>
+                        Name
+                      </SortHeader>
+                    </TableHead>
+                    <TableHead aria-sort={ariaSortFor(sort, "kind")}>
+                      <SortHeader column="kind" sort={sort} onSort={setSort}>
+                        Used for
+                      </SortHeader>
+                    </TableHead>
+                    <TableHead className="w-8" />
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </TableFrame>
-      </div>
+                </TableHeader>
+                <TableBody>
+                  {categories === undefined ? (
+                    <TableSkeleton colSpan={3} label="Loading categories…" />
+                  ) : visible.length === 0 ? (
+                    <TableMessage colSpan={3}>
+                      {rows.length === 0 ? (
+                        <>
+                          No categories yet.{" "}
+                          <Link to="/categories/templates" className="text-primary hover:underline">
+                            Start from a template
+                          </Link>
+                          .
+                        </>
+                      ) : (
+                        "No category matches these filters."
+                      )}
+                    </TableMessage>
+                  ) : (
+                    visible.map((category) => (
+                      <TableRow
+                        key={category.id}
+                        {...clickableRow(
+                          () => void navigate({ to: "/categories/$categoryId", params: { categoryId: category.id } }),
+                          `Open ${category.name}`,
+                        )}
+                      >
+                        <TableCell>
+                          <div>
+                            <Link
+                              to="/categories/$categoryId"
+                              params={{ categoryId: category.id }}
+                              className="font-medium hover:underline"
+                            >
+                              {category.name}
+                            </Link>
+                          </div>
+                          {category.description ? (
+                            <div className="truncate text-xs text-muted-foreground">{category.description}</div>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
+                          <ToneBadge tone={KIND_TONES[category.kind]}>{CATEGORY_KIND_LABELS[category.kind]}</ToneBadge>
+                        </TableCell>
+                        <TableCell>
+                          <ChevronRight className="size-4 text-muted-foreground" />
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </TableFrame>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="fields" className="flex flex-col gap-6">
+          <FieldAdmin />
+          <FieldReports kind="categories" />
+          <FieldReports kind="assetModels" />
+        </TabsContent>
+      </Tabs>
 
       <Dialog open={creating} onOpenChange={setCreating}>
         <DialogContent>
@@ -147,9 +197,6 @@ function CategoriesPage() {
           <CreateCategoryForm onCreated={() => setCreating(false)} />
         </DialogContent>
       </Dialog>
-      <FieldReports kind="categories" />
-      <FieldReports kind="assetModels" />
-      <FieldAdmin />
     </Page>
   );
 }
@@ -192,11 +239,14 @@ function CreateCategoryForm({ onCreated }: { onCreated: () => void }) {
           ) : null}
         </Field>
       </div>
-      <div className="flex justify-end">
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCreated}>
+          Cancel
+        </Button>
         <Button type="submit" disabled={busy}>
           Create category
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }

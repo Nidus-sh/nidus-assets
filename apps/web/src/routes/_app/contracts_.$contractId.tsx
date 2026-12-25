@@ -7,6 +7,7 @@ import { useMutation, useQuery } from "convex/react";
 import { Archive, ArchiveRestore, Pencil } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { ContractForm, type ContractDraft } from "~/components/contract-form";
 import { ItemSearchPicker } from "~/components/item-search-picker";
 import { minorToCostText } from "~/components/license-form";
@@ -40,6 +41,7 @@ function ContractDetail() {
   const addAssets = useMutation(api.contracts.addAssets);
   const removeAsset = useMutation(api.contracts.removeAsset);
   const [editing, setEditing] = useState(false);
+  const [removingAsset, setRemovingAsset] = useState<{ linkId: Id<"contractAssets">; assetTag: string } | null>(null);
 
   if (data === undefined) return <PageSkeleton variant="detail" label="Loading contract…" />;
   const { contract, assets, canManage } = data;
@@ -61,7 +63,12 @@ function ContractDetail() {
   return (
     <Page>
       <PageHeader
-        eyebrow={<Link to="/contracts">Contracts</Link>}
+        breadcrumbs={[
+          <Link key="contracts" to="/contracts" className="hover:text-foreground hover:underline">
+            Contracts
+          </Link>,
+          contract.name,
+        ]}
         title={contract.name}
         description={[contract.vendor, CONTRACT_KIND_LABELS[contract.kind], contract.reference].filter(Boolean).join(" · ")}
         actions={
@@ -155,11 +162,7 @@ function ContractDetail() {
                           type="button"
                           size="sm"
                           variant="ghost"
-                          onClick={() =>
-                            void removeAsset({ linkId: asset.linkId })
-                              .then(() => toast.success(`${asset.assetTag} removed.`))
-                              .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not remove the asset.")))
-                          }
+                          onClick={() => setRemovingAsset({ linkId: asset.linkId, assetTag: asset.assetTag })}
                         >
                           Remove
                         </Button>
@@ -180,6 +183,27 @@ function ContractDetail() {
           {editing ? <ContractForm contractId={id} initial={draft} onDone={() => setEditing(false)} /> : null}
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={removingAsset !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemovingAsset(null);
+        }}
+        destructive
+        title="Remove asset from contract?"
+        description={removingAsset ? `Remove ${removingAsset.assetTag} from ${contract.name}?` : undefined}
+        confirmLabel="Remove asset"
+        onConfirm={async () => {
+          if (!removingAsset) return;
+          try {
+            await removeAsset({ linkId: removingAsset.linkId });
+            toast.success(`${removingAsset.assetTag} removed.`);
+            setRemovingAsset(null);
+          } catch (caught) {
+            toast.error(readConvexError(caught, "Could not remove the asset."));
+            return false;
+          }
+        }}
+      />
       <RecordFields key={contractId} kind="contracts" id={contractId} />
     </Page>
   );

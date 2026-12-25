@@ -4,18 +4,20 @@ import { formatMinor, readConvexError } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
-import { HeaderSkeleton, SectionSkeleton, StatsSkeleton } from "~/components/loading";
+import { PageSkeleton } from "~/components/loading";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
 import { OnboardingChecklist } from "~/components/onboarding-checklist";
 import { PendingReceiptsPrompt } from "~/components/receipts";
 import { ProjectWorkCards } from "~/components/project-work-cards";
-import { ChevronRight, Settings2 } from "lucide-react";
+import { ChevronRight, MoreHorizontal, Settings2, Sparkles } from "lucide-react";
 import { Page, PageHeader, Section, StatGrid, StatTile } from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
 import { cn } from "~/lib/utils";
 
 export const Route = createFileRoute("/_app/dashboard")({
+  head: () => ({ meta: [{ title: "Dashboard · Nidus" }] }),
   component: DashboardPage,
 });
 
@@ -44,20 +46,7 @@ function DashboardPage() {
     (access?.permissions.includes("acknowledgments.respond") === true && pending === undefined) ||
     (access?.permissions.includes("notifications.read") === true && delivery === undefined);
   if (!access || access.status !== "allowed" || !access.user || dashboard === undefined || sectionsLoading) {
-    return (
-      <div role="status" aria-busy="true" className="flex flex-col gap-6">
-        <span className="sr-only">Loading your dashboard</span>
-        <HeaderSkeleton actions={1} />
-        <StatsSkeleton />
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-          <div className="flex flex-col gap-6">
-            <SectionSkeleton lines={4} />
-            <SectionSkeleton lines={3} />
-          </div>
-          <SectionSkeleton lines={5} />
-        </div>
-      </div>
-    );
+    return <PageSkeleton variant="detail" label="Loading your dashboard…" />;
   }
 
   const visible = dashboard.cards.filter((card) => card.available && !card.hidden);
@@ -74,6 +63,15 @@ function DashboardPage() {
     shows("integrations") && openIntegrations.length > 0,
   ].some(Boolean);
 
+  const hasAlerts = (dashboard.alertSummary?.unread ?? 0) > 0 || (dashboard.alertSummary?.latest.length ?? 0) > 0;
+  const triggerLoadSample = () => {
+    void loadSample({})
+      .then((result) =>
+        toast.success(result.created > 0 ? "Sample alerts are in your inbox." : "Sample alerts were already loaded."),
+      )
+      .catch((error: unknown) => toast.error(readConvexError(error, "Could not load sample alerts.")));
+  };
+
   return (
     <Page>
       <PageHeader
@@ -85,28 +83,27 @@ function DashboardPage() {
         }
         actions={
           <>
-            {delivery?.mode === "fixtures" ? (
-              <Button
-                type="button"
-                variant="outline"
-                title="Sample alerts stay in this company and do not call email or Teams."
-                onClick={() => {
-                  void loadSample({})
-                    .then((result) =>
-                      toast.success(result.created > 0 ? "Sample alerts are in your inbox." : "Sample alerts were already loaded."),
-                    )
-                    .catch((error: unknown) => toast.error(readConvexError(error, "Could not load sample alerts.")));
-                }}
-              >
-                Load sample alerts
-              </Button>
-            ) : null}
             <Button asChild variant="outline">
               <Link to="/profile" hash="dashboard">
                 <Settings2 />
                 Customize
               </Link>
             </Button>
+            {delivery?.mode === "fixtures" ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="outline" size="icon" aria-label="More actions">
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={triggerLoadSample}>
+                    <Sparkles />
+                    Load sample alerts
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
           </>
         }
       />
@@ -123,8 +120,16 @@ function DashboardPage() {
       {shows("asset_kpis") && kpis ? (
         <StatGrid>
           <StatTile label="Active assets" value={kpis.active} onClick={() => void navigate({ to: "/assets" })} />
-          <StatTile label="Assigned" value={kpis.assigned} onClick={() => void navigate({ to: "/assets" })} />
-          <StatTile label="In stock" value={kpis.inStock} onClick={() => void navigate({ to: "/assets" })} />
+          <StatTile
+            label="Assigned"
+            value={kpis.assigned}
+            onClick={() => void navigate({ to: "/assets", search: { status: "assigned" } })}
+          />
+          <StatTile
+            label="In stock"
+            value={kpis.inStock}
+            onClick={() => void navigate({ to: "/assets", search: { status: "in_stock" } })}
+          />
           <StatTile
             label="Missing from source"
             value={kpis.sourceAbsent}
@@ -138,9 +143,19 @@ function DashboardPage() {
         <div className="flex min-w-0 flex-col gap-6">
           {tasks.length > 0 ? (
             <Section title="Needs attention">
-              <ul className="divide-y rounded-lg border">
+              <ul className="divide-y rounded-lg border bg-card text-card-foreground">
                 {tasks.map((task) => {
-                  const linked = task.href === "/inventory" || task.href === "/discovery" || task.href === "/support";
+                  const href =
+                    task.href === "/inventory" || task.href === "/discovery" || task.href === "/support"
+                      ? task.href
+                      : task.key === "discovery"
+                        ? "/discovery"
+                        : task.key === "reviews"
+                          ? "/support"
+                          : task.key === "discrepancies"
+                            ? "/inventory"
+                            : null;
+                  const linked = href !== null;
                   const body = (
                     <>
                       <span
@@ -157,13 +172,16 @@ function DashboardPage() {
                           {linked ? "Open to review" : "Shown above when it is yours to sign"}
                         </span>
                       </span>
-                      {linked ? <ChevronRight className="size-4 text-muted-foreground" /> : null}
+                      {linked ? <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> : null}
                     </>
                   );
                   return (
                     <li key={task.key}>
                       {linked ? (
-                        <Link to={task.href as "/inventory"} className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-accent/50">
+                        <Link
+                          to={href}
+                          className="flex items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-accent/50"
+                        >
                           {body}
                         </Link>
                       ) : (
@@ -180,11 +198,31 @@ function DashboardPage() {
             <Section
               title="Alerts"
               description={`${dashboard.alertSummary.unread} unread, ${dashboard.alertSummary.urgentUnread} urgent`}
+              actions={
+                access.permissions.includes("notifications.read") ? (
+                  <Button asChild variant="ghost" size="sm">
+                    <Link to="/inbox">Open inbox</Link>
+                  </Button>
+                ) : null
+              }
             >
               {dashboard.alertSummary.latest.length === 0 ? (
-                <p className="rounded-lg border px-4 py-6 text-center text-sm text-muted-foreground">No unread alerts.</p>
+                <div className="flex flex-col items-center gap-3 rounded-lg border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
+                  <p>No unread alerts.</p>
+                  {delivery?.mode === "fixtures" && !hasAlerts ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      title="Sample alerts stay in this company and do not call email or Teams."
+                      onClick={triggerLoadSample}
+                    >
+                      Load sample alerts
+                    </Button>
+                  ) : null}
+                </div>
               ) : (
-                <ul className="divide-y rounded-lg border">
+                <ul className="divide-y rounded-lg border bg-card text-card-foreground">
                   {dashboard.alertSummary.latest.map((alert) => (
                     <li key={alert.id} className="flex items-center gap-3 px-4 py-3 text-sm">
                       <span

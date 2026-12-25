@@ -1,8 +1,8 @@
 import { Check, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Badge } from "~/components/ui/badge";
+import { SettingsSection } from "~/components/settings-section";
+import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Spinner } from "~/components/ui/spinner";
 import { brandCssVars, parseHexColor, toHex } from "~/lib/brand-theme";
 import {
@@ -75,18 +75,18 @@ export function LogoColorSuggestions({
     state.status === "ready" ? suggestLogoBackground(state.palette.tones, logoBackground) : null;
 
   return (
-    <Card data-testid="logo-color-suggestions">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
+    <SettingsSection
+      card
+      data-testid="logo-color-suggestions"
+      title={
+        <span className="flex items-center gap-2">
           <Sparkles className="size-4 text-muted-foreground" aria-hidden="true" />
           Suggested from your logo
-        </CardTitle>
-        <CardDescription>
-          Color pairs picked from the logo and adjusted to pass WCAG AA. Apply fills the fields above; nothing is saved
-          until you click Save branding.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+        </span>
+      }
+      description="Color pairs picked from the logo and adjusted to pass WCAG AA. Apply fills the fields above; nothing is saved until you click Save branding."
+    >
+      <div className="flex flex-col gap-3">
         {!logoUrl ? (
           <p className="text-sm text-muted-foreground">Upload a logo to get color suggestions.</p>
         ) : state.status === "loading" ? (
@@ -140,8 +140,8 @@ export function LogoColorSuggestions({
             ) : null}
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </SettingsSection>
   );
 }
 
@@ -187,13 +187,12 @@ function SuggestionRow({
           </p>
         </div>
         {suggestion.aa ? (
-          <Badge
-            variant="outline"
+          <span
             title={`Text contrast at least ${worst.toFixed(1)}:1 in light and dark mode`}
             data-testid="aa-badge"
           >
-            AA
-          </Badge>
+            <ToneBadge tone="good">AA</ToneBadge>
+          </span>
         ) : null}
         <Button
           type="button"

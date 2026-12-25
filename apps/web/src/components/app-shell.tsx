@@ -1,8 +1,7 @@
 import { MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
-import type { CSSProperties, ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useCanGoBack, useRouter, useRouterState } from "@tanstack/react-router";
-import { Bug, ChevronDown, Compass, ChevronLeft, ChevronsUpDown, CircleHelp, Ellipsis, LogOut, MonitorPlay, Smartphone, UserRound } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Bug, ChevronDown, Compass, ChevronLeft, ChevronsUpDown, CircleHelp, Ellipsis, LogOut, MonitorPlay, Settings, Smartphone, UserRound } from "lucide-react";
 import { ConnectionNotice } from "~/components/connection-notice";
 import { useScoped } from "~/components/scope-notice";
 import { ThemeMenuGroup, useThemeChoice } from "~/components/theme-toggle";
@@ -44,9 +43,11 @@ import { useCompanyTheme } from "~/hooks/use-company-theme";
 import { useCompanyFavicon } from "~/hooks/use-company-favicon";
 import {
   activeNavLabel,
+  adminLandingPath,
   mobileBackTarget,
   mobileTabItems,
   navSections,
+  routeBreadcrumbs,
   visibleNavItems,
   type NavItem,
   type NavPath,
@@ -54,8 +55,8 @@ import {
 } from "~/lib/navigation";
 import { useCompanyModules } from "~/lib/features";
 import { GlobalSearchProvider, SearchTrigger } from "~/components/global-search";
-import { AskNidusProvider } from "~/components/ask-nidus-chat";
-import { InboxBellButton, InboxNavBadge } from "~/components/inbox-badge";
+import { AskNidusProvider, AskNidusTrigger } from "~/components/ask-nidus-chat";
+import { InboxBellButton } from "~/components/inbox-badge";
 import { DemoExitDialog, demoFeedbackSent } from "~/components/demo-exit-dialog";
 import { DemoTourCard, useDemoTour } from "~/components/demo-tour";
 import { InstallAppMenuItem, IosInstallDialog, useInstallAction } from "~/components/pwa";
@@ -129,6 +130,7 @@ export function AppShell({
   const { install, hintOpen, setHintOpen } = useInstallAction();
   const tabs = mobileTabItems(visible);
   const sections = navSections(visible);
+  const searchSections = navSections(visible, { includeAdmin: true, includeInbox: true });
   const appTitle = company?.brandName ?? "Nidus";
   const isDemo = demo;
   const [demoExitOpen, setDemoExitOpen] = useState(false);
@@ -140,8 +142,23 @@ export function AppShell({
   const tourPath = tour.step && tour.index > 0 && tour.index < tour.steps.length - 1 ? tour.step.path : null;
   // In the desktop app the sidebar is flush with the window and the page is an inset card.
   const desktopKind = useDesktopKind();
+  const breadcrumbs = useMemo(
+    () =>
+      routeBreadcrumbs(pathname, visible, {
+        adminLanding: adminLandingPath(company?.ssoAddonEnabled),
+      }),
+    [pathname, visible, company?.ssoAddonEnabled],
+  );
   const pageTitle =
-    pathname === "/profile" ? "Profile" : pathname === "/get-apps" ? "Get apps" : pathname === "/bug-reports" ? "Report a bug" : (activeNavLabel(pathname, visible) ?? company?.brandName ?? "Nidus");
+    breadcrumbs[breadcrumbs.length - 1]?.label ??
+    activeNavLabel(pathname, visible) ??
+    company?.brandName ??
+    "Nidus";
+  const primaryBrand = company?.brandName?.trim() || company?.name?.trim() || "Nidus";
+  const secondaryBrandName =
+    company?.name?.trim() && company.name.trim().toLowerCase() !== primaryBrand.toLowerCase()
+      ? company.name.trim()
+      : null;
 
   // iOS reads this when "Add to Home Screen" is tapped, so the icon label is the company brand.
   useEffect(() => {
@@ -156,45 +173,45 @@ export function AppShell({
 
   return (
     <SidebarProvider className={cn(brand && "brand-tint", desktopKind && "desktop-shell")} style={brand ? (brand as CSSProperties) : undefined}>
-      <GlobalSearchProvider sections={sections} permissions={permissions}>
+      <GlobalSearchProvider sections={searchSections} permissions={permissions}>
       <AskNidusProvider permissions={permissions} userId={email ?? displayName}>
       <DesktopIntegration canReadAlerts={permissions.includes("notifications.read")} />
       <Sidebar collapsible="icon" variant={desktopKind ? "inset" : "floating"}>
-        <SidebarHeader>
-          <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
-            <SidebarMenu className="min-w-0 flex-1 group-data-[collapsible=icon]:flex-none">
+        <SidebarHeader className="md:pb-1">
+          <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton asChild size="lg" tooltip={company?.brandName ?? "Nidus"}>
+              <SidebarMenuButton asChild size="lg" tooltip={primaryBrand} className="group-data-[collapsible=icon]:mx-auto">
                 <Link to="/dashboard">
                   <CompanyLogo
                     className="size-8"
                     logoUrl={company?.logoUrl}
                     backgroundColor={company?.logoBackgroundColor}
-                    fallback={(company?.brandName ?? "IT").slice(0, 2).toUpperCase()}
+                    fallback={primaryBrand.slice(0, 2).toUpperCase()}
                     fallbackClassName="bg-sidebar-primary text-sidebar-primary-foreground"
                   />
                   <span className="grid flex-1 text-left leading-tight">
-                    <span className="truncate font-mono text-[11px] tracking-[0.18em] text-sidebar-primary uppercase">
-                      {company?.brandName ?? "Nidus"}
-                    </span>
-                    <span className="truncate text-sm font-medium">{company?.name ?? "Asset operations"}</span>
+                    <span className="truncate text-sm font-semibold">{primaryBrand}</span>
+                    {secondaryBrandName ? (
+                      <span className="truncate text-xs text-sidebar-foreground/70">{secondaryBrandName}</span>
+                    ) : null}
                   </span>
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>
-            </SidebarMenu>
-            {/* In the desktop app the toggle sits in the page header instead, as in shadcn's inset layout. */}
-            {desktopKind ? null : <SidebarTrigger className="shrink-0 max-md:size-10" aria-label="Toggle navigation" />}
-          </div>
-          <SidebarSearch />
+          </SidebarMenu>
         </SidebarHeader>
-        <SidebarContent>
-          {sections.map((section) => (
-            <NavSectionGroup key={section.key} section={section} pathname={pathname} tourPath={tourPath} />
-          ))}
-        </SidebarContent>
+        <SidebarNavContent sections={sections} mobileTabs={tabs} pathname={pathname} tourPath={tourPath} />
         <SidebarFooter>
-          <UserMenu displayName={displayName} email={email} roles={roles} pathname={pathname} isDemo={isDemo} onExitDemo={requestDemoExit} onInstall={() => void install()} />
+          <UserMenu
+            displayName={displayName}
+            email={email}
+            roles={roles}
+            pathname={pathname}
+            isDemo={isDemo}
+            adminTo={permissions.includes("admin.access") ? adminLandingPath(company?.ssoAddonEnabled) : null}
+            onExitDemo={requestDemoExit}
+            onInstall={() => void install()}
+          />
         </SidebarFooter>
       </Sidebar>
       <CloseMobileNavOnNavigate pathname={pathname} />
@@ -207,33 +224,44 @@ export function AppShell({
           title={pageTitle}
           companyName={company ? company.name : "Organization sign-in"}
         />
-        {desktopKind ? (
-          <header className="desktop-page-header hidden h-12 shrink-0 items-center gap-2 border-b px-4 md:flex">
-            <SidebarTrigger className="-ml-1" aria-label="Toggle navigation" />
-            <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
-            <Breadcrumb>
-              <BreadcrumbList>
-                <BreadcrumbItem>
-                  <BreadcrumbLink asChild>
-                    <Link to="/dashboard">{company?.name ?? "Nidus"}</Link>
-                  </BreadcrumbLink>
-                </BreadcrumbItem>
-                <BreadcrumbSeparator />
-                <BreadcrumbItem>
-                  <BreadcrumbPage>{pageTitle}</BreadcrumbPage>
-                </BreadcrumbItem>
-              </BreadcrumbList>
-            </Breadcrumb>
-          </header>
-        ) : (
-          <div className="hidden px-4 pt-4 md:block md:px-6">
-            <p className="truncate text-xs text-muted-foreground">
-              {company ? company.name : "Organization sign-in"}
-            </p>
+        <header className="desktop-page-header sticky top-0 z-20 hidden h-12 shrink-0 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:flex">
+          <SidebarTrigger className="-ml-1 shrink-0" aria-label="Toggle navigation" />
+          <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
+          <Breadcrumb className="min-w-0">
+            <BreadcrumbList className="flex-nowrap">
+              <BreadcrumbItem className="min-w-0">
+                <BreadcrumbLink asChild className="truncate">
+                  <Link to="/dashboard">{company?.name ?? "Nidus"}</Link>
+                </BreadcrumbLink>
+              </BreadcrumbItem>
+              {breadcrumbs.map((crumb, index) => {
+                const isLast = index === breadcrumbs.length - 1;
+                return (
+                  <Fragment key={`${crumb.label}-${index}`}>
+                    <BreadcrumbSeparator className="shrink-0" />
+                    <BreadcrumbItem className="min-w-0">
+                      {!isLast && crumb.to ? (
+                        <BreadcrumbLink asChild className="truncate">
+                          <Link to={crumb.to}>{crumb.label}</Link>
+                        </BreadcrumbLink>
+                      ) : (
+                        <BreadcrumbPage className="truncate">{crumb.label}</BreadcrumbPage>
+                      )}
+                    </BreadcrumbItem>
+                  </Fragment>
+                );
+              })}
+            </BreadcrumbList>
+          </Breadcrumb>
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            <SearchTrigger variant="header" />
+            <AskNidusTrigger />
+            {permissions.includes("notifications.read") ? <InboxBellButton size="desktop" /> : null}
           </div>
-        )}
-        <div className="flex-1 px-4 pt-3 pb-6 max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:pl-[max(1rem,env(safe-area-inset-left))] md:px-6">
+        </header>
+        <div className="flex-1 px-4 pt-4 pb-6 max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pb-[calc(7rem+env(safe-area-inset-bottom))] max-md:pl-[max(1rem,env(safe-area-inset-left))] md:px-6">
           {isDemo ? <DemoBanner onExit={requestDemoExit} onTour={tour.step ? null : tour.start} /> : null}
+          {isDemo ? <DemoTourCard tour={tour} pathname={pathname} /> : null}
           <ConnectionNotice />
           <DesktopUpdateBanner />
           <PaymentBanner />
@@ -242,7 +270,6 @@ export function AppShell({
           <MyColorsContext.Provider value={myColors}>{children}</MyColorsContext.Provider>
         </div>
         <MobileTabBar tabs={tabs} pathname={pathname} />
-        {isDemo ? <DemoTourCard tour={tour} pathname={pathname} /> : null}
       </SidebarInset>
       </AskNidusProvider>
       </GlobalSearchProvider>
@@ -274,6 +301,7 @@ function MobileTopBar({
         <span className="truncate text-xs text-muted-foreground">{companyName}</span>
       </div>
       <SearchTrigger compact className="ml-auto" />
+      <AskNidusTrigger compact />
       {showInbox ? <InboxBellButton /> : null}
     </header>
   );
@@ -385,9 +413,17 @@ function pathIsActive(pathname: string, to: string) {
   return pathname === to || pathname.startsWith(`${to}/`);
 }
 
+function navItemIsActive(pathname: string, item: NavItem) {
+  if (pathIsActive(pathname, item.to)) return true;
+  if (item.children) {
+    return pathIsActive(pathname, "/admin") || item.children.some((child) => pathIsActive(pathname, child.to));
+  }
+  return false;
+}
+
 function NavLeaf({ item, pathname, tourPath, sectionLabel }: { item: NavItem; pathname: string; tourPath?: string | null; sectionLabel?: string }) {
-  const active = pathIsActive(pathname, item.to);
-  const toured = tourPath === item.to;
+  const active = navItemIsActive(pathname, item);
+  const toured = tourPath === item.to || Boolean(tourPath && item.children?.some((child) => child.to === tourPath));
   const Icon = item.icon;
   // Scan stays on the phone tab bar and in the phone sheet. The persistent
   // sidebar (md and up) is for desk work, so the camera entry is hidden there,
@@ -410,14 +446,13 @@ function NavLeaf({ item, pathname, tourPath, sectionLabel }: { item: NavItem; pa
               }
             : item.label
         }
-        className={`max-md:h-11 ${toured ? "ring-2 ring-sidebar-ring ring-offset-1 ring-offset-sidebar" : ""}`}
+        className={`group-data-[collapsible=icon]:mx-auto md:h-7.5 max-md:h-11 ${toured ? "ring-2 ring-sidebar-ring ring-offset-1 ring-offset-sidebar" : ""}`}
       >
         <Link to={item.to} aria-current={active ? "page" : undefined}>
           <Icon />
           <span>{item.label}</span>
         </Link>
       </SidebarMenuButton>
-      {item.to === "/inbox" ? <InboxNavBadge /> : null}
     </SidebarMenuItem>
   );
 }
@@ -443,13 +478,95 @@ function writeClosedSections(keys: string[]) {
 }
 
 /**
+ * Scrollable sidebar navigation list. Auto-scrolls the active link into view,
+ * displays a subtle bottom fade when additional sections lie below the fold,
+ * and filters primary bottom-bar routes out of the mobile "More" sheet so
+ * secondary pages (People, Projects, Support, Receipts, Discovery, Reports)
+ * appear immediately without scrolling.
+ */
+function SidebarNavContent({
+  sections,
+  mobileTabs,
+  pathname,
+  tourPath,
+}: {
+  sections: NavSection[];
+  mobileTabs: NavItem[];
+  pathname: string;
+  tourPath?: string | null;
+}) {
+  const { isMobile } = useSidebar();
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [canScrollDown, setCanScrollDown] = useState(false);
+
+  const displayedSections = useMemo(() => {
+    if (!isMobile) return sections;
+    const tabPaths = new Set(mobileTabs.map((tab) => tab.to));
+    return sections
+      .map((section) => ({
+        ...section,
+        items: section.items.filter((item) => !tabPaths.has(item.to)),
+      }))
+      .filter((section) => section.items.length > 0);
+  }, [isMobile, sections, mobileTabs]);
+
+  const updateScrollCue = useCallback(() => {
+    const el = contentRef.current;
+    if (!el) return;
+    setCanScrollDown(el.scrollHeight - el.scrollTop - el.clientHeight > 6);
+  }, []);
+
+  useEffect(() => {
+    updateScrollCue();
+    const el = contentRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateScrollCue);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [updateScrollCue, displayedSections, pathname]);
+
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el) return;
+    const active = el.querySelector<HTMLElement>('[data-active="true"], a[aria-current="page"]');
+    if (!active) return;
+    const containerRect = el.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    if (activeRect.top < containerRect.top + 8 || activeRect.bottom > containerRect.bottom - 8) {
+      active.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [pathname, isMobile]);
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <SidebarContent ref={contentRef} onScroll={updateScrollCue} className="md:gap-0.5">
+        {displayedSections.map((section) => (
+          <NavSectionGroup key={section.key} section={section} pathname={pathname} tourPath={tourPath} />
+        ))}
+      </SidebarContent>
+      {canScrollDown ? (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-sidebar via-sidebar/80 to-transparent"
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * One collapsible sidebar section. The section holding the current page is
  * always open. In the icon-only sidebar the headings are hidden, so every
  * section stays open and all icons show.
  */
 function NavSectionGroup({ section, pathname, tourPath }: { section: NavSection; pathname: string; tourPath?: string | null }) {
   const { state, isMobile } = useSidebar();
-  const containsActive = section.items.some((item) => pathIsActive(pathname, item.to) || item.to === tourPath);
+  const containsActive = section.items.some(
+    (item) =>
+      navItemIsActive(pathname, item) ||
+      item.to === tourPath ||
+      Boolean(tourPath && item.children?.some((child) => child.to === tourPath)),
+  );
   const [open, setOpen] = useState(true);
   useEffect(() => {
     setOpen(!readClosedSections().includes(section.key));
@@ -465,7 +582,7 @@ function NavSectionGroup({ section, pathname, tourPath }: { section: NavSection;
   };
   return (
     <Collapsible open={shown} onOpenChange={toggle} className="group/section">
-      <SidebarGroup className="py-1">
+      <SidebarGroup className="py-1 md:py-0.5">
         {iconOnly ? (
           // The icon-only sidebar has no room for section names: a marker
           // starts each section and shows its name beside it when hovered or
@@ -474,11 +591,11 @@ function NavSectionGroup({ section, pathname, tourPath }: { section: NavSection;
           <Tooltip>
             <TooltipTrigger asChild>
               <CollapsibleTrigger
-                className="mx-auto mb-1 flex h-6 w-10 items-center justify-center rounded-md text-sidebar-foreground/55 outline-hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:cursor-default"
+                className="mx-auto mb-1 flex h-6 w-8 items-center justify-center rounded-md text-sidebar-foreground/55 outline-hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:cursor-default"
                 disabled={containsActive}
                 aria-label={`${section.label} section${shown ? "" : ", folded"}`}
               >
-                {shown ? <span aria-hidden className="h-0.5 w-6 rounded-full bg-current" /> : <Ellipsis aria-hidden className="size-4" />}
+                {shown ? <span aria-hidden className="h-0.5 w-4 rounded-full bg-current" /> : <Ellipsis aria-hidden className="size-4" />}
               </CollapsibleTrigger>
             </TooltipTrigger>
             <TooltipContent side="right" align="center">
@@ -493,7 +610,7 @@ function NavSectionGroup({ section, pathname, tourPath }: { section: NavSection;
           // over the marker above, where it would swallow the marker's hover.
           <SidebarGroupLabel asChild>
             <CollapsibleTrigger
-              className="mb-1 w-full gap-1 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-sidebar-foreground/70"
+              className="mb-1 w-full gap-1 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-sidebar-foreground/70 md:mb-0.5 md:h-7"
               disabled={containsActive}
               aria-label={`${section.label} section`}
             >
@@ -506,7 +623,7 @@ function NavSectionGroup({ section, pathname, tourPath }: { section: NavSection;
         )}
         <CollapsibleContent>
           <SidebarGroupContent>
-            <SidebarMenu>
+            <SidebarMenu className="md:gap-0.5">
               {section.items.map((item) => (
                 <NavLeaf key={item.to} item={item} pathname={pathname} tourPath={tourPath} sectionLabel={section.label} />
               ))}
@@ -518,36 +635,13 @@ function NavSectionGroup({ section, pathname, tourPath }: { section: NavSection;
   );
 }
 
-/** Search box under the logo; a search icon with a tooltip in the icon-only sidebar. */
-function SidebarSearch() {
-  const { state, isMobile } = useSidebar();
-  if (state === "collapsed" && !isMobile) {
-    return (
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <SearchIconButton />
-        </SidebarMenuItem>
-      </SidebarMenu>
-    );
-  }
-  return <SearchTrigger />;
-}
-
-function SearchIconButton() {
-  return (
-    <SearchTrigger
-      compact
-      className="mx-auto size-8 rounded-md text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring [&_svg]:size-4"
-    />
-  );
-}
-
 function UserMenu({
   displayName,
   email,
   roles,
   pathname,
   isDemo,
+  adminTo,
   onInstall,
   onExitDemo,
 }: {
@@ -557,6 +651,8 @@ function UserMenu({
   pathname: string;
   /** The public demo: signing out returns to the marketing home instead of the sign-in page. */
   isDemo: boolean;
+  /** Admin landing route when the signed-in user has `admin.access`. */
+  adminTo: NavPath | null;
   onInstall: () => void;
   /** Opens the exit feedback dialog. */
   onExitDemo: () => void;
@@ -599,6 +695,14 @@ function UserMenu({
                 Profile
               </Link>
             </DropdownMenuItem>
+            {adminTo ? (
+              <DropdownMenuItem asChild>
+                <Link to={adminTo}>
+                  <Settings />
+                  Administration
+                </Link>
+              </DropdownMenuItem>
+            ) : null}
             <InstallAppMenuItem onInstall={onInstall} />
             <DropdownMenuItem asChild>
               <Link to="/get-apps">

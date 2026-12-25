@@ -23,9 +23,10 @@ import { useEffect, useRef, useState } from "react";
 import { BillingPlanPicker } from "~/components/billing-plan-picker";
 import { ManageBillingButton } from "~/components/manage-billing-button";
 import { PageSkeleton } from "~/components/loading";
-import { DetailList, formatDate, PageHeader, Section, StatGrid, StatTile } from "~/components/page-kit";
+import { DetailList, formatDate, Page, PageHeader, StatGrid, StatTile } from "~/components/page-kit";
+import { SettingsSection } from "~/components/settings-section";
+import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { apexFromEnv } from "~/lib/company-host";
 
@@ -146,7 +147,11 @@ function BillingPage() {
   const billing = useQuery(api.billing.mine, allowed ? {} : "skip");
 
   if (access === undefined || (allowed && billing === undefined)) {
-    return <PageSkeleton variant="settings" label="Loading billing…" />;
+    return (
+      <Page narrow>
+        <PageSkeleton variant="settings" label="Loading billing…" />
+      </Page>
+    );
   }
   if (!allowed || !billing) {
     return (
@@ -167,7 +172,7 @@ function BillingPage() {
 
   if (billing.legacy) {
     return (
-      <div className="flex flex-col gap-6">
+      <Page narrow>
         <PageHeader title="Billing" description="Your plan, add-ons, and limits." actions={contact} />
         <Alert>
           <AlertTitle>Early access terms</AlertTitle>
@@ -180,7 +185,7 @@ function BillingPage() {
             .
           </AlertDescription>
         </Alert>
-      </div>
+      </Page>
     );
   }
 
@@ -200,7 +205,7 @@ function BillingPage() {
   const cheaperPlan = overage?.billed && billing.assetCount !== null ? cheaperPlanAt(paidPlan, billing.assetCount) : null;
 
   return (
-    <div className="flex flex-col gap-6">
+    <Page narrow>
       <PageHeader
         title="Billing"
         description="Your plan, add-ons, and limits."
@@ -336,7 +341,7 @@ function BillingPage() {
         />
       </StatGrid>
 
-      <Section title="Subscription">
+      <SettingsSection title="Subscription">
         <DetailList
           items={[
             ["Plan", `${PLANS[paidPlan].label}${paidPlan !== plan ? ` (using ${PLANS[plan].label} while granted)` : ""}`],
@@ -345,10 +350,10 @@ function BillingPage() {
             ...(billing.trialEndsAt ? ([["Trial ends", formatDate(billing.trialEndsAt)]] as Array<[string, string | null]>) : []),
           ]}
         />
-      </Section>
+      </SettingsSection>
 
       {payment.available && !enterprise && !appStore ? (
-        <Section
+        <SettingsSection
           title={payment.subscribed ? "Change plan" : "Choose a plan"}
           description={
             payment.subscribed
@@ -368,63 +373,63 @@ function BillingPage() {
               nonprofitPercent,
             }}
           />
-        </Section>
+        </SettingsSection>
       ) : !payment.available && !enterprise && !appStore ? (
         <p className="text-sm text-muted-foreground">To change plan or add-ons, talk to Nidus.</p>
       ) : null}
 
       {quote ? (
-        <Section
+        <SettingsSection
+          flush
           title="Next renewal"
           description={`What the next renewal costs before any sales tax or VAT. Anything Nidus granted is never charged.${
             overage?.billed ? " Extra assets are this period's highest count so far, billed with the renewal." : ""
           }`}
         >
-          <div className="flex flex-col divide-y rounded-lg border text-sm">
-            {quote.lines.map((line) => (
-              <div key={line.key} className="flex items-center justify-between gap-3 p-3">
-                <span>
-                  {line.label}
-                  {line.coveredBy ? (
-                    <span className="ml-2 text-xs text-muted-foreground">
-                      {line.coveredBy === "grant" ? "Granted by Nidus" : `Included in ${PLANS[plan].label}`}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="tabular-nums">
-                  {line.coveredBy && line.listMinor !== null ? <s className="mr-2 text-muted-foreground">{formatPriceMinor(line.listMinor)}</s> : null}
-                  {formatPriceMinor(line.chargedMinor)}
-                </span>
-              </div>
-            ))}
-            {quote.discountMinor !== null ? (
-              <div className="flex items-center justify-between gap-3 p-3 text-emerald-700 dark:text-emerald-400">
-                <span>Nonprofit pricing ({quote.nonprofitPercent}% off)</span>
-                <span className="tabular-nums">−{formatPriceMinor(quote.discountMinor)}</span>
-              </div>
-            ) : null}
-            <div className="flex items-center justify-between gap-3 p-3 font-medium">
-              <span>Total {perPeriod}</span>
-              <span className="tabular-nums">{formatPriceMinor(quote.totalMinor)}</span>
+          {quote.lines.map((line) => (
+            <div key={line.key} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
+              <span>
+                {line.label}
+                {line.coveredBy ? (
+                  <span className="ml-2 text-xs text-muted-foreground">
+                    {line.coveredBy === "grant" ? "Granted by Nidus" : `Included in ${PLANS[plan].label}`}
+                  </span>
+                ) : null}
+              </span>
+              <span className="tabular-nums">
+                {line.coveredBy && line.listMinor !== null ? <s className="mr-2 text-muted-foreground">{formatPriceMinor(line.listMinor)}</s> : null}
+                {formatPriceMinor(line.chargedMinor)}
+              </span>
             </div>
+          ))}
+          {quote.discountMinor !== null ? (
+            <div className="flex items-center justify-between gap-3 px-5 py-3 text-sm text-emerald-700 dark:text-emerald-400">
+              <span>Nonprofit pricing ({quote.nonprofitPercent}% off)</span>
+              <span className="tabular-nums">−{formatPriceMinor(quote.discountMinor)}</span>
+            </div>
+          ) : null}
+          <div className="flex items-center justify-between gap-3 px-5 py-3 text-sm font-medium">
+            <span>Total {perPeriod}</span>
+            <span className="tabular-nums">{formatPriceMinor(quote.totalMinor)}</span>
           </div>
-        </Section>
+        </SettingsSection>
       ) : null}
 
       {overage && billing.assetCap !== null ? (
-        <Section title="Extra assets">
+        <SettingsSection card title="Extra assets">
           <p className="text-sm text-muted-foreground">{overageExplanation(overage, PLANS[paidPlan].label, billing.assetCap)}</p>
-        </Section>
+        </SettingsSection>
       ) : paidPlan === "free" || canceled ? (
-        <Section title="Extra assets">
+        <SettingsSection card title="Extra assets">
           <p className="text-sm text-muted-foreground">
             Free includes {PLANS.free.assetCap} assets and is not billed per extra asset. Paid plans paid on the web can go past their included
             assets for a small charge per extra asset; choose one above.
           </p>
-        </Section>
+        </SettingsSection>
       ) : null}
 
-      <Section
+      <SettingsSection
+        flush
         title="Add-ons"
         description={
           PLANS[plan].includesAllAddons
@@ -432,34 +437,32 @@ function BillingPage() {
             : `Each add-on is ${formatPriceMinor(addonPriceMinor("month"))} a month or ${formatPriceMinor(addonPriceMinor("year"))} a year. Business includes all three.`
         }
       >
-        <div className="flex flex-col divide-y rounded-lg border">
-          {ADDON_KEYS.map((addon) => {
-            const on = billing.addons.includes(addon);
-            const grant = billing.activeGrants.find((row) => row.kind === "addon" && row.addon === addon);
-            return (
-              <div key={addon} className="flex flex-wrap items-start justify-between gap-3 p-4">
-                <div className="min-w-0">
-                  <p className="font-medium">{ADDONS[addon].label}</p>
-                  <p className="text-sm text-muted-foreground">{ADDONS[addon].description}</p>
-                </div>
-                {on ? (
-                  <Badge variant="secondary">
-                    {grant
-                      ? `Granted by Nidus${grant.endsAt ? ` until ${formatDate(grant.endsAt)}` : ", no end date"}`
-                      : PLANS[plan].includesAllAddons
-                        ? "Included"
-                        : "On"}
-                  </Badge>
-                ) : (
-                  <Badge variant="outline">Off</Badge>
-                )}
+        {ADDON_KEYS.map((addon) => {
+          const on = billing.addons.includes(addon);
+          const grant = billing.activeGrants.find((row) => row.kind === "addon" && row.addon === addon);
+          return (
+            <div key={addon} className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
+              <div className="min-w-0">
+                <p className="text-sm font-medium">{ADDONS[addon].label}</p>
+                <p className="text-sm text-muted-foreground">{ADDONS[addon].description}</p>
               </div>
-            );
-          })}
-        </div>
-      </Section>
+              {on ? (
+                <ToneBadge tone={grant ? "info" : "good"}>
+                  {grant
+                    ? `Granted by Nidus${grant.endsAt ? ` until ${formatDate(grant.endsAt)}` : ", no end date"}`
+                    : PLANS[plan].includesAllAddons
+                      ? "Included"
+                      : "On"}
+                </ToneBadge>
+              ) : (
+                <ToneBadge tone="muted">Off</ToneBadge>
+              )}
+            </div>
+          );
+        })}
+      </SettingsSection>
 
-      <Section title="What your plan includes">
+      <SettingsSection card title="What your plan includes">
         <ul className="grid gap-2 text-sm sm:grid-cols-2">
           {ENTITLEMENTS.map((key) => (
             <li key={key} className="flex items-center gap-2">
@@ -473,10 +476,10 @@ function BillingPage() {
             </li>
           ))}
         </ul>
-      </Section>
+      </SettingsSection>
 
       {billing.activeGrants.length > 0 ? (
-        <Section title="Granted by Nidus">
+        <SettingsSection card title="Granted by Nidus">
           <ul className="flex flex-col gap-2 text-sm">
             {billing.activeGrants.map((grant) => (
               <li key={grant.id} className="flex items-center gap-2">
@@ -485,8 +488,8 @@ function BillingPage() {
               </li>
             ))}
           </ul>
-        </Section>
+        </SettingsSection>
       ) : null}
-    </div>
+    </Page>
   );
 }

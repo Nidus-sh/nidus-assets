@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { TableBlockSkeleton } from "~/components/loading";
 import { Page, PageHeader } from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { Spinner } from "~/components/ui/spinner";
@@ -20,6 +21,7 @@ import { cn } from "~/lib/utils";
 type View = "unread" | "all";
 
 export const Route = createFileRoute("/_app/inbox")({
+  head: () => ({ meta: [{ title: "Inbox · Nidus" }] }),
   validateSearch: (search: Record<string, unknown>): { view?: View } =>
     search.view === "all" ? { view: "all" } : {},
   component: InboxPage,
@@ -39,6 +41,7 @@ function InboxPage() {
   const view: View = search.view ?? "unread";
   const access = useMyAccess();
   const allowed = access?.permissions.includes("notifications.read");
+  const canAdmin = access?.permissions.includes("admin.access") ?? false;
   const unread = useQuery(api.notifications.unreadCount, allowed ? {} : "skip");
   const { results, status, loadMore } = usePaginatedQuery(
     api.notifications.inbox,
@@ -71,7 +74,10 @@ function InboxPage() {
     return (
       <Page>
         <PageHeader title="Inbox" />
-        <p className="text-sm text-muted-foreground">Your role does not include alerts.</p>
+        <Alert>
+          <AlertTitle>Inbox is closed</AlertTitle>
+          <AlertDescription>Your role does not include alerts.</AlertDescription>
+        </Alert>
       </Page>
     );
   }
@@ -91,9 +97,11 @@ function InboxPage() {
                 My settings
               </Link>
             </Button>
-            <Button type="button" variant="outline" asChild>
-              <Link to="/admin/alerts">Alert rules</Link>
-            </Button>
+            {canAdmin ? (
+              <Button type="button" variant="outline" asChild>
+                <Link to="/admin/alerts">Alert rules</Link>
+              </Button>
+            ) : null}
             <Button type="button" variant="outline" disabled={markingAll || unreadCount === 0} onClick={() => void onMarkAllRead()}>
               {markingAll ? <Spinner /> : <CheckCheck />}
               Mark all read
@@ -115,7 +123,7 @@ function InboxPage() {
       {status === "LoadingFirstPage" || access === undefined ? (
         <TableBlockSkeleton rows={5} columns={2} />
       ) : results.length === 0 ? (
-        <Empty className="rounded-lg border">
+        <Empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">{view === "unread" ? <Bell /> : <BellOff />}</EmptyMedia>
             <EmptyTitle>{view === "unread" ? "You're all caught up" : "No alerts yet"}</EmptyTitle>
@@ -128,7 +136,7 @@ function InboxPage() {
         </Empty>
       ) : (
         <div className="flex flex-col gap-3">
-          <ul className="divide-y rounded-lg border">
+          <ul className="divide-y rounded-lg border bg-card text-card-foreground">
             {results.map((item) => (
               <AlertRow key={item.id} item={item} now={now} />
             ))}

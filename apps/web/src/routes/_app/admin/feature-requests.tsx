@@ -8,14 +8,18 @@ import { ArrowBigUp, Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { FeatureStatusBadge, voteLabel, type FeatureRequestStatus } from "~/components/feature-request-status";
-import { PageHeader, formatWhen } from "~/components/page-kit";
+import { BlockSkeleton, PageSkeleton } from "~/components/loading";
+import { Page, PageHeader, formatWhen } from "~/components/page-kit";
+import { SettingsActions, SettingsSection } from "~/components/settings-section";
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { Skeleton } from "~/components/ui/skeleton";
 import { Textarea } from "~/components/ui/textarea";
 
 export const Route = createFileRoute("/_app/admin/feature-requests")({
+  head: () => ({ meta: [{ title: "Feature requests · Nidus" }] }),
   component: FeatureRequestsPage,
 });
 
@@ -43,13 +47,22 @@ type Row = {
 function FeatureRequestsPage() {
   const access = useMyAccess();
   if (access === undefined) {
-    return <Skeleton className="h-48 w-full" />;
+    return (
+      <Page narrow>
+        <PageSkeleton variant="settings" label="Loading feature requests…" />
+      </Page>
+    );
   }
   if (!access?.company || !access.permissions.includes("admin.access")) {
-    return <p className="text-sm text-muted-foreground">Feature requests require the Admin role.</p>;
+    return (
+      <Alert>
+        <AlertTitle>Administration is closed</AlertTitle>
+        <AlertDescription>Feature requests require the Admin role.</AlertDescription>
+      </Alert>
+    );
   }
   return (
-    <div className="flex flex-col gap-6">
+    <Page narrow>
       <PageHeader
         title="Feature requests"
         description="Tell the Nidus team what you need. When another company already asked for the same thing, your request counts as a vote on theirs."
@@ -58,7 +71,7 @@ function FeatureRequestsPage() {
         <RequestForm />
         <RequestLists />
       </div>
-    </div>
+    </Page>
   );
 }
 
@@ -96,13 +109,11 @@ function RequestForm() {
   }
 
   return (
-    <section className="flex flex-col gap-4 rounded-lg border bg-card p-4">
-      <div>
-        <h2 className="font-medium">Ask for a feature</h2>
-        <p className="text-sm text-muted-foreground">
-          The title may be shown to other companies so they can vote for it. Your details go only to the Nidus team.
-        </p>
-      </div>
+    <SettingsSection
+      card
+      title="Ask for a feature"
+      description="The title may be shown to other companies so they can vote for it. Your details go only to the Nidus team."
+    >
       <form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
@@ -163,7 +174,7 @@ function RequestForm() {
           </div>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-3">
+        <SettingsActions>
           <Button type="submit" disabled={pending || title.trim().length < 4}>
             {pending ? "Sending…" : merging ? "Send as a vote" : "Send request"}
           </Button>
@@ -172,9 +183,9 @@ function RequestForm() {
               This matches “{merging.title}”, so it will be added as your company's vote with your details.
             </p>
           ) : null}
-        </div>
+        </SettingsActions>
       </form>
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -184,12 +195,12 @@ function RequestLists() {
   const removeVote = useMutation(api.featureRequests.removeVote);
 
   if (lists === undefined) {
-    return <Skeleton className="h-64 w-full" />;
+    return <BlockSkeleton lines={5} label="Loading feature requests…" className="bg-card" />;
   }
 
   function row(item: Row) {
     return (
-      <li key={item.id} className="flex flex-col gap-1.5 px-3 py-3">
+      <div key={item.id} className="flex flex-col gap-1.5 px-5 py-3.5">
         <div className="flex flex-wrap items-start gap-2">
           <p className="min-w-0 flex-1 text-sm font-medium">{item.title}</p>
           <FeatureStatusBadge status={item.status} />
@@ -237,25 +248,30 @@ function RequestLists() {
             )}
           </span>
         </div>
-      </li>
+      </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-2">
-        <h2 className="font-medium">Your company's requests</h2>
-        {lists.ours.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nothing yet. Requests you send or upvote show up here with their status.</p>
-        ) : (
-          <ul className="divide-y rounded-lg border bg-card">{lists.ours.map(row)}</ul>
-        )}
-      </section>
+      {lists.ours.length === 0 ? (
+        <SettingsSection title="Your company's requests">
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>No requests yet</EmptyTitle>
+              <EmptyDescription>Requests you send or upvote show up here with their status.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        </SettingsSection>
+      ) : (
+        <SettingsSection flush title="Your company's requests">
+          {lists.ours.map(row)}
+        </SettingsSection>
+      )}
       {lists.popular.length > 0 ? (
-        <section className="flex flex-col gap-2">
-          <h2 className="font-medium">Popular with other companies</h2>
-          <ul className="divide-y rounded-lg border bg-card">{lists.popular.map(row)}</ul>
-        </section>
+        <SettingsSection flush title="Popular with other companies">
+          {lists.popular.map(row)}
+        </SettingsSection>
       ) : null}
     </div>
   );

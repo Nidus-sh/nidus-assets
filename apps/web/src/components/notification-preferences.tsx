@@ -4,9 +4,9 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
 import { toast } from "sonner";
+import { BlockSkeleton } from "~/components/loading";
 import { SettingsRow, SettingsSection } from "~/components/settings-section";
-import { Badge } from "~/components/ui/badge";
-import { Skeleton } from "~/components/ui/skeleton";
+import { ToneBadge } from "~/components/status-badges";
 import { Switch } from "~/components/ui/switch";
 
 type Prefs = { digest: boolean; email: boolean; push: boolean; mutedRules: string[]; billingEmails: boolean };
@@ -15,7 +15,7 @@ type Prefs = { digest: boolean; email: boolean; push: boolean; mutedRules: strin
 export function NotificationPreferences() {
   const data = useQuery(api.notifications.myPreferences, {});
   if (data === undefined) {
-    return <Skeleton className="h-64 w-full" />;
+    return <BlockSkeleton lines={6} label="Loading notification preferences…" className="bg-card" />;
   }
   const initial: Prefs = {
     digest: data.digest,
@@ -118,8 +118,8 @@ function PreferencesForm({
               title={
                 <span className="flex flex-wrap items-center gap-2">
                   {rule.label}
-                  {rule.severity === "urgent" ? <Badge variant="secondary">Urgent</Badge> : null}
-                  {rule.companyEnabled ? null : <Badge variant="outline">Off for the company</Badge>}
+                  {rule.severity === "urgent" ? <ToneBadge tone="bad">Urgent</ToneBadge> : null}
+                  {rule.companyEnabled ? null : <ToneBadge tone="muted">Off for the company</ToneBadge>}
                 </span>
               }
               description={rule.description}

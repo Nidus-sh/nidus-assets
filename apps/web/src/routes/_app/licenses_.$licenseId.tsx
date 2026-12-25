@@ -9,6 +9,7 @@ import { useMutation, useQuery } from "convex/react";
 import { Archive, ArchiveRestore, Pencil, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { ItemSearchPicker, type ItemHit } from "~/components/item-search-picker";
 import { LicenseForm, minorToCostText, type LicenseDraft } from "~/components/license-form";
 import { PageSkeleton } from "~/components/loading";
@@ -17,7 +18,7 @@ import { PersonPicker, type PickedPerson } from "~/components/person-picker";
 import { ModuleOff } from "~/components/projects-kit";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
@@ -50,6 +51,7 @@ function LicenseDetail() {
   const release = useMutation(api.licenses.releaseSeat);
   const [editing, setEditing] = useState(false);
   const [assigning, setAssigning] = useState(false);
+  const [freeingSeat, setFreeingSeat] = useState<{ id: Id<"licenseSeats">; holderName: string } | null>(null);
 
   if (data === undefined) return <PageSkeleton variant="detail" label="Loading license…" />;
   const { license, seats, canManage } = data;
@@ -70,7 +72,12 @@ function LicenseDetail() {
   return (
     <Page>
       <PageHeader
-        eyebrow={<Link to="/licenses">Licenses</Link>}
+        breadcrumbs={[
+          <Link key="licenses" to="/licenses" className="hover:text-foreground hover:underline">
+            Licenses
+          </Link>,
+          license.name,
+        ]}
         title={license.name}
         description={[license.vendor, LICENSE_KIND_LABELS[license.kind]].filter(Boolean).join(" · ")}
         actions={
@@ -179,11 +186,7 @@ function LicenseDetail() {
                             type="button"
                             size="sm"
                             variant="ghost"
-                            onClick={() =>
-                              void release({ seatId: seat.id })
-                                .then(() => toast.success("Seat freed."))
-                                .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not free the seat.")))
-                            }
+                            onClick={() => setFreeingSeat({ id: seat.id, holderName: seat.holderName })}
                           >
                             Free seat
                           </Button>
@@ -220,6 +223,27 @@ function LicenseDetail() {
           ) : null}
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={freeingSeat !== null}
+        onOpenChange={(open) => {
+          if (!open) setFreeingSeat(null);
+        }}
+        destructive
+        title="Free this seat?"
+        description={freeingSeat ? `Remove ${freeingSeat.holderName} from ${license.name}?` : undefined}
+        confirmLabel="Free seat"
+        onConfirm={async () => {
+          if (!freeingSeat) return;
+          try {
+            await release({ seatId: freeingSeat.id });
+            toast.success("Seat freed.");
+            setFreeingSeat(null);
+          } catch (caught) {
+            toast.error(readConvexError(caught, "Could not free the seat."));
+            return false;
+          }
+        }}
+      />
       <RecordFields key={licenseId} kind="softwareLicenses" id={licenseId} />
     </Page>
   );
@@ -281,11 +305,14 @@ function AssignSeat({
         <FieldLabel htmlFor="seat-note">Note</FieldLabel>
         <Input id="seat-note" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Optional" />
       </Field>
-      <div className="flex justify-end">
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onDone}>
+          Cancel
+        </Button>
         <Button type="button" disabled={!ready || pending} onClick={() => void save()}>
           Assign seat
         </Button>
-      </div>
+      </DialogFooter>
     </div>
   );
 }

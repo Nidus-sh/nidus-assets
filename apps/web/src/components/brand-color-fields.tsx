@@ -1,10 +1,10 @@
 import type { CSSProperties } from "react";
 import { brandCssVars, darkTintCssVars, parseHexColor, toHex } from "~/lib/brand-theme";
 import { CompanyLogo } from "~/components/company-logo";
+import { SettingsSection } from "~/components/settings-section";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
-import { Field, FieldLabel } from "~/components/ui/field";
+import { Field, FieldError, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 
 /** Color picker, presets, and the light + dark preview shared by admin Branding and the personal Appearance dialog. */
@@ -100,7 +100,7 @@ export function ColorField({
       {valid ? (
         <p className="text-xs text-muted-foreground">{help}</p>
       ) : (
-        <p className="text-xs text-destructive">Use a hex color like #18181b.</p>
+        <FieldError>Use a hex color like #18181b.</FieldError>
       )}
     </Field>
   );
@@ -125,24 +125,20 @@ export function BrandPreview({
   const tint = darkTintCssVars(accent);
   if (!brand) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Preview</CardTitle>
-          <CardDescription>Enter hex colors like #18181b to preview contrast.</CardDescription>
-        </CardHeader>
-      </Card>
+      <SettingsSection card title="Preview" description="Enter hex colors like #18181b to preview contrast.">
+        <p className="text-sm text-muted-foreground">Waiting for valid hex values.</p>
+      </SettingsSection>
     );
   }
   return (
-    <Card className="brand-tint" style={brand as CSSProperties}>
-      <CardHeader>
-        <CardTitle>Preview</CardTitle>
-        <CardDescription>
-          {brandName || "Brand"} on {name || "this company"}. Text on the brand color is adjusted when the saved hex
-          would miss WCAG AA.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+    <SettingsSection
+      card
+      title="Preview"
+      description={`${brandName || "Brand"} on ${name || "this company"}. Text on the brand color is adjusted when the saved hex would miss WCAG AA.`}
+      className="brand-tint"
+      style={brand as CSSProperties}
+    >
+      <div className="flex flex-col gap-3">
         <div className="flex items-center gap-3 rounded-md bg-sidebar px-3 py-3 text-sidebar-foreground">
           {logoUrl ? (
             <CompanyLogo className="size-8" logoUrl={logoUrl} backgroundColor={logoBackground} fallback="" />
@@ -184,7 +180,7 @@ export function BrandPreview({
             </div>
           </div>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </SettingsSection>
   );
 }

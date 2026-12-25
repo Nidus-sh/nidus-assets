@@ -1,12 +1,47 @@
 import { api } from "@itam/convex/api";
-import { DISPOSAL_METHOD_LABELS, MAINTENANCE_KIND_LABELS, WIPE_METHOD_LABELS, formatMinor } from "@itam/shared";
+import type { Id } from "@itam/convex/dataModel";
+import {
+  DISPOSAL_METHOD_LABELS,
+  MAINTENANCE_KINDS,
+  MAINTENANCE_KIND_LABELS,
+  WIPE_METHOD_LABELS,
+  formatMinor,
+  readConvexError,
+  type MaintenanceKind,
+} from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
+import { Plus } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { useMyAccess } from "~/components/access-gate";
+import { CheckField } from "~/components/check-field";
+import { ItemSearchPicker, type ItemHit } from "~/components/item-search-picker";
 import { PageSkeleton, TableSkeleton } from "~/components/loading";
-import { Page, PageHeader, Section, StatGrid, StatTile, TableFrame, TableMessage, formatWhen } from "~/components/page-kit";
+import { OptionSelect } from "~/components/option-select";
+import {
+  FilterSelect,
+  Page,
+  PageHeader,
+  SearchInput,
+  Section,
+  SortHeader,
+  StatGrid,
+  StatTile,
+  TableFrame,
+  TableMessage,
+  Toolbar,
+  ariaSortFor,
+  formatWhen,
+  type SortState,
+} from "~/components/page-kit";
 import { ModuleOff, formatDay } from "~/components/projects-kit";
 import { ReceiptStatusBadge } from "~/components/receipts";
 import { ToneBadge } from "~/components/status-badges";
+import { Button } from "~/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
+import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { useFeature } from "~/lib/features";
 
@@ -22,136 +57,440 @@ function RepairsPage() {
   return <Overview />;
 }
 
+type ViewFilter = "" | "repairs" | "disposals" | "sold" | "missing_wipe";
+type RepairSortKey = "asset" | "title" | "vendor" | "openedAt";
+type DisposalSortKey = "asset" | "disposedDay" | "method" | "party" | "proceeds" | "wipeMethod";
+
 function Overview() {
+  const access = useMyAccess();
   const data = useQuery(api.maintenance.overview, {});
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<ViewFilter>("");
+  const [repairSort, setRepairSort] = useState<SortState<RepairSortKey>>({ key: "openedAt", direction: "asc" });
+  const [disposalSort, setDisposalSort] = useState<SortState<DisposalSortKey>>({ key: "disposedDay", direction: "desc" });
+  const [logging, setLogging] = useState(false);
+
+  const canRepair = access?.permissions.includes("assets.write") ?? false;
   const soldCount = data ? data.disposals.filter((row) => row.method === "resold").length : 0;
+  const term = search.trim().toLowerCase();
+  const pickFilter = (next: ViewFilter) => setFilter((current) => (current === next ? "" : next));
+
+  const showRepairs = filter === "" || filter === "repairs";
+  const showDisposals = filter !== "repairs";
+
+  const filteredRepairs = (data?.records ?? []).filter(
+    (record) =>
+      !term ||
+      record.assetTag.toLowerCase().includes(term) ||
+      record.assetName.toLowerCase().includes(term) ||
+      record.title.toLowerCase().includes(term) ||
+      (record.vendor ?? "").toLowerCase().includes(term) ||
+      MAINTENANCE_KIND_LABELS[record.kind].toLowerCase().includes(term),
+  );
+  const repairs = [...filteredRepairs].sort((left, right) => {
+    let cmp = 0;
+    if (sortKeyMatches(repairSort.key, "asset")) cmp = left.assetTag.localeCompare(right.assetTag);
+    else if (repairSort.key === "title") cmp = left.title.localeCompare(right.title);
+    else if (repairSort.key === "vendor") cmp = (left.vendor ?? "").localeCompare(right.vendor ?? "");
+    else cmp = left.openedAt - right.openedAt;
+    return repairSort.direction === "asc" ? cmp : -cmp;
+  });
+
+  const filteredDisposals = (data?.disposals ?? [])
+    .filter((row) => {
+      if (filter === "sold") return row.method === "resold";
+      if (filter === "missing_wipe") {
+        return (
+          (row.wipeMethod === "nist_clear" || row.wipeMethod === "nist_purge" || row.wipeMethod === "physical") &&
+          !row.wipeCertificateRef &&
+          !row.certificateUrl
+        );
+      }
+      return true;
+    })
+    .filter(
+      (row) =>
+        !term ||
+        row.assetTag.toLowerCase().includes(term) ||
+        row.assetName.toLowerCase().includes(term) ||
+        (row.buyerName ?? "").toLowerCase().includes(term) ||
+        (row.vendor ?? "").toLowerCase().includes(term) ||
+        DISPOSAL_METHOD_LABELS[row.method].toLowerCase().includes(term),
+    );
+  const disposals = [...filteredDisposals].sort((left, right) => {
+    let cmp = 0;
+    if (disposalSort.key === "asset") cmp = left.assetTag.localeCompare(right.assetTag);
+    else if (disposalSort.key === "disposedDay") cmp = left.disposedDay.localeCompare(right.disposedDay);
+    else if (disposalSort.key === "method") cmp = DISPOSAL_METHOD_LABELS[left.method].localeCompare(DISPOSAL_METHOD_LABELS[right.method]);
+    else if (disposalSort.key === "party") {
+      cmp = (left.buyerName ?? left.vendor ?? "").localeCompare(right.buyerName ?? right.vendor ?? "");
+    } else if (disposalSort.key === "proceeds") cmp = (left.proceedsMinor ?? -1) - (right.proceedsMinor ?? -1);
+    else cmp = WIPE_METHOD_LABELS[left.wipeMethod].localeCompare(WIPE_METHOD_LABELS[right.wipeMethod]);
+    return disposalSort.direction === "asc" ? cmp : -cmp;
+  });
+
   return (
     <Page>
       <PageHeader
         title="Repairs and disposal"
-        description="Open repairs and services across your assets, and disposals or buyouts with data-wipe evidence and sale receipts. Log new ones from an asset's Repairs tab."
+        description="Open repairs and services across your assets, and disposals or buyouts with data-wipe evidence and sale receipts."
+        actions={
+          canRepair ? (
+            <Button type="button" onClick={() => setLogging(true)}>
+              <Plus />
+              Log repair
+            </Button>
+          ) : null
+        }
       />
       {data ? (
         <StatGrid>
-          <StatTile label="Open repairs" value={data.records.length} tone={data.records.length > 0 ? "warn" : undefined} />
-          <StatTile label="Disposals" value={data.disposals.length} />
-          <StatTile label="Assets sold" value={soldCount} />
+          <StatTile
+            label="Open repairs"
+            value={data.records.length}
+            tone={data.records.length > 0 ? "warn" : undefined}
+            onClick={() => pickFilter("repairs")}
+            active={filter === "repairs"}
+          />
+          <StatTile
+            label="Disposals"
+            value={data.disposals.length}
+            onClick={() => pickFilter("disposals")}
+            active={filter === "disposals"}
+          />
+          <StatTile
+            label="Assets sold"
+            value={soldCount}
+            onClick={() => pickFilter("sold")}
+            active={filter === "sold"}
+          />
           <StatTile
             label="Wiped without a certificate"
             value={data.missingWipeEvidence}
             tone={data.missingWipeEvidence > 0 ? "bad" : undefined}
             hint="No certificate number or file"
+            onClick={() => pickFilter("missing_wipe")}
+            active={filter === "missing_wipe"}
           />
         </StatGrid>
       ) : null}
-      <Section title="Open repairs and services">
-        <TableFrame>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Asset</TableHead>
-                <TableHead>What</TableHead>
-                <TableHead className="hidden sm:table-cell">Vendor</TableHead>
-                <TableHead className="hidden md:table-cell">Opened</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {data === undefined ? (
-                <TableSkeleton colSpan={4} label="Loading repairs…" />
-              ) : data.records.length === 0 ? (
-                <TableMessage colSpan={4}>Nothing is in repair.</TableMessage>
-              ) : (
-                data.records.map((record) => (
-                  <TableRow key={record.id}>
-                    <TableCell className="font-mono text-sm">
-                      <Link to="/assets/$assetId" params={{ assetId: record.assetId }} className="text-primary hover:underline">
-                        {record.assetTag}
-                      </Link>
-                    </TableCell>
-                    <TableCell>
-                      {record.title}
-                      <div className="text-xs text-muted-foreground">{MAINTENANCE_KIND_LABELS[record.kind]}</div>
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell">{record.vendor ?? "—"}</TableCell>
-                    <TableCell className="hidden md:table-cell text-xs text-muted-foreground">{formatWhen(record.openedAt)}</TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </TableFrame>
-      </Section>
-      <Section title="Disposals">
-        <TableFrame>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Asset</TableHead>
-                <TableHead>Date</TableHead>
-                <TableHead className="hidden sm:table-cell">How</TableHead>
-                <TableHead className="hidden md:table-cell">Buyer / Vendor</TableHead>
-                <TableHead className="hidden lg:table-cell text-right">Proceeds</TableHead>
-                <TableHead>Data wipe</TableHead>
-                <TableHead className="hidden md:table-cell">Evidence & receipt</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {data === undefined ? (
-                <TableSkeleton colSpan={7} label="Loading disposals…" />
-              ) : data.disposals.length === 0 ? (
-                <TableMessage colSpan={7}>No disposals recorded.</TableMessage>
-              ) : (
-                data.disposals.map((row) => (
-                  <TableRow key={row.id}>
-                    <TableCell className="font-mono text-sm">
-                      <Link to="/assets/$assetId" params={{ assetId: row.assetId }} className="text-primary hover:underline">
-                        {row.assetTag}
-                      </Link>
-                    </TableCell>
-                    <TableCell className="text-sm">{formatDay(row.disposedDay)}</TableCell>
-                    <TableCell className="hidden sm:table-cell text-sm">{DISPOSAL_METHOD_LABELS[row.method]}</TableCell>
-                    <TableCell className="hidden md:table-cell text-sm">
-                      <div>{row.buyerName ?? row.vendor ?? "—"}</div>
-                      {row.buyerEmail ? <div className="text-xs text-muted-foreground">{row.buyerEmail}</div> : null}
-                    </TableCell>
-                    <TableCell className="hidden lg:table-cell text-right text-sm tabular-nums">
-                      {row.proceedsMinor !== null && row.currency ? formatMinor(row.proceedsMinor, row.currency) : "—"}
-                    </TableCell>
-                    <TableCell className="text-sm">
-                      <div>{WIPE_METHOD_LABELS[row.wipeMethod]}</div>
-                      {row.wipeConfirmedAt ? <ToneBadge tone="good" className="mt-1">Confirmed</ToneBadge> : null}
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell text-sm">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span>
-                          {[row.wipeCertificateRef, row.ewasteCertificateRef].filter(Boolean).join(" · ") || (row.saleReceipt || row.certificateUrl ? "" : "—")}
-                        </span>
-                        {row.certificateUrl ? (
-                          <a href={row.certificateUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-                            Certificate
-                          </a>
-                        ) : null}
-                        {row.saleReceipt ? (
-                          <span className="inline-flex items-center gap-1.5">
-                            <Link
-                              to="/receipts/$receiptId"
-                              params={{ receiptId: row.saleReceipt.id }}
-                              className="font-mono text-xs text-primary hover:underline"
-                            >
-                              {row.saleReceipt.reference}
-                            </Link>
-                            <ReceiptStatusBadge status={row.saleReceipt.status} />
-                          </span>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </TableFrame>
-      </Section>
+
+      <Toolbar>
+        <SearchInput value={search} onChange={setSearch} placeholder="Search asset tag, title, vendor, or buyer" />
+        <FilterSelect
+          ariaLabel="Status"
+          value={filter}
+          onValueChange={(value) => setFilter(value as ViewFilter)}
+          options={[
+            { value: "", label: "All activity" },
+            { value: "repairs", label: "Open repairs" },
+            { value: "disposals", label: "All disposals" },
+            { value: "sold", label: "Assets sold" },
+            { value: "missing_wipe", label: "Missing wipe certificate" },
+          ]}
+        />
+      </Toolbar>
+
+      {showRepairs ? (
+        <Section title="Open repairs and services">
+          <TableFrame>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead aria-sort={ariaSortFor(repairSort, "asset")}>
+                    <SortHeader column="asset" sort={repairSort} onSort={setRepairSort}>
+                      Asset
+                    </SortHeader>
+                  </TableHead>
+                  <TableHead aria-sort={ariaSortFor(repairSort, "title")}>
+                    <SortHeader column="title" sort={repairSort} onSort={setRepairSort}>
+                      What
+                    </SortHeader>
+                  </TableHead>
+                  <TableHead className="hidden sm:table-cell" aria-sort={ariaSortFor(repairSort, "vendor")}>
+                    <SortHeader column="vendor" sort={repairSort} onSort={setRepairSort}>
+                      Vendor
+                    </SortHeader>
+                  </TableHead>
+                  <TableHead className="hidden md:table-cell" aria-sort={ariaSortFor(repairSort, "openedAt")}>
+                    <SortHeader column="openedAt" sort={repairSort} onSort={setRepairSort} defaultDirection="desc">
+                      Opened
+                    </SortHeader>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data === undefined ? (
+                  <TableSkeleton colSpan={4} label="Loading repairs…" />
+                ) : repairs.length === 0 ? (
+                  <TableMessage colSpan={4}>
+                    {data.records.length === 0 ? "Nothing is in repair." : "No open repair matches these filters."}
+                  </TableMessage>
+                ) : (
+                  repairs.map((record) => {
+                    const subtitle = cleanAssetSubtitle(record.assetTag, record.assetName);
+                    return (
+                      <TableRow key={record.id}>
+                        <TableCell>
+                          <Link to="/assets/$assetId" params={{ assetId: record.assetId }} className="font-mono text-sm font-medium text-primary hover:underline">
+                            {record.assetTag}
+                          </Link>
+                          {subtitle ? <div className="text-xs text-muted-foreground">{subtitle}</div> : null}
+                        </TableCell>
+                        <TableCell>
+                          <div className="font-medium">{record.title}</div>
+                          <div className="text-xs text-muted-foreground">{MAINTENANCE_KIND_LABELS[record.kind]}</div>
+                        </TableCell>
+                        <TableCell className="hidden sm:table-cell">{record.vendor ?? "—"}</TableCell>
+                        <TableCell className="hidden text-xs text-muted-foreground md:table-cell">{formatWhen(record.openedAt)}</TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </TableFrame>
+        </Section>
+      ) : null}
+
+      {showDisposals ? (
+        <Section title="Disposals">
+          <TableFrame>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead aria-sort={ariaSortFor(disposalSort, "asset")}>
+                    <SortHeader column="asset" sort={disposalSort} onSort={setDisposalSort}>
+                      Asset
+                    </SortHeader>
+                  </TableHead>
+                  <TableHead aria-sort={ariaSortFor(disposalSort, "disposedDay")}>
+                    <SortHeader column="disposedDay" sort={disposalSort} onSort={setDisposalSort} defaultDirection="desc">
+                      Date
+                    </SortHeader>
+                  </TableHead>
+                  <TableHead className="hidden sm:table-cell" aria-sort={ariaSortFor(disposalSort, "method")}>
+                    <SortHeader column="method" sort={disposalSort} onSort={setDisposalSort}>
+                      How
+                    </SortHeader>
+                  </TableHead>
+                  <TableHead className="hidden md:table-cell" aria-sort={ariaSortFor(disposalSort, "party")}>
+                    <SortHeader column="party" sort={disposalSort} onSort={setDisposalSort}>
+                      Buyer / Vendor
+                    </SortHeader>
+                  </TableHead>
+                  <TableHead className="hidden text-right lg:table-cell" aria-sort={ariaSortFor(disposalSort, "proceeds")}>
+                    <SortHeader column="proceeds" sort={disposalSort} onSort={setDisposalSort} defaultDirection="desc" align="right">
+                      Proceeds
+                    </SortHeader>
+                  </TableHead>
+                  <TableHead aria-sort={ariaSortFor(disposalSort, "wipeMethod")}>
+                    <SortHeader column="wipeMethod" sort={disposalSort} onSort={setDisposalSort}>
+                      Data wipe
+                    </SortHeader>
+                  </TableHead>
+                  <TableHead className="hidden md:table-cell">Evidence & receipt</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data === undefined ? (
+                  <TableSkeleton colSpan={7} label="Loading disposals…" />
+                ) : disposals.length === 0 ? (
+                  <TableMessage colSpan={7}>
+                    {data.disposals.length === 0 ? "No disposals recorded." : "No disposal matches these filters."}
+                  </TableMessage>
+                ) : (
+                  disposals.map((row) => {
+                    const subtitle = cleanAssetSubtitle(row.assetTag, row.assetName);
+                    return (
+                      <TableRow key={row.id}>
+                        <TableCell>
+                          <Link to="/assets/$assetId" params={{ assetId: row.assetId }} className="font-mono text-sm font-medium text-primary hover:underline">
+                            {row.assetTag}
+                          </Link>
+                          {subtitle ? <div className="text-xs text-muted-foreground">{subtitle}</div> : null}
+                        </TableCell>
+                        <TableCell className="text-sm">{formatDay(row.disposedDay)}</TableCell>
+                        <TableCell className="hidden text-sm sm:table-cell">{DISPOSAL_METHOD_LABELS[row.method]}</TableCell>
+                        <TableCell className="hidden text-sm md:table-cell">
+                          <div>{row.buyerName ?? row.vendor ?? "—"}</div>
+                          {row.buyerEmail ? <div className="text-xs text-muted-foreground">{row.buyerEmail}</div> : null}
+                        </TableCell>
+                        <TableCell className="hidden text-right text-sm tabular-nums lg:table-cell">
+                          {row.proceedsMinor !== null && row.currency ? formatMinor(row.proceedsMinor, row.currency) : "—"}
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          <div>{WIPE_METHOD_LABELS[row.wipeMethod]}</div>
+                          {row.wipeConfirmedAt ? <ToneBadge tone="good" className="mt-1">Confirmed</ToneBadge> : null}
+                        </TableCell>
+                        <TableCell className="hidden text-sm md:table-cell">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span>
+                              {[row.wipeCertificateRef, row.ewasteCertificateRef].filter(Boolean).join(" · ") || (row.saleReceipt || row.certificateUrl ? "" : "—")}
+                            </span>
+                            {row.certificateUrl ? (
+                              <a href={row.certificateUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                                Certificate
+                              </a>
+                            ) : null}
+                            {row.saleReceipt ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <Link
+                                  to="/receipts/$receiptId"
+                                  params={{ receiptId: row.saleReceipt.id }}
+                                  className="font-mono text-xs text-primary hover:underline"
+                                >
+                                  {row.saleReceipt.reference}
+                                </Link>
+                                <ReceiptStatusBadge status={row.saleReceipt.status} />
+                              </span>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </TableFrame>
+        </Section>
+      ) : null}
+
+      <Dialog open={logging} onOpenChange={setLogging}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Log repair or service</DialogTitle>
+            <DialogDescription>Pick an asset and record what is being worked on.</DialogDescription>
+          </DialogHeader>
+          {logging ? <QuickLogRepairForm onDone={() => setLogging(false)} /> : null}
+        </DialogContent>
+      </Dialog>
     </Page>
+  );
+}
+
+function sortKeyMatches(current: RepairSortKey, target: RepairSortKey) {
+  return current === target;
+}
+
+function cleanAssetSubtitle(assetTag: string, assetName: string) {
+  const trimmed = assetName.trim();
+  if (!trimmed) return "";
+  const escaped = assetTag.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return trimmed.replace(new RegExp(`^${escaped}(?:\\s*[·–—:-]\\s*|\\s+)?`, "i"), "").trim();
+}
+
+function QuickLogRepairForm({ onDone }: { onDone: () => void }) {
+  const openRecord = useMutation(api.maintenance.open);
+  const [asset, setAsset] = useState<ItemHit | null>(null);
+  const assetState = useQuery(
+    api.maintenance.forAsset,
+    asset ? { assetId: asset.id as Id<"assets"> } : "skip",
+  );
+  const [kind, setKind] = useState<MaintenanceKind>("repair");
+  const [title, setTitle] = useState("");
+  const [vendor, setVendor] = useState("");
+  const [reference, setReference] = useState("");
+  const [markInRepair, setMarkInRepair] = useState(false);
+  const [pending, setPending] = useState(false);
+
+  const assetHeld = assetState?.assetHeld ?? false;
+  const assetDisposed = Boolean(assetState?.disposal);
+  const canMarkInRepair = Boolean(asset && assetState && !assetHeld && !assetDisposed);
+
+  async function submit() {
+    if (!asset || !title.trim()) return;
+    setPending(true);
+    try {
+      await openRecord({
+        assetId: asset.id as Id<"assets">,
+        kind,
+        title: title.trim(),
+        vendor: vendor.trim() || undefined,
+        reference: reference.trim() || undefined,
+        markInRepair: canMarkInRepair && markInRepair,
+      });
+      toast.success(`Repair logged for ${asset.code}.`);
+      onDone();
+    } catch (caught) {
+      toast.error(readConvexError(caught, "Could not log the repair."));
+      setPending(false);
+    }
+  }
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      <Field>
+        <FieldLabel htmlFor="quick-repair-asset">Asset</FieldLabel>
+        <ItemSearchPicker
+          id="quick-repair-asset"
+          kind="asset"
+          selected={asset}
+          clearable
+          placeholder="Search by asset tag, serial, or name"
+          onPick={(next) => {
+            setAsset(next);
+            setMarkInRepair(false);
+          }}
+        />
+        {assetDisposed ? (
+          <FieldDescription className="text-destructive">
+            This asset is already disposed and retired.
+          </FieldDescription>
+        ) : null}
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="quick-repair-kind">Type</FieldLabel>
+        <OptionSelect
+          id="quick-repair-kind"
+          value={kind}
+          onValueChange={(value) => setKind(value as MaintenanceKind)}
+          options={MAINTENANCE_KINDS.map((value) => ({ value, label: MAINTENANCE_KIND_LABELS[value] }))}
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="quick-repair-title">What is being done</FieldLabel>
+        <Input
+          id="quick-repair-title"
+          required
+          maxLength={160}
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          placeholder="Screen replacement, battery swap, firmware update…"
+        />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field>
+          <FieldLabel htmlFor="quick-repair-vendor">Vendor (optional)</FieldLabel>
+          <Input id="quick-repair-vendor" maxLength={120} value={vendor} onChange={(event) => setVendor(event.target.value)} />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="quick-repair-ref">Ticket or RMA (optional)</FieldLabel>
+          <Input id="quick-repair-ref" maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} />
+        </Field>
+      </div>
+      <CheckField
+        id="quick-repair-status"
+        label={assetHeld ? "Asset is currently assigned (status stays as is)" : "Set asset status to In repair"}
+        checked={canMarkInRepair && markInRepair}
+        disabled={!canMarkInRepair}
+        onCheckedChange={setMarkInRepair}
+      />
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={pending || !asset || !title.trim() || assetDisposed}>
+          Log repair
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }

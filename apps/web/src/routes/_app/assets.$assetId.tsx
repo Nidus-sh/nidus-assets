@@ -22,6 +22,7 @@ import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { CheckField } from "~/components/check-field";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { BlockSkeleton, PageSkeleton, TableBlockSkeleton, TableSkeleton } from "~/components/loading";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
 import { AssetInvoices } from "~/components/asset-invoices";
@@ -48,7 +49,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog";
-import { Archive, ArchiveRestore, ChevronRight, ExternalLink, MoreHorizontal, Package, Pencil, ShieldCheck, Tag, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, ExternalLink, MoreHorizontal, Package, Pencil, ShieldCheck, Tag, Trash2 } from "lucide-react";
 import { Initials } from "~/components/initials";
 import {
   DetailList,
@@ -68,6 +69,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import { Field, FieldLabel } from "~/components/ui/field";
@@ -97,30 +99,31 @@ type DeviceLink =
   | { state: "ready"; url: string }
   | { state: "unavailable"; reason: string };
 
-/** Opens the asset's device in an MDM/RMM console, or explains why it cannot. */
-function DeviceLinkButton({ link, label }: { link: DeviceLink | undefined; label: string }) {
+/** Renders an MDM/RMM device link as a DropdownMenuItem, or explains why it cannot open. */
+function DeviceLinkMenuItem({ link, label }: { link: DeviceLink | undefined; label: string }) {
   if (link?.state === "ready") {
     return (
-      <Button type="button" variant="outline" asChild>
+      <DropdownMenuItem asChild>
         <a href={link.url} target="_blank" rel="noopener noreferrer">
           <ExternalLink />
           {label}
         </a>
-      </Button>
+      </DropdownMenuItem>
     );
   }
   if (link?.state === "unavailable") {
     return (
-      // The button ignores pointer events while disabled, so the wrapper carries the reason.
-      <span title={link.reason} tabIndex={0} aria-label={`${label} unavailable: ${link.reason}`}>
-        <Button type="button" variant="outline" disabled tabIndex={-1}>
-          <ExternalLink />
-          {label}
-        </Button>
-      </span>
+      <DropdownMenuItem disabled title={link.reason}>
+        <ExternalLink />
+        {label}
+      </DropdownMenuItem>
     );
   }
   return null;
+}
+
+function hasVisibleDeviceLink(link: DeviceLink | undefined) {
+  return link?.state === "ready" || link?.state === "unavailable";
 }
 
 function AssetDetailPage() {
@@ -178,6 +181,7 @@ function AssetDetailPage() {
     asset && canReadSupport && !deleting ? { assetId: asset.id } : "skip",
   );
   const unlinkTicketAsset = useMutation(api.support.unlinkAsset);
+  const [unlinkTarget, setUnlinkTarget] = useState<{ linkId: Parameters<typeof unlinkTicketAsset>[0]["linkId"]; ticketRef: string } | null>(null);
   const canDelete = access?.permissions.includes("assets.archive") ?? false;
   const purge = useMutation(api.assets.purge);
   const archive = useMutation(api.assets.archive);
@@ -235,18 +239,31 @@ function AssetDetailPage() {
       .catch((error: unknown) => toast.error(readConvexError(error, "Archive failed.")));
   }
 
+  const hasEditMenuItems = canTransfer && !asset.isArchived;
+  const hasWarrantyMenuItem =
+    !asset.isArchived &&
+    Boolean(
+      warrantyCapability &&
+        ((canTransfer && (warrantyCapability.state === "ready" || warrantyCapability.state === "unavailable")) ||
+          (warrantyCapability.lookupUrl && warrantyCapability.lookupLabel)),
+    );
+  const hasExternalMenuItems =
+    hasVisibleDeviceLink(intuneLink) ||
+    hasVisibleDeviceLink(dattoLink) ||
+    hasVisibleDeviceLink(dattoRemote) ||
+    hasWarrantyMenuItem;
+  const hasDestructiveMenuItems = canDelete;
+  const showOverflowMenu = hasEditMenuItems || hasExternalMenuItems || hasDestructiveMenuItems;
+
   return (
     <Page>
       <PageHeader
-        eyebrow={
-          <span className="flex items-center gap-1">
-            <Link to="/assets" className="hover:text-foreground hover:underline">
-              Assets
-            </Link>
-            <ChevronRight className="size-3" />
-            <span className="font-mono">{asset.assetTag}</span>
-          </span>
-        }
+        breadcrumbs={[
+          <Link to="/assets" className="hover:text-foreground hover:underline">
+            Assets
+          </Link>,
+          <span className="font-mono">{asset.assetTag}</span>,
+        ]}
         title={asset.name}
         description={
           <span className="mt-1 flex flex-wrap items-center gap-2">
@@ -268,72 +285,20 @@ function AssetDetailPage() {
         }
         actions={
           <>
-            <PrintLabelButton labels={[{ payload: assetLabelPayload(asset.assetTag), name: asset.name }]} />
-            <DeviceLinkButton link={intuneLink} label="Open in Intune" />
-            <DeviceLinkButton link={dattoLink} label="Open in Datto RMM" />
-            <DeviceLinkButton link={dattoRemote} label="Datto Web Remote" />
-            {!asset.isArchived && warrantyCapability ? (
-              canTransfer && warrantyCapability.state === "ready" ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={checkingWarranty}
-                  onClick={() => {
-                    setCheckingWarranty(true);
-                    void checkWarranty({ assetId: asset.id })
-                      .then((result) => {
-                        if (!result.ok) {
-                          toast.error(result.message);
-                        } else if (result.found) {
-                          toast.success(result.message);
-                        } else {
-                          toast.info(result.message);
-                        }
-                      })
-                      .catch((caught: unknown) => toast.error(readConvexError(caught, "Warranty check failed.")))
-                      .finally(() => setCheckingWarranty(false));
-                  }}
-                >
-                  <ShieldCheck />
-                  {checkingWarranty ? "Checking…" : "Check warranty"}
-                </Button>
-              ) : warrantyCapability.lookupUrl && warrantyCapability.lookupLabel ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  asChild
-                  title={warrantyCapability.reason ?? undefined}
-                >
-                  <a href={warrantyCapability.lookupUrl} target="_blank" rel="noopener noreferrer">
-                    <ExternalLink />
-                    {warrantyCapability.lookupLabel}
-                  </a>
-                </Button>
-              ) : canTransfer && warrantyCapability.state === "unavailable" ? (
-                <span
-                  title={warrantyCapability.reason ?? undefined}
-                  tabIndex={0}
-                  aria-label={`Check warranty unavailable: ${warrantyCapability.reason ?? ""}`}
-                >
-                  <Button type="button" variant="outline" disabled tabIndex={-1}>
-                    <ShieldCheck />
-                    Check warranty
-                  </Button>
-                </span>
-              ) : null
-            ) : null}
-            {canDelete && !asset.isArchived ? (
+            {canTransfer && !asset.isArchived ? (
               <Button
                 type="button"
                 variant="outline"
-                disabled={assigned}
-                title={assigned ? "Return the asset before archiving it." : undefined}
-                onClick={archiveAsset}
+                onClick={() => {
+                  setTab("overview");
+                  setEditingDetails(true);
+                }}
               >
-                <Archive />
-                Archive
+                <Pencil />
+                Edit
               </Button>
             ) : null}
+            <PrintLabelButton labels={[{ payload: assetLabelPayload(asset.assetTag), name: asset.name }]} />
             {canDelete && asset.isArchived ? (
               <Button
                 type="button"
@@ -348,7 +313,7 @@ function AssetDetailPage() {
                 Restore
               </Button>
             ) : null}
-            {(canTransfer && !asset.isArchived) || canDelete ? (
+            {showOverflowMenu ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" variant="outline" size="icon" aria-label="More actions">
@@ -356,27 +321,76 @@ function AssetDetailPage() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  {canTransfer && !asset.isArchived ? (
+                  {hasEditMenuItems ? (
+                    <>
+                      <DropdownMenuItem onSelect={() => setEditingTag(true)}>
+                        <Tag />
+                        Edit tag
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setLinkingInventory(true)}>
+                        <Package />
+                        {asset.stockItem ? "Change inventory link" : "Connect to inventory"}
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                  {hasEditMenuItems && hasExternalMenuItems ? <DropdownMenuSeparator /> : null}
+                  {hasExternalMenuItems ? (
+                    <>
+                      <DeviceLinkMenuItem link={intuneLink} label="Open in Intune" />
+                      <DeviceLinkMenuItem link={dattoLink} label="Open in Datto RMM" />
+                      <DeviceLinkMenuItem link={dattoRemote} label="Datto Web Remote" />
+                      {!asset.isArchived && warrantyCapability ? (
+                        canTransfer && warrantyCapability.state === "ready" ? (
+                          <DropdownMenuItem
+                            disabled={checkingWarranty}
+                            onSelect={() => {
+                              setCheckingWarranty(true);
+                              void checkWarranty({ assetId: asset.id })
+                                .then((result) => {
+                                  if (!result.ok) {
+                                    toast.error(result.message);
+                                  } else if (result.found) {
+                                    toast.success(result.message);
+                                  } else {
+                                    toast.info(result.message);
+                                  }
+                                })
+                                .catch((caught: unknown) =>
+                                  toast.error(readConvexError(caught, "Warranty check failed.")),
+                                )
+                                .finally(() => setCheckingWarranty(false));
+                            }}
+                          >
+                            <ShieldCheck />
+                            {checkingWarranty ? "Checking warranty…" : "Check warranty"}
+                          </DropdownMenuItem>
+                        ) : warrantyCapability.lookupUrl && warrantyCapability.lookupLabel ? (
+                          <DropdownMenuItem asChild title={warrantyCapability.reason ?? undefined}>
+                            <a href={warrantyCapability.lookupUrl} target="_blank" rel="noopener noreferrer">
+                              <ExternalLink />
+                              {warrantyCapability.lookupLabel}
+                            </a>
+                          </DropdownMenuItem>
+                        ) : canTransfer && warrantyCapability.state === "unavailable" ? (
+                          <DropdownMenuItem disabled title={warrantyCapability.reason ?? undefined}>
+                            <ShieldCheck />
+                            Check warranty
+                          </DropdownMenuItem>
+                        ) : null
+                      ) : null}
+                    </>
+                  ) : null}
+                  {(hasEditMenuItems || hasExternalMenuItems) && hasDestructiveMenuItems ? (
+                    <DropdownMenuSeparator />
+                  ) : null}
+                  {canDelete && !asset.isArchived ? (
                     <DropdownMenuItem
-                      onSelect={() => {
-                        setTab("overview");
-                        setEditingDetails(true);
-                      }}
+                      disabled={assigned}
+                      title={assigned ? "Return the asset before archiving it." : undefined}
+                      onSelect={archiveAsset}
                     >
-                      <Pencil />
-                      Edit details
-                    </DropdownMenuItem>
-                  ) : null}
-                  {canTransfer && !asset.isArchived ? (
-                    <DropdownMenuItem onSelect={() => setEditingTag(true)}>
-                      <Tag />
-                      Edit tag
-                    </DropdownMenuItem>
-                  ) : null}
-                  {canTransfer && !asset.isArchived ? (
-                    <DropdownMenuItem onSelect={() => setLinkingInventory(true)}>
-                      <Package />
-                      {asset.stockItem ? "Change inventory link" : "Connect to inventory"}
+                      <Archive />
+                      {assigned ? "Archive (return first)" : "Archive"}
                     </DropdownMenuItem>
                   ) : null}
                   {canDelete ? (
@@ -424,7 +438,7 @@ function AssetDetailPage() {
       </StatGrid>
 
       <Tabs value={tab} onValueChange={setTab} className="gap-4">
-        <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
+        <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
           <TabsTrigger value="files">Photos and invoices</TabsTrigger>
@@ -448,8 +462,9 @@ function AssetDetailPage() {
                 {editingDetails && canTransfer && !asset.isArchived ? (
                   <AssetEditForm asset={asset} onDone={() => setEditingDetails(false)} />
                 ) : (
-                <div className="rounded-lg border p-4">
+                <div className="rounded-lg border bg-card p-4">
                   <DetailList
+                    bare
                     items={[
                       ["Tag", <span className="font-mono">{asset.assetTag}</span>],
                       [
@@ -579,6 +594,13 @@ function AssetDetailPage() {
                   locationName={asset.locationName}
                   assigned={asset.status === "assigned"}
                   archived={asset.isArchived}
+                />
+              ) : null}
+              {asset.model ? (
+                <RecordFields
+                  key={JSON.stringify([asset.id, asset.categoryId, asset.make, asset.model])}
+                  kind="assetModels"
+                  id={asset.id}
                 />
               ) : null}
             </div>
@@ -928,13 +950,7 @@ function AssetDetailPage() {
                                       size="icon"
                                       className="size-8"
                                       aria-label={`Unlink ${ticketRef}`}
-                                      onClick={() => {
-                                        void unlinkTicketAsset({ linkId: assetLink.id })
-                                          .then(() => toast.success(`Unlinked ${ticketRef}`))
-                                          .catch((error: unknown) =>
-                                            toast.error(readConvexError(error, "Could not unlink ticket.")),
-                                          );
-                                      }}
+                                      onClick={() => setUnlinkTarget({ linkId: assetLink.id, ticketRef })}
                                     >
                                       <Trash2 />
                                     </Button>
@@ -995,7 +1011,27 @@ function AssetDetailPage() {
           }}
         />
       ) : null}
-      {asset.model && <RecordFields key={JSON.stringify([asset.id, asset.categoryId, asset.make, asset.model])} kind="assetModels" id={asset.id} />}
+      <ConfirmDialog
+        open={unlinkTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setUnlinkTarget(null);
+        }}
+        title={unlinkTarget ? `Unlink ${unlinkTarget.ticketRef}?` : "Unlink ticket?"}
+        description="This removes the link between this asset and the support ticket. The ticket itself is not deleted."
+        confirmLabel="Unlink ticket"
+        destructive
+        onConfirm={async () => {
+          if (!unlinkTarget) return;
+          try {
+            await unlinkTicketAsset({ linkId: unlinkTarget.linkId });
+            toast.success(`Unlinked ${unlinkTarget.ticketRef}`);
+            setUnlinkTarget(null);
+          } catch (error: unknown) {
+            toast.error(readConvexError(error, "Could not unlink ticket."));
+            return false;
+          }
+        }}
+      />
     </Page>
   );
 }

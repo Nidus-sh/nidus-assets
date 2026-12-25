@@ -12,16 +12,17 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { PageSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
-import { PageHeader } from "~/components/page-kit";
-import { SwitchField } from "~/components/switch-field";
+import { Page } from "~/components/page-kit";
+import { SettingsActions, SettingsRow, SettingsSection } from "~/components/settings-section";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
-import { SettingsSection } from "~/components/settings-section";
+import { Switch } from "~/components/ui/switch";
 
 export const Route = createFileRoute("/_app/admin/ai")({
   head: () => ({ meta: [{ title: "AI · Nidus" }] }),
@@ -34,7 +35,11 @@ function AiPage() {
   const settings = useQuery(api.ai.settings, allowed ? {} : "skip");
 
   if (access === undefined || (allowed && settings === undefined)) {
-    return <PageSkeleton variant="settings" label="Loading AI settings…" />;
+    return (
+      <Page narrow>
+        <PageSkeleton variant="settings" label="Loading AI settings…" />
+      </Page>
+    );
   }
   if (!allowed || !settings) {
     return (
@@ -46,13 +51,9 @@ function AiPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title="AI"
-        description="Use your Anthropic, OpenAI, or Google Gemini account for GUS and invoice reading."
-      />
+    <Page narrow>
       <SettingsForm key={`${settings.updatedAt ?? "new"}`} settings={settings} />
-    </div>
+    </Page>
   );
 }
 
@@ -90,50 +91,55 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const providerOptions = AI_PROVIDERS.map((value) => ({ value, label: AI_PROVIDER_LABELS[value] }));
 
   return (
-    <>
-      <SettingsSection
-        title="AI features"
-        description={
-          <div className="space-y-3 text-sm text-muted-foreground">
-            <p>Your provider bills your account for both features. Invoice reading sends the selected file and category names. GUS sends your question and keeps matching records in Nidus.</p>
-            {settings.enabled && <p>Using <span className="font-mono">{settings.readBy}</span></p>}
-            {usage && <div>
-              <p>GUS · {usage.requests} requests with this model · {usage.metered} with token counts</p>
-              <p>{usage.input.toLocaleString()} input tokens · {usage.output.toLocaleString()} output tokens</p>
-              {rates && <p>Estimated cost at saved rates for measured tokens · USD {((usage.input * rates.input + usage.output * rates.output) / 1_000_000).toFixed(4)}</p>}
-            </div>}
-          </div>
-        }
-      >
-        <form
-          className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setBusy(true);
-            void save({
-              invoiceReading,
-              askNidus,
-              askRates: inputPrice && outputPrice ? { input: Number(inputPrice), output: Number(outputPrice) } : null,
-              provider,
-              model: model.trim() || null,
-              ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+    <SettingsSection
+      card
+      title="AI features"
+      description={
+        <div className="space-y-3 text-sm text-muted-foreground">
+          <p>Your provider bills your account for both features. Invoice reading sends the selected file and category names. GUS sends your question and keeps matching records in Nidus.</p>
+          {settings.enabled && <p>Using <span className="font-mono">{settings.readBy}</span></p>}
+          {usage && <div>
+            <p>GUS · {usage.requests} requests with this model · {usage.metered} with token counts</p>
+            <p>{usage.input.toLocaleString()} input tokens · {usage.output.toLocaleString()} output tokens</p>
+            {rates && <p>Estimated cost at saved rates for measured tokens · USD {((usage.input * rates.input + usage.output * rates.output) / 1_000_000).toFixed(4)}</p>}
+          </div>}
+        </div>
+      }
+    >
+      <form
+        className="flex min-w-0 flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setBusy(true);
+          void save({
+            invoiceReading,
+            askNidus,
+            askRates: inputPrice && outputPrice ? { input: Number(inputPrice), output: Number(outputPrice) } : null,
+            provider,
+            model: model.trim() || null,
+            ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+          })
+            .then(() => {
+              setApiKey("");
+              toast.success("AI settings saved.");
             })
-              .then(() => {
-                setApiKey("");
-                toast.success("AI settings saved.");
-              })
-              .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the AI settings.")))
-              .finally(() => setBusy(false));
-          }}
-        >
-          <SwitchField id="ai-ask" label="Let people chat with GUS (read-only)" checked={askNidus} onCheckedChange={setAskNidus} />
-          <SwitchField
-            id="ai-invoice-reading"
-            label="Let people read invoices with AI"
-            checked={invoiceReading}
-            onCheckedChange={setInvoiceReading}
+            .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the AI settings.")))
+            .finally(() => setBusy(false));
+        }}
+      >
+        <div className="-mx-5 -mt-5 flex flex-col divide-y border-b">
+          <SettingsRow
+            htmlFor="ai-ask"
+            title="Let people chat with GUS (read-only)"
+            control={<Switch id="ai-ask" checked={askNidus} onCheckedChange={setAskNidus} />}
           />
-          <div className="grid gap-4 sm:grid-cols-2">
+          <SettingsRow
+            htmlFor="ai-invoice-reading"
+            title="Let people read invoices with AI"
+            control={<Switch id="ai-invoice-reading" checked={invoiceReading} onCheckedChange={setInvoiceReading} />}
+          />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="ai-provider">Provider</FieldLabel>
               <OptionSelect
@@ -210,7 +216,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
               </div>
             </details>
           )}
-          <div className="flex flex-wrap gap-2">
+          <SettingsActions>
             <Button type="submit" disabled={busy}>
               {busy ? <Spinner /> : null}
               Save
@@ -232,22 +238,29 @@ function SettingsForm({ settings }: { settings: Settings }) {
               Test saved setup
             </Button>
             {settings.keyLast4 ? (
-              <Button
-                type="button"
-                variant="ghost"
-                className="text-destructive"
-                onClick={() => {
-                  void removeKey({})
-                    .then(() => toast.success("Key removed. Both AI features are off."))
-                    .catch((error: unknown) => toast.error(readConvexError(error, "Could not remove the key.")));
+              <ConfirmDialog
+                destructive
+                title="Remove saved AI key?"
+                description="This removes the saved API key and turns off GUS and invoice reading for this company. You can add a new key at any time."
+                confirmLabel="Remove key"
+                trigger={
+                  <Button type="button" variant="ghost" className="text-destructive">
+                    Remove saved key
+                  </Button>
+                }
+                onConfirm={async () => {
+                  try {
+                    await removeKey({});
+                    toast.success("Key removed. Both AI features are off.");
+                  } catch (error) {
+                    toast.error(readConvexError(error, "Could not remove the key."));
+                    return false;
+                  }
                 }}
-              >
-                Remove saved key
-              </Button>
+              />
             ) : null}
-          </div>
+          </SettingsActions>
         </form>
       </SettingsSection>
-    </>
   );
 }

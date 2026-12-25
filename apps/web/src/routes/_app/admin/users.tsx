@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
-import { ROLE_DETAILS, ROLE_KEYS, type RoleKey } from "@itam/shared";
+import { ROLE_DETAILS, ROLE_KEYS, readConvexError, type RoleKey } from "@itam/shared";
 import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { ChevronRight, UserPlus } from "lucide-react";
@@ -11,7 +11,6 @@ import { Initials } from "~/components/initials";
 import { OptionSelect } from "~/components/option-select";
 import {
   Page,
-  PageHeader,
   SearchInput,
   StatGrid,
   StatTile,
@@ -23,13 +22,14 @@ import {
 import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { track } from "~/lib/analytics";
 
 export const Route = createFileRoute("/_app/admin/users")({
+  head: () => ({ meta: [{ title: "Users · Nidus" }] }),
   component: UsersRoute,
 });
 
@@ -72,22 +72,19 @@ function UsersPage() {
 
   return (
     <Page>
-      <PageHeader
-        title="Users"
-        description={
-          sso
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          {sso
             ? "People sign in with Microsoft. Roles come from Entra group mappings."
-            : "People who can sign in to this company, and the role each one has."
-        }
-        actions={
-          !sso ? (
-            <Button type="button" onClick={() => setAdding(true)}>
-              <UserPlus />
-              Add person
-            </Button>
-          ) : null
-        }
-      />
+            : "People who can sign in to this company, and the role each one has."}
+        </p>
+        {!sso ? (
+          <Button type="button" onClick={() => setAdding(true)} className="shrink-0 self-start sm:self-auto">
+            <UserPlus />
+            Add person
+          </Button>
+        ) : null}
+      </div>
 
       <StatGrid>
         <StatTile label="Users" value={data ? users.length : null} onClick={() => setRoleFilter("")} active={role === ""} />
@@ -196,7 +193,7 @@ function AddUserForm({ emailReady, onDone }: { emailReady: boolean; onDone: () =
             toast.success(result.invited ? `Invite sent to ${result.email}` : "User created");
             onDone();
           })
-          .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "User could not be created."))
+          .catch((caught: unknown) => setError(readConvexError(caught, "User could not be created.")))
           .finally(() => setPending(false));
       }}
     >
@@ -248,11 +245,14 @@ function AddUserForm({ emailReady, onDone }: { emailReady: boolean; onDone: () =
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
-      <div className="flex justify-end">
+      <DialogFooter>
+        <Button type="button" variant="outline" disabled={pending} onClick={onDone}>
+          Cancel
+        </Button>
         <Button type="submit" disabled={pending}>
           {pending ? "Adding…" : invite ? "Add and send invite" : "Add person"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }

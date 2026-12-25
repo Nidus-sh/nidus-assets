@@ -14,7 +14,7 @@ import {
 } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ArrowLeft, ChevronRight, PackagePlus, Tag } from "lucide-react";
+import { ArrowLeft, Check, PackagePlus, Tag } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile, prepareInvoiceFile, INVOICE_ACCEPT } from "~/lib/invoice-file";
@@ -23,15 +23,14 @@ import { buildCustomFields, CustomFieldControl, minorUnits, shownValue, utcDateM
 import { ExtraFieldsEditor } from "~/components/extra-fields-editor";
 import { WarrantyPresetButtons } from "~/components/warranty-presets";
 import { costLabel, OwnershipField } from "~/components/asset-edit-form";
-import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
 import { track } from "~/lib/analytics";
 import { OptionSelect } from "~/components/option-select";
 import { CategoryPicker, LocationPicker } from "~/components/catalog-pickers";
 import { ScopeNotice } from "~/components/scope-notice";
+import { CreateStockItemDialog } from "~/components/stock-create-form";
 import { LevelBadge } from "~/components/stock-level";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { FilePicker } from "~/components/file-picker";
 import { Input } from "~/components/ui/input";
@@ -50,6 +49,7 @@ import {
   clickableRow,
 } from "~/components/page-kit";
 import { SettingsSection } from "~/components/settings-section";
+import { cn } from "~/lib/utils";
 
 export const Route = createFileRoute("/_app/assets/new")({
   head: () => ({ meta: [{ title: "New asset · Nidus" }] }),
@@ -287,31 +287,33 @@ function NewAssetPage() {
       <>
         <Page>
           <PageHeader
-            eyebrow={
+            breadcrumbs={[
               <Link to="/assets" className="hover:text-foreground hover:underline">
                 Assets
-              </Link>
-            }
+              </Link>,
+              "New asset",
+            ]}
             title="New asset"
-            description="Pull from stocked hardware below, or create a standalone asset for one-off or fixed gear."
+            description="Step 1 of 2 · Pick stocked hardware below to pull and tag, or create a standalone asset."
             actions={
               <>
                 <Button type="button" variant="outline" asChild>
                   <Link to="/assets">Cancel</Link>
                 </Button>
-                <Button type="button" variant="outline" onClick={startStandalone}>
-                  <Tag />
-                  Standalone asset
-                </Button>
                 {canWriteInventory ? (
-                  <Button type="button" onClick={() => openCreateStock()}>
+                  <Button type="button" variant="outline" onClick={() => openCreateStock()}>
                     <PackagePlus />
                     New item
                   </Button>
                 ) : null}
+                <Button type="button" variant="outline" onClick={startStandalone}>
+                  <Tag />
+                  Standalone asset
+                </Button>
               </>
             }
           />
+          <NewAssetStepBanner activeStep={1} />
           <ScopeNotice />
 
           <StatGrid>
@@ -386,7 +388,7 @@ function NewAssetPage() {
                     <TableHead className="hidden sm:table-cell text-right">Locations</TableHead>
                     <TableHead className="hidden lg:table-cell text-right">Reorder at</TableHead>
                     <TableHead className="text-right">On hand</TableHead>
-                    <TableHead className="w-8" />
+                    <TableHead className="w-28 text-right">Action</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -400,12 +402,12 @@ function NewAssetPage() {
                         </span>
                         <div className="flex flex-wrap items-center justify-center gap-2">
                           {canWriteInventory ? (
-                            <Button type="button" size="sm" onClick={() => openCreateStock(stockQuery.trim())}>
+                            <Button type="button" size="sm" variant="outline" onClick={() => openCreateStock(stockQuery.trim())}>
                               <PackagePlus />
                               {stockQuery.trim() ? `Add "${stockQuery.trim()}" to inventory` : "New item"}
                             </Button>
                           ) : null}
-                          <Button type="button" size="sm" variant="outline" onClick={startStandalone}>
+                          <Button type="button" size="sm" onClick={startStandalone}>
                             <Tag />
                             Standalone asset
                           </Button>
@@ -439,8 +441,15 @@ function NewAssetPage() {
                             </span>
                           </span>
                         </TableCell>
-                        <TableCell>
-                          <ChevronRight className="size-4 text-muted-foreground" />
+                        <TableCell className="text-right">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => selectStockItem(row.id)}
+                          >
+                            Pull &amp; tag
+                          </Button>
                         </TableCell>
                       </TableRow>
                     ))
@@ -455,13 +464,19 @@ function NewAssetPage() {
         </Page>
 
         {canWriteInventory ? (
-          <NewInventoryItemDialog
+          <CreateStockItemDialog
             open={creatingStock}
             onOpenChange={setCreatingStock}
+            categoryKind="both"
             initialName={suggestedStockName}
             defaultReorderPoint={stockList.defaultReorderPoint}
             categories={bothCategories}
-            onCreated={(stockItemId) => {
+            categoryDescription={
+              <>Uses an &ldquo;Assets and stock&rdquo; category so it appears here and pre-fills the asset category.</>
+            }
+            submitLabel="Create and continue"
+            idPrefix="dialog-stock"
+            onCreated={({ stockItemId }) => {
               setCreatingStock(false);
               selectStockItem(stockItemId);
             }}
@@ -582,24 +597,20 @@ function NewAssetPage() {
         }}
       >
         <PageHeader
-          eyebrow={
-            <span className="flex items-center gap-1">
-              <Link to="/assets" className="hover:text-foreground hover:underline">
-                Assets
-              </Link>
-              {selectedSummary ? (
-                <>
-                  <ChevronRight className="size-3" />
-                  <span className="font-mono">{selectedSummary.sku}</span>
-                </>
-              ) : null}
-            </span>
-          }
+          breadcrumbs={[
+            <Link to="/assets" className="hover:text-foreground hover:underline">
+              Assets
+            </Link>,
+            <button type="button" onClick={backToPicker} className="cursor-pointer hover:text-foreground hover:underline">
+              New asset
+            </button>,
+            selectedSummary ? <span className="font-mono">{selectedSummary.sku}</span> : "Standalone",
+          ]}
           title="New asset"
           description={
             selectedStockItemId
-              ? "Finish the asset details below. Fields were pre-filled from the selected inventory item."
-              : "Standalone tagged asset for one-off, fixed, or leased gear not tracked in inventory."
+              ? "Step 2 of 2 · Tag & assign asset. Fields were pre-filled from the selected inventory item."
+              : "Step 2 of 2 · Tag & assign standalone gear not tracked in inventory."
           }
           actions={
             <Button type="button" variant="outline" onClick={backToPicker}>
@@ -607,6 +618,12 @@ function NewAssetPage() {
               {selectedStockItemId ? "Change item" : "Pull from inventory"}
             </Button>
           }
+        />
+
+        <NewAssetStepBanner
+          activeStep={2}
+          selectedLabel={selectedSummary ? `${selectedSummary.sku} · ${selectedSummary.name}` : "Standalone asset"}
+          onPickStep={backToPicker}
         />
 
         {selectedStockItemId ? (
@@ -642,7 +659,9 @@ function NewAssetPage() {
           <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
             <FieldGroup className="grid gap-3 md:grid-cols-2">
               <Field>
-                <FieldLabel htmlFor="new-tag">Asset tag</FieldLabel>
+                <FieldLabel htmlFor="new-tag">
+                  Asset tag <RequiredMark />
+                </FieldLabel>
                 <Input
                   ref={assetTagInputRef}
                   id="new-tag"
@@ -657,7 +676,9 @@ function NewAssetPage() {
                 />
               </Field>
                   <Field>
-                    <FieldLabel htmlFor="new-name">Name</FieldLabel>
+                    <FieldLabel htmlFor="new-name">
+                      Name <RequiredMark />
+                    </FieldLabel>
                     <Input
                       id="new-name"
                       value={name}
@@ -668,7 +689,9 @@ function NewAssetPage() {
                     />
                   </Field>
                   <Field>
-                    <FieldLabel htmlFor="new-category">Category</FieldLabel>
+                    <FieldLabel htmlFor="new-category">
+                      Category <RequiredMark />
+                    </FieldLabel>
                     <CategoryPicker
                       id="new-category"
                       kind="asset"
@@ -863,167 +886,89 @@ function NewAssetPage() {
               </div>
             </SettingsSection>
 
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={pending}>
-            {pending ? "Saving…" : "Create asset"}
-          </Button>
-          <Button type="button" variant="outline" asChild>
-            <Link to="/assets">Cancel</Link>
-          </Button>
+        <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background/95 px-4 py-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-background/85">
+          <p className="text-xs text-muted-foreground">
+            Fields marked <span className="text-destructive">*</span> are required.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" asChild disabled={pending}>
+              <Link to="/assets">Cancel</Link>
+            </Button>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Saving…" : "Create asset"}
+            </Button>
+          </div>
         </div>
       </form>
   );
 }
 
-function NewInventoryItemDialog({
-  open,
-  onOpenChange,
-  initialName,
-  defaultReorderPoint,
-  categories,
-  onCreated,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  initialName: string;
-  defaultReorderPoint: number | null;
-  categories: Array<{ id: string; name: string; kind?: string }>;
-  onCreated: (stockItemId: string) => void;
-}) {
-  const create = useMutation(api.stock.create);
-  const [sku, setSku] = useState("");
-  const [name, setName] = useState(initialName);
-  const [categoryId, setCategoryId] = useState("");
-  const [unit, setUnit] = useState("each");
-  const [reorderPoint, setReorderPoint] = useState("");
-  const [unitCost, setUnitCost] = useState(() => moneyDraft(null, null));
-  const [busy, setBusy] = useState(false);
-
-  const reorderTrimmed = reorderPoint.trim();
-  const reorderInvalid = reorderTrimmed !== "" && !/^\d+$/.test(reorderTrimmed);
-
-  function reset(seedName: string) {
-    setSku("");
-    setName(seedName);
-    setCategoryId("");
-    setUnit("each");
-    setReorderPoint("");
-    setUnitCost(moneyDraft(null, null));
-  }
-
+function RequiredMark() {
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) reset(initialName);
-        onOpenChange(next);
-      }}
+    <span className="ml-0.5 text-destructive" aria-hidden="true">
+      *
+    </span>
+  );
+}
+
+function NewAssetStepBanner({
+  activeStep,
+  selectedLabel,
+  onPickStep,
+}: {
+  activeStep: 1 | 2;
+  selectedLabel?: string;
+  onPickStep?: () => void;
+}) {
+  return (
+    <nav
+      aria-label="New asset steps"
+      className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-4 py-2.5 text-sm"
     >
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>New inventory item</DialogTitle>
-          <DialogDescription>
-            Add this item to inventory first. It will be selected automatically so you can finish creating the asset.
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (reorderInvalid) return;
-            const cost = readMoney(unitCost, "Unit cost");
-            if (!cost.ok) {
-              toast.error(cost.error);
-              return;
-            }
-            setBusy(true);
-            void create({
-              sku,
-              name,
-              ...(unit.trim() ? { unit: unit.trim() } : {}),
-              ...(categoryId ? { categoryId: categoryId as never } : {}),
-              ...(reorderTrimmed ? { reorderPoint: Number(reorderTrimmed) } : {}),
-              ...(cost.value ? { unitCostMinor: cost.value.minor, unitCurrency: cost.value.currency } : {}),
-            })
-              .then((result) => {
-                toast.success("Inventory item created");
-                onCreated(result.stockItemId);
-              })
-              .catch((error: unknown) => toast.error(readConvexError(error, "Could not create the inventory item.")))
-              .finally(() => setBusy(false));
-          }}
+      <div className="flex items-center gap-2">
+        <span
+          className={cn(
+            "inline-flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+            activeStep === 1
+              ? "bg-primary text-primary-foreground"
+              : "bg-emerald-600/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
+          )}
         >
-          <div className="grid gap-4 sm:grid-cols-[10rem_1fr]">
-            <Field>
-              <FieldLabel htmlFor="dialog-stock-sku">SKU</FieldLabel>
-              <Input
-                id="dialog-stock-sku"
-                value={sku}
-                onChange={(event) => setSku(event.target.value)}
-                placeholder="MBP-14-M4"
-                required
-                autoFocus
-                autoComplete="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="dialog-stock-name">Name</FieldLabel>
-              <Input
-                id="dialog-stock-name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="MacBook Pro 14"
-                required
-                autoComplete="off"
-              />
-            </Field>
-          </div>
-          <Field>
-            <FieldLabel htmlFor="dialog-stock-category">Category</FieldLabel>
-            <CategoryPicker
-              id="dialog-stock-category"
-              kind="both"
-              value={categoryId}
-              onValueChange={setCategoryId}
-              placeholder="Choose a category"
-              noneLabel="None"
-              categories={categories}
-            />
-            <FieldDescription>
-              Uses an &ldquo;Assets and stock&rdquo; category so it appears here and pre-fills the asset category.
-            </FieldDescription>
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field>
-              <FieldLabel htmlFor="dialog-stock-unit">Unit</FieldLabel>
-              <Input id="dialog-stock-unit" value={unit} onChange={(event) => setUnit(event.target.value)} placeholder="each" />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="dialog-stock-reorder">Reorder at</FieldLabel>
-              <Input
-                id="dialog-stock-reorder"
-                inputMode="numeric"
-                value={reorderPoint}
-                aria-invalid={reorderInvalid || undefined}
-                onChange={(event) => setReorderPoint(event.target.value)}
-                placeholder={defaultReorderPoint === null ? "Default" : `Default (${defaultReorderPoint})`}
-              />
-            </Field>
-          </div>
-          <MoneyFields id="dialog-stock-cost" label="Unit cost (optional)" value={unitCost} onChange={setUnitCost} placeholder="1299.00" />
-          <div className="flex justify-end gap-2 pt-1">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy || reorderInvalid}>
-              {busy ? "Creating…" : "Create and continue"}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+          {activeStep === 2 ? <Check className="size-3" aria-hidden="true" /> : "1"}
+        </span>
+        {activeStep === 2 && onPickStep ? (
+          <button
+            type="button"
+            onClick={onPickStep}
+            className="cursor-pointer font-medium text-muted-foreground hover:text-foreground hover:underline"
+          >
+            Pick stocked hardware
+          </button>
+        ) : (
+          <span className={cn("font-medium", activeStep === 1 ? "text-foreground" : "text-muted-foreground")}>
+            Step 1 of 2 · Pick stocked hardware to tag
+          </span>
+        )}
+        {activeStep === 2 && selectedLabel ? (
+          <span className="hidden text-xs text-muted-foreground sm:inline">({selectedLabel})</span>
+        ) : null}
+      </div>
+      <span className="text-muted-foreground/50" aria-hidden="true">
+        /
+      </span>
+      <div className="flex items-center gap-2">
+        <span
+          className={cn(
+            "inline-flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+            activeStep === 2 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
+          )}
+        >
+          2
+        </span>
+        <span className={cn("font-medium", activeStep === 2 ? "text-foreground" : "text-muted-foreground")}>
+          {activeStep === 2 ? "Step 2 of 2 · Tag & assign asset" : "Tag & assign asset"}
+        </span>
+      </div>
+    </nav>
   );
 }

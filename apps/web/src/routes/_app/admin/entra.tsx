@@ -1,24 +1,24 @@
-import { SAAS_SETUP } from "@itam/shared";
+import { SAAS_SETUP, readConvexError } from "@itam/shared";
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ConvexError } from "convex/values";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
+import { Page } from "~/components/page-kit";
+import { SettingsActions, SettingsSection } from "~/components/settings-section";
+import { DirectorySyncCard } from "~/components/directory-sync-card";
+import { SsoAddonNotice } from "~/components/sso-addon-notice";
+import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { DirectorySyncCard } from "~/components/directory-sync-card";
-import { SsoAddonNotice } from "~/components/sso-addon-notice";
 import { Textarea } from "~/components/ui/textarea";
-import { PageHeader } from "~/components/page-kit";
-import { SettingsSection } from "~/components/settings-section";
 
 export const Route = createFileRoute("/_app/admin/entra")({
+  head: () => ({ meta: [{ title: "Entra sign-in · Nidus" }] }),
   component: EntraSettingsPage,
 });
 
@@ -30,7 +30,11 @@ function EntraSettingsPage() {
   const settings = useQuery(api.entraConfig.getSettings, allowed && !showSsoNotice ? {} : "skip");
 
   if (access === undefined || (allowed && !showSsoNotice && settings === undefined)) {
-    return <PageSkeleton variant="settings" label="Loading Entra settings…" />;
+    return (
+      <Page narrow>
+        <PageSkeleton variant="settings" label="Loading Entra settings…" />
+      </Page>
+    );
   }
   if (allowed && showSsoNotice) {
     return <SsoAddonNotice />;
@@ -47,22 +51,22 @@ function EntraSettingsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <Page narrow>
       <EntraSettingsForm
         key={`${settings.source}:${settings.updatedAt ?? "none"}:${settings.clientSecretUpdatedAt ?? "none"}`}
         settings={settings}
       />
       <DirectorySyncCard />
       {access?.permissions.includes("discovery.read") ? (
-        <SettingsSection title="SaaS discovery" description={SAAS_SETUP}>
-          <div className="rounded-xl border bg-card p-5">
+        <SettingsSection card title="SaaS discovery" description={SAAS_SETUP}>
+          <SettingsActions className="pt-0">
             <Button asChild variant="outline">
               <Link to="/discovery" search={{ view: "saas" }}>Manage SaaS discovery</Link>
             </Button>
-          </div>
+          </SettingsActions>
         </SettingsSection>
       ) : null}
-    </div>
+    </Page>
   );
 }
 
@@ -96,25 +100,24 @@ function EntraSettingsForm({
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Entra sign-in"
-        description={<>Organization tenant, application id, and client secret used for new Microsoft sign-ins. Saving here takes effect without a Worker redeploy. The Better Auth session secret stays on the Convex deployment.</>}
-      />
+      <p className="max-w-2xl text-sm text-muted-foreground">
+        Organization tenant, application ID, and client secret used for Microsoft sign-in and directory sync. Changes take effect immediately.
+      </p>
       {settings.problem ? (
         <Alert variant="destructive">
           <AlertTitle>Saved settings need attention</AlertTitle>
           <AlertDescription>{settings.problem}</AlertDescription>
         </Alert>
       ) : null}
-      <SettingsSection title="Status" description={sourceDescription(settings.source)}>
-        <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5 text-sm">
+      <SettingsSection card title="Status" description={sourceDescription(settings.source)}>
+        <div className="flex min-w-0 flex-col gap-4 text-sm">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={settings.source === "database" ? "secondary" : "outline"}>
+            <ToneBadge tone={settings.source === "database" ? "good" : settings.source === "environment" ? "info" : "muted"}>
               {sourceLabel(settings.source)}
-            </Badge>
-            <Badge variant={settings.clientSecretConfigured ? "secondary" : "outline"}>
+            </ToneBadge>
+            <ToneBadge tone={settings.clientSecretConfigured ? "good" : "warn"}>
               {settings.clientSecretConfigured ? "Client secret configured" : "Client secret not saved"}
-            </Badge>
+            </ToneBadge>
             {settings.clientSecretLast4 ? (
               <span className="font-mono text-xs text-muted-foreground">
                 Ending in {settings.clientSecretLast4}
@@ -149,37 +152,37 @@ function EntraSettingsForm({
         </div>
       </SettingsSection>
       <SettingsSection
+        card
         title="Application"
         description="Changing the tenant rejects tokens from the previous tenant on the next access refresh. Group mappings stay on the tenant they were saved with."
       >
-        <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              setPending(true);
-              setError(null);
-              const nextScopes = scopes
-                .split(/[\s,]+/)
-                .map((scope) => scope.trim())
-                .filter(Boolean);
-              const secret = clientSecret.trim();
-              void update({
-                tenantId,
-                clientId,
-                authority,
-                scopes: nextScopes,
-                ...(secret ? { clientSecret: secret } : {}),
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            setPending(true);
+            setError(null);
+            const nextScopes = scopes
+              .split(/[\s,]+/)
+              .map((scope) => scope.trim())
+              .filter(Boolean);
+            const secret = clientSecret.trim();
+            void update({
+              tenantId,
+              clientId,
+              authority,
+              scopes: nextScopes,
+              ...(secret ? { clientSecret: secret } : {}),
+            })
+              .then(() => {
+                setClientSecret("");
+                toast.success("Entra sign-in settings saved");
               })
-                .then(() => {
-                  setClientSecret("");
-                  toast.success("Entra sign-in settings saved");
-                })
-                .catch((caught: unknown) => {
-                  setError(errorMessage(caught));
-                })
-                .finally(() => setPending(false));
-            }}
-          >
+              .catch((caught: unknown) => {
+                setError(readConvexError(caught, "The Entra settings were rejected."));
+              })
+              .finally(() => setPending(false));
+          }}
+        >
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="tenant-id">Tenant ID</FieldLabel>
@@ -262,12 +265,13 @@ function EntraSettingsForm({
                   <AlertDescription>{error}</AlertDescription>
                 </Alert>
               ) : null}
-              <Button type="submit" disabled={pending}>
-                {pending ? "Saving…" : "Save Entra settings"}
-              </Button>
+              <SettingsActions>
+                <Button type="submit" disabled={pending}>
+                  {pending ? "Saving…" : "Save Entra settings"}
+                </Button>
+              </SettingsActions>
             </FieldGroup>
           </form>
-        </div>
       </SettingsSection>
     </div>
   );
@@ -295,14 +299,4 @@ function formatTime(value: number | null) {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(value);
-}
-
-function errorMessage(caught: unknown) {
-  if (caught instanceof ConvexError) {
-    const data: unknown = caught.data;
-    if (data && typeof data === "object" && "message" in data && typeof data.message === "string") {
-      return data.message;
-    }
-  }
-  return caught instanceof Error ? caught.message : "The Entra settings were rejected.";
 }

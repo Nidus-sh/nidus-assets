@@ -390,7 +390,16 @@ export function PersonReceipts(props: Parameters<typeof PersonReceiptsGated>[0])
   return <PersonReceiptsGated {...props} />;
 }
 
-function PersonReceiptsGated({ userId, personId }: { userId?: Id<"users">; personId?: Id<"directoryPeople"> }) {
+function PersonReceiptsGated({
+  userId,
+  personId,
+  showCheckoutActions = true,
+}: {
+  userId?: Id<"users">;
+  personId?: Id<"directoryPeople">;
+  /** Set false when Check out / Check out kit are already surfaced in the page header. */
+  showCheckoutActions?: boolean;
+}) {
   const access = useMyAccess();
   const listed = useQuery(api.receipts.forPerson, { ...(userId ? { userId } : {}), ...(personId ? { personId } : {}) });
   const [requesting, setRequesting] = useState(false);
@@ -407,11 +416,17 @@ function PersonReceiptsGated({ userId, personId }: { userId?: Id<"users">; perso
       actions={
         canRequest ? (
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={() => setCheckingOut(true)}>
-              <ShoppingCart />
-              Check out
-            </Button>
-            <Button type="button" variant="outline" onClick={() => setIssuingKit(true)}>Check out kit</Button>
+            {showCheckoutActions ? (
+              <>
+                <Button type="button" variant="outline" onClick={() => setCheckingOut(true)}>
+                  <ShoppingCart />
+                  Check out
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setIssuingKit(true)}>
+                  Check out kit
+                </Button>
+              </>
+            ) : null}
             <Button type="button" variant="outline" onClick={() => setRequesting(true)}>
               <FileSignature />
               Request receipt

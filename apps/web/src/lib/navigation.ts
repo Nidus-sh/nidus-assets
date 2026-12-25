@@ -2,6 +2,7 @@ import type { CompanyFeature, Permission } from "@itam/shared";
 import {
   Bell,
   BadgeCheck,
+  CalendarClock,
   Car,
   Clock,
   ClipboardCheck,
@@ -13,6 +14,7 @@ import {
   Boxes,
   FileDown,
   FileSignature,
+  FileText,
   Inbox,
   ChartColumn,
   KeyRound,
@@ -32,9 +34,11 @@ import {
   ScrollText,
   Settings,
   Shield,
+  SlidersHorizontal,
   Tags,
   Users,
   Warehouse,
+  Webhook,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -178,7 +182,7 @@ export const ADMIN_SECTIONS = [
     label: "API and webhooks",
     sectionLabel: "API and webhooks",
     description: "API keys and outbound webhooks",
-    icon: Plug,
+    icon: Webhook,
   },
   {
     to: "/admin/audit",
@@ -223,10 +227,174 @@ export function isSsoOnlyAdminPath(to: string): boolean {
   return (SSO_ONLY_ADMIN_PATHS as readonly string[]).includes(to);
 }
 
+export type AdminHubTab = {
+  to: NavPath;
+  label: string;
+  ssoOnly?: boolean;
+};
+
+export type AdminHub = {
+  id: string;
+  group: "workspace" | "access" | "connections" | "feedback";
+  label: string;
+  description: string;
+  icon: LucideIcon;
+  tabs: readonly AdminHubTab[];
+};
+
+export const ADMIN_HUB_GROUP_LABELS = {
+  workspace: "Workspace",
+  access: "Access & security",
+  connections: "Connections",
+} as const;
+
+export const ADMIN_HUBS: readonly AdminHub[] = [
+  {
+    id: "general",
+    group: "workspace",
+    label: "General",
+    description: "Company branding, optional modules, and financial defaults.",
+    icon: SlidersHorizontal,
+    tabs: [
+      { to: "/admin/branding", label: "Branding" },
+      { to: "/admin/features", label: "Modules" },
+      { to: "/admin/finance", label: "Finance" },
+    ],
+  },
+  {
+    id: "alerts",
+    group: "workspace",
+    label: "Alerts",
+    description: "Alert rules and Microsoft Teams webhook.",
+    icon: Bell,
+    tabs: [{ to: "/admin/alerts", label: "Alerts" }],
+  },
+  {
+    id: "billing",
+    group: "workspace",
+    label: "Billing",
+    description: "Plan, add-ons, usage, and limits.",
+    icon: CreditCard,
+    tabs: [{ to: "/admin/billing", label: "Billing" }],
+  },
+  {
+    id: "access",
+    group: "access",
+    label: "Users & access",
+    description: "Company users, Entra SSO sign-in, role mappings, and emergency owner recovery.",
+    icon: Users,
+    tabs: [
+      { to: "/admin/users", label: "Users" },
+      { to: "/admin/groups", label: "Group mappings", ssoOnly: true },
+      { to: "/admin/entra", label: "Entra SSO", ssoOnly: true },
+      { to: "/admin/owner-recovery", label: "Owner recovery" },
+    ],
+  },
+  {
+    id: "audit",
+    group: "access",
+    label: "Audit log",
+    description: "Audit log and recovery posture.",
+    icon: ScrollText,
+    tabs: [{ to: "/admin/audit", label: "Audit log" }],
+  },
+  {
+    id: "integrations",
+    group: "connections",
+    label: "Integrations",
+    description: "Device discovery sources, ticketing, and warranty lookup.",
+    icon: Plug,
+    tabs: [{ to: "/admin/integrations", label: "Integrations" }],
+  },
+  {
+    id: "developer",
+    group: "connections",
+    label: "AI & developer",
+    description: "GUS, invoice reading, API keys, MCP, webhooks, and SCIM provisioning.",
+    icon: Sparkles,
+    tabs: [
+      { to: "/admin/ai", label: "AI & GUS" },
+      { to: "/admin/api", label: "API & webhooks" },
+    ],
+  },
+  {
+    id: "feedback",
+    group: "feedback",
+    label: "Feature requests",
+    description: "Ask for features and upvote what other companies asked for.",
+    icon: Lightbulb,
+    tabs: [{ to: "/admin/feature-requests", label: "Feature requests" }],
+  },
+];
+
+export type ResolvedAdminHub = Omit<AdminHub, "tabs"> & {
+  tabs: AdminHubTab[];
+  defaultTo: NavPath;
+};
+
+export function adminHubsForSso(ssoAddonEnabled: boolean | undefined): ResolvedAdminHub[] {
+  return ADMIN_HUBS.map((hub) => {
+    const tabs =
+      ssoAddonEnabled === false
+        ? hub.tabs.filter((tab) => !tab.ssoOnly)
+        : [...hub.tabs];
+    return {
+      ...hub,
+      tabs,
+      defaultTo: tabs[0]?.to ?? "/admin/branding",
+    };
+  });
+}
+
+export function adminGroupsForSso(ssoAddonEnabled: boolean | undefined) {
+  const hubs = adminHubsForSso(ssoAddonEnabled);
+  const keys = ["workspace", "access", "connections"] as const;
+  return {
+    groups: keys.map((key) => ({
+      key,
+      label: ADMIN_HUB_GROUP_LABELS[key],
+      hubs: hubs.filter((hub) => hub.group === key),
+    })),
+    footer: hubs.filter((hub) => hub.group === "feedback"),
+  };
+}
+
+export function adminHubForPath(pathname: string, ssoAddonEnabled: boolean | undefined) {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const hubs = adminHubsForSso(ssoAddonEnabled);
+  for (const hub of hubs) {
+    const tab = hub.tabs.find((entry) => navPathIsActive(path, entry.to));
+    if (tab) {
+      return {
+        hub,
+        activeTab: tab,
+        isDetail: path.startsWith(`${tab.to}/`),
+      };
+    }
+  }
+  // Fallback when viewing an SSO-only URL directly while SSO is off.
+  for (const rawHub of ADMIN_HUBS) {
+    const rawTab = rawHub.tabs.find((entry) => navPathIsActive(path, entry.to));
+    if (rawTab) {
+      const resolved = hubs.find((h) => h.id === rawHub.id) ?? hubs[0];
+      return {
+        hub: resolved,
+        activeTab: rawTab,
+        isDetail: path.startsWith(`${rawTab.to}/`),
+      };
+    }
+  }
+  return {
+    hub: hubs[0],
+    activeTab: hubs[0].tabs[0],
+    isDetail: false,
+  };
+}
+
 /**
- * Sections for the admin tab bar. `undefined` means the company is still
- * loading, so nothing is hidden yet; only an explicit `false` hides the
- * SSO-only sections.
+ * Sections for the admin tab bar / command search. `undefined` means the
+ * company is still loading, so nothing is hidden yet; only an explicit `false`
+ * hides the SSO-only sections.
  */
 export function adminSectionsForSso(ssoAddonEnabled: boolean | undefined) {
   if (ssoAddonEnabled !== false) {
@@ -235,8 +403,8 @@ export function adminSectionsForSso(ssoAddonEnabled: boolean | undefined) {
   return ADMIN_SECTIONS.filter((section) => !isSsoOnlyAdminPath(section.to));
 }
 
-export function adminLandingPath(ssoAddonEnabled: boolean | undefined): NavPath {
-  return ssoAddonEnabled === false ? "/admin/users" : "/admin/groups";
+export function adminLandingPath(_ssoAddonEnabled?: boolean | undefined): NavPath {
+  return "/admin/branding";
 }
 
 function adminChildrenFor(ssoAddonEnabled: boolean | undefined): NavItem[] {
@@ -304,7 +472,7 @@ export const NAV_ITEMS: NavItem[] = [
     to: "/contracts",
     label: "Contracts",
     description: "Support, maintenance, lease and warranty contracts",
-    icon: FileSignature,
+    icon: FileText,
     permission: "assets.read",
     feature: "contracts",
   },
@@ -357,7 +525,7 @@ export const NAV_ITEMS: NavItem[] = [
     to: "/loaners",
     label: "Loaners",
     description: "Reserve, check out, and check in loaner devices",
-    icon: Laptop,
+    icon: CalendarClock,
     feature: "loaners",
   },
   {
@@ -445,9 +613,9 @@ export const NAV_ITEMS: NavItem[] = [
     feature: "exports",
   },
   {
-    to: "/admin/groups",
+    to: "/admin/branding",
     label: "Administration",
-    description: "Sign-in, groups, integrations, and branding",
+    description: "Workspace settings, users, SSO, integrations, AI, and billing",
     icon: Settings,
     permission: "admin.access",
     children: adminChildren,
@@ -591,17 +759,129 @@ const NAV_SECTION_LABELS: Record<NavSectionKey, string> = {
   admin: "Administration",
 };
 
+export type BreadcrumbCrumb = {
+  label: string;
+  to?: NavPath;
+};
+
+const DETAIL_CRUMB_LABELS: Partial<Record<NavPath, string>> = {
+  "/assets": "Asset details",
+  "/inventory": "Item details",
+  "/invoices": "Invoice details",
+  "/people": "Person details",
+  "/projects": "Project details",
+  "/licenses": "License details",
+  "/contracts": "Contract details",
+  "/lifecycle": "Checklist",
+  "/locations": "Location details",
+  "/categories": "Category details",
+  "/receipts": "Receipt details",
+  "/mileage": "Trip details",
+  "/vehicles": "Vehicle details",
+  "/admin/users": "User details",
+};
+
+function detailCrumbLabel(base: NavPath, rest: string): string {
+  const segments = rest.split("/").filter(Boolean);
+  if (segments.length === 0) return DETAIL_CRUMB_LABELS[base] ?? "Details";
+  if (base === "/assets" && segments[0] === "new") return "New asset";
+  if (base === "/categories" && segments[0] === "templates") {
+    return segments.length > 1 ? "Template details" : "Templates";
+  }
+  if (base === "/loaners" && segments[0] === "desk") return "Loaner desk";
+  if (base === "/mileage" && segments[0] === "statement") return "Statement";
+  if (base === "/receipts" && segments[segments.length - 1] === "sign") return "Sign receipt";
+  return DETAIL_CRUMB_LABELS[base] ?? "Details";
+}
+
 /**
- * Sidebar sections, in order, for the items the person can see. The
- * Administration item becomes its own section of admin pages. Empty
- * sections are dropped.
+ * Clean route breadcrumbs for the desktop top bar (after the company root):
+ * Section [-> Detail]. Always returns non-empty labels and never a dangling
+ * separator.
  */
-export function navSections(visible: readonly NavItem[]): NavSection[] {
-  const order: NavSectionKey[] = ["overview", "catalog", "work", "operations", "admin"];
+export function routeBreadcrumbs(
+  pathname: string,
+  items: readonly NavItem[],
+  options?: { adminLanding?: NavPath },
+): BreadcrumbCrumb[] {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+
+  if (path === "/profile") return [{ label: "Profile" }];
+  if (path === "/get-apps") return [{ label: "Get apps" }];
+  if (path === "/bug-reports") return [{ label: "Report a bug" }];
+  if (path === "/import") return [{ label: "Import" }];
+
+  if (path === "/purchase-orders" || path.startsWith("/purchase-orders/")) {
+    const hasInvoices = items.some((item) => item.to === "/invoices");
+    const base: BreadcrumbCrumb[] = hasInvoices
+      ? [{ label: "Invoices", to: "/invoices" }, { label: "Purchase orders" }]
+      : [{ label: "Purchase orders" }];
+    if (path.startsWith("/purchase-orders/")) {
+      const rest = path.slice("/purchase-orders/".length);
+      return [...base, { label: rest === "new" ? "New order" : "Order details" }];
+    }
+    return base;
+  }
+
+  if (path === "/admin" || path.startsWith("/admin/")) {
+    const adminItem = items.find((item) => Boolean(item.children));
+    const adminTo = adminItem ? (options?.adminLanding ?? adminLandingPath(undefined)) : undefined;
+    const section = ADMIN_SECTIONS.find((entry) => navPathIsActive(path, entry.to));
+    if (!section) {
+      return [{ label: "Administration" }];
+    }
+    const adminCrumb: BreadcrumbCrumb = adminTo ? { label: "Administration", to: adminTo } : { label: "Administration" };
+    if (path.startsWith(`${section.to}/`)) {
+      const rest = path.slice(section.to.length + 1);
+      return [
+        adminCrumb,
+        { label: section.sectionLabel, to: section.to },
+        { label: detailCrumbLabel(section.to, rest) },
+      ];
+    }
+    return [adminCrumb, { label: section.sectionLabel }];
+  }
+
+  for (const item of items) {
+    if (item.children) continue;
+    if (path === item.to) {
+      return [{ label: item.label }];
+    }
+    if (path.startsWith(`${item.to}/`)) {
+      const rest = path.slice(item.to.length + 1);
+      return [
+        { label: item.label, to: item.to },
+        { label: detailCrumbLabel(item.to, rest) },
+      ];
+    }
+  }
+
+  return [];
+}
+
+/**
+ * Sidebar sections, in order, for the items the person can see. Administration
+ * lives in the user menu (below Profile) and Inbox lives in the top bar (bell
+ * button), so both stay off the main sidebar by default; pass
+ * `{ includeAdmin: true, includeInbox: true }` when indexing pages for global
+ * search (⌘K). Empty sections are dropped.
+ */
+export function navSections(
+  visible: readonly NavItem[],
+  options?: { includeAdmin?: boolean; includeInbox?: boolean },
+): NavSection[] {
+  const order: NavSectionKey[] = options?.includeAdmin
+    ? ["overview", "catalog", "work", "operations", "admin"]
+    : ["overview", "catalog", "work", "operations"];
   const buckets = new Map<NavSectionKey, NavItem[]>(order.map((key) => [key, []]));
   for (const item of visible) {
     if (item.children) {
-      buckets.get("admin")!.push(...item.children);
+      if (options?.includeAdmin) {
+        buckets.get("admin")!.push(...item.children);
+      }
+      continue;
+    }
+    if (item.to === "/inbox" && !options?.includeInbox) {
       continue;
     }
     buckets.get(NAV_SECTION_OF[item.to] ?? "operations")!.push(item);

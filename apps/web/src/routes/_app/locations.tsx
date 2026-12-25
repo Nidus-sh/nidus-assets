@@ -1,7 +1,7 @@
 import { FieldReports } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import { LOCATION_KINDS, LOCATION_KIND_LABELS, locationLabelPayload, type LocationKind } from "@itam/shared";
-import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { ChevronRight, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -12,12 +12,15 @@ import {
   Page,
   PageHeader,
   SearchInput,
+  SortHeader,
   StatGrid,
   StatTile,
   TableFrame,
   TableMessage,
   Toolbar,
+  ariaSortFor,
   clickableRow,
+  type SortState,
 } from "~/components/page-kit";
 import { PrintLabelButton } from "~/components/print-label";
 import { ToneBadge } from "~/components/status-badges";
@@ -25,8 +28,10 @@ import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { treeOrder } from "~/lib/location-tree";
+import { cn } from "~/lib/utils";
 
 export const Route = createFileRoute("/_app/locations")({
+  head: () => ({ meta: [{ title: "Locations · Nidus" }] }),
   component: LocationsRoute,
 });
 
@@ -35,18 +40,32 @@ function LocationsRoute() {
   return detail ? <Outlet /> : <LocationsPage />;
 }
 
+type LocationSortKey = "tree" | "name" | "code" | "kind";
+
 function LocationsPage() {
   const locations = useQuery(api.locations.list, {});
   const [creating, setCreating] = useState(false);
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<LocationKind | "">("");
+  const [sort, setSort] = useState<SortState<LocationSortKey>>({ key: "tree", direction: "asc" });
   const tree = useMemo(() => treeOrder(locations?.locations ?? []), [locations]);
   const term = search.trim().toLowerCase();
   const filtering = Boolean(term || kind);
-  const visible = tree
+  const flat = filtering || sort.key !== "tree";
+  const filtered = tree
     .filter((row) => !kind || row.kind === kind)
     .filter((row) => !term || row.name.toLowerCase().includes(term) || (row.code ?? "").toLowerCase().includes(term));
+  const visible =
+    sort.key === "tree"
+      ? filtered
+      : [...filtered].sort((left, right) => {
+          let cmp = 0;
+          if (sort.key === "name") cmp = left.name.localeCompare(right.name);
+          else if (sort.key === "code") cmp = (left.code ?? "").localeCompare(right.code ?? "");
+          else cmp = (left.kindName ?? LOCATION_KIND_LABELS[left.kind]).localeCompare(right.kindName ?? LOCATION_KIND_LABELS[right.kind]);
+          return sort.direction === "asc" ? cmp : -cmp;
+        });
   const count = (value: LocationKind) => tree.filter((row) => row.kind === value).length;
   const withoutCode = tree.filter((row) => !row.code).length;
   const labels = tree.flatMap((row) => (row.code ? [{ payload: locationLabelPayload(row.code), name: row.name }] : []));
@@ -89,14 +108,31 @@ function LocationsPage() {
             onValueChange={(value) => setKind(value as LocationKind | "")}
             options={[{ value: "", label: "Any kind" }, ...LOCATION_KINDS.map((value) => ({ value, label: LOCATION_KIND_LABELS[value] }))]}
           />
+          {sort.key !== "tree" ? (
+            <Button type="button" variant="ghost" size="sm" onClick={() => setSort({ key: "tree", direction: "asc" })}>
+              Tree order
+            </Button>
+          ) : null}
         </Toolbar>
         <TableFrame>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Location</TableHead>
-                <TableHead>Code</TableHead>
-                <TableHead className="hidden sm:table-cell">Kind</TableHead>
+                <TableHead aria-sort={ariaSortFor(sort, "name")}>
+                  <SortHeader column="name" sort={sort} onSort={setSort}>
+                    Location
+                  </SortHeader>
+                </TableHead>
+                <TableHead aria-sort={ariaSortFor(sort, "code")}>
+                  <SortHeader column="code" sort={sort} onSort={setSort}>
+                    Code
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="hidden sm:table-cell" aria-sort={ariaSortFor(sort, "kind")}>
+                  <SortHeader column="kind" sort={sort} onSort={setSort}>
+                    Kind
+                  </SortHeader>
+                </TableHead>
                 <TableHead className="w-8" />
               </TableRow>
             </TableHeader>
@@ -109,14 +145,26 @@ function LocationsPage() {
                 </TableMessage>
               ) : (
                 visible.map((row) => (
-                  <TableRow key={row.id} {...clickableRow(() => void navigate({ to: "/locations/$locationId", params: { locationId: row.id } }))}>
+                  <TableRow
+                    key={row.id}
+                    {...clickableRow(
+                      () => void navigate({ to: "/locations/$locationId", params: { locationId: row.id } }),
+                      `Open ${row.name}`,
+                    )}
+                  >
                     <TableCell>
                       <div
                         className="flex min-w-0 flex-col"
-                        style={filtering ? undefined : { paddingLeft: `${row.depth * 1.25}rem` }}
+                        style={flat ? undefined : { paddingLeft: `${row.depth * 1.25}rem` }}
                       >
-                        <span className={row.depth === 0 ? "font-medium" : ""}>{row.name}</span>
-                        {filtering && row.trail.length > 0 ? (
+                        <Link
+                          to="/locations/$locationId"
+                          params={{ locationId: row.id }}
+                          className={cn("hover:underline", (row.depth === 0 || flat) && "font-medium")}
+                        >
+                          {row.name}
+                        </Link>
+                        {flat && row.trail.length > 0 ? (
                           <span className="truncate text-xs text-muted-foreground">{row.trail.join(" / ")}</span>
                         ) : null}
                       </div>

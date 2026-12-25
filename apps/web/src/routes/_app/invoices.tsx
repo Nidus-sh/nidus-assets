@@ -5,18 +5,21 @@ import { formatMinor, readConvexError } from "@itam/shared";
 import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { ChevronRight, FileText, Upload } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile, prepareInvoiceFile, INVOICE_ACCEPT } from "~/lib/invoice-file";
 import {
   Page,
   PageHeader,
   SearchInput,
+  SortHeader,
   TableFrame,
   TableMessage,
   Toolbar,
+  ariaSortFor,
   clickableRow,
   formatDate,
+  type SortState,
 } from "~/components/page-kit";
 import { TableSkeleton } from "~/components/loading";
 import { ToneBadge } from "~/components/status-badges";
@@ -29,6 +32,7 @@ import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { useFeature } from "~/lib/features";
+import { useDebounced } from "~/lib/use-debounced";
 import { ModuleOff } from "~/components/projects-kit";
 
 export const Route = createFileRoute("/_app/invoices")({
@@ -51,16 +55,40 @@ function InvoicesPageGated() {
   return <InvoicesList />;
 }
 
+type InvoiceSortKey = "invoice" | "file" | "amount" | "covers" | "created";
+
 function InvoicesList() {
   const navigate = useNavigate();
   const access = useMyAccess();
   const [query, setQuery] = useState("");
   const [uploading, setUploading] = useState(false);
-  const listed = useQuery(api.invoices.search, access ? { query } : "skip");
+  const [sort, setSort] = useState<SortState<InvoiceSortKey>>({ key: "created", direction: "desc" });
+  const debouncedQuery = useDebounced(query.trim(), 250);
+  const listed = useQuery(api.invoices.search, access ? { query: debouncedQuery } : "skip");
   const scoped = useScoped();
   const canUpload =
     access?.permissions.some((permission) => permission === "assets.write" || permission === "inventory.write") ?? false;
-  const rows = [...(listed?.invoices ?? [])].sort((a, b) => b.createdAt - a.createdAt);
+
+  const rows = useMemo(() => {
+    const dir = sort.direction === "asc" ? 1 : -1;
+    return [...(listed?.invoices ?? [])].sort((left, right) => {
+      switch (sort.key) {
+        case "invoice":
+          return (left.invoiceNumber ?? "").localeCompare(right.invoiceNumber ?? "") * dir;
+        case "file": {
+          const leftLabel = `${left.vendor ?? ""} ${left.fileName}`.trim();
+          const rightLabel = `${right.vendor ?? ""} ${right.fileName}`.trim();
+          return leftLabel.localeCompare(rightLabel) * dir;
+        }
+        case "amount":
+          return ((left.amountMinor ?? -1) - (right.amountMinor ?? -1)) * dir;
+        case "covers":
+          return (left.assets.length + left.stock.length - (right.assets.length + right.stock.length)) * dir;
+        case "created":
+          return (left.createdAt - right.createdAt) * dir;
+      }
+    });
+  }, [listed?.invoices, sort]);
 
   return (
     <Page>
@@ -91,11 +119,31 @@ function InvoicesList() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Invoice</TableHead>
-                <TableHead className="hidden md:table-cell">File</TableHead>
-                <TableHead className="hidden lg:table-cell text-right">Amount</TableHead>
-                <TableHead>Covers</TableHead>
-                <TableHead className="hidden sm:table-cell text-right">Added</TableHead>
+                <TableHead aria-sort={ariaSortFor(sort, "invoice")}>
+                  <SortHeader column="invoice" sort={sort} onSort={setSort}>
+                    Invoice
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="hidden md:table-cell" aria-sort={ariaSortFor(sort, "file")}>
+                  <SortHeader column="file" sort={sort} onSort={setSort}>
+                    File
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="hidden text-right lg:table-cell" aria-sort={ariaSortFor(sort, "amount")}>
+                  <SortHeader column="amount" sort={sort} onSort={setSort} defaultDirection="desc" align="right">
+                    Amount
+                  </SortHeader>
+                </TableHead>
+                <TableHead aria-sort={ariaSortFor(sort, "covers")}>
+                  <SortHeader column="covers" sort={sort} onSort={setSort} defaultDirection="desc">
+                    Covers
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="hidden text-right sm:table-cell" aria-sort={ariaSortFor(sort, "created")}>
+                  <SortHeader column="created" sort={sort} onSort={setSort} defaultDirection="desc" align="right">
+                    Added
+                  </SortHeader>
+                </TableHead>
                 <TableHead className="w-8" />
               </TableRow>
             </TableHeader>
@@ -104,7 +152,7 @@ function InvoicesList() {
                 <TableSkeleton colSpan={6} label="Loading invoices…" />
               ) : rows.length === 0 ? (
                 <TableMessage colSpan={6}>
-                  {query.trim() ? "No invoice matches that search." : "No invoices yet. Upload one to start the library."}
+                  {debouncedQuery ? "No invoice matches that search." : "No invoices yet. Upload one to start the library."}
                 </TableMessage>
               ) : (
                 rows.map((invoice) => (
@@ -117,7 +165,13 @@ function InvoicesList() {
                         <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
                           <FileText className="size-4" />
                         </span>
-                        <span className="font-medium">{invoice.invoiceNumber ?? "No number"}</span>
+                        <Link
+                          to="/invoices/$invoiceId"
+                          params={{ invoiceId: invoice.id }}
+                          className="font-medium hover:underline"
+                        >
+                          {invoice.invoiceNumber ?? "No number"}
+                        </Link>
                       </div>
                     </TableCell>
                     <TableCell className="hidden max-w-[16rem] truncate text-muted-foreground md:table-cell">
@@ -221,11 +275,18 @@ function UploadInvoiceForm({ onDone }: { onDone: () => void }) {
         toast.error(result.message);
         return;
       }
-      toast.success(invoiceSaveMessage(result));
       onDone();
       if (readingEnabled && readItems) {
+        toast.success(invoiceSaveMessage(result));
         await startRead({ invoiceId: result.invoiceId });
         void navigate({ to: "/invoices/$invoiceId", params: { invoiceId: result.invoiceId } });
+      } else {
+        toast.success(invoiceSaveMessage(result), {
+          action: {
+            label: "Open",
+            onClick: () => void navigate({ to: "/invoices/$invoiceId", params: { invoiceId: result.invoiceId } }),
+          },
+        });
       }
     } catch (error) {
       toast.error(readConvexError(error, "Invoice upload failed."));

@@ -9,7 +9,19 @@ import { PageSkeleton, TableSkeleton } from "~/components/loading";
 import { ProjectForm, emptyProject } from "~/components/project-form";
 import { ModuleOff, ProjectStatusBadge, formatDay } from "~/components/projects-kit";
 import { CheckField } from "~/components/check-field";
-import { FilterSelect, Page, PageHeader, SearchInput, TableFrame, TableMessage, Toolbar, clickableRow } from "~/components/page-kit";
+import {
+  FilterSelect,
+  Page,
+  PageHeader,
+  SearchInput,
+  SortHeader,
+  TableFrame,
+  TableMessage,
+  Toolbar,
+  ariaSortFor,
+  clickableRow,
+  type SortState,
+} from "~/components/page-kit";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
@@ -24,6 +36,7 @@ export const Route = createFileRoute("/_app/projects")({
 });
 
 type StatusFilter = ProjectStatus | "open" | "";
+type ProjectSortKey = "name" | "status" | "owner" | "dates" | "tasks";
 
 function ProjectsPage() {
   const access = useMyAccess();
@@ -50,12 +63,27 @@ function ProjectsList({ canExport }: { canExport: boolean }) {
   const [archived, setArchived] = useState(false);
   const [costCenter, setCostCenter] = useState("");
   const [creating, setCreating] = useState(false);
+  const [sort, setSort] = useState<SortState<ProjectSortKey>>({ key: "name", direction: "asc" });
   const listed = useQuery(api.projects.list, {
     ...(search ? { search } : {}),
     ...(status ? { status } : {}),
     ...(mine ? { mine: true } : {}),
     ...(archived ? { includeArchived: true } : {}),
     ...(costCenter ? { costCenter } : {}),
+  });
+  const projects = [...(listed?.projects ?? [])].sort((left, right) => {
+    let cmp = 0;
+    if (sort.key === "name") cmp = left.name.localeCompare(right.name);
+    else if (sort.key === "status") cmp = PROJECT_STATUS_LABELS[left.status].localeCompare(PROJECT_STATUS_LABELS[right.status]);
+    else if (sort.key === "owner") cmp = (left.ownerName ?? "").localeCompare(right.ownerName ?? "");
+    else if (sort.key === "dates") {
+      const a = left.dueDay ?? left.startDay ?? "9999-99-99";
+      const b = right.dueDay ?? right.startDay ?? "9999-99-99";
+      cmp = a.localeCompare(b);
+    } else {
+      cmp = (left.openTasks ?? -1) - (right.openTasks ?? -1);
+    }
+    return sort.direction === "asc" ? cmp : -cmp;
   });
 
   return (
@@ -104,32 +132,66 @@ function ProjectsList({ canExport }: { canExport: boolean }) {
             />
           ) : null}
           <CheckField id="projects-mine" label="Mine" checked={mine} onCheckedChange={setMine} />
-          <CheckField id="projects-archived" label="Archived" checked={archived} onCheckedChange={setArchived} />
+          <CheckField id="projects-archived" label="Include archived" checked={archived} onCheckedChange={setArchived} />
         </Toolbar>
         <TableFrame>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Project</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="hidden md:table-cell">Owner</TableHead>
-                <TableHead className="hidden lg:table-cell">Dates</TableHead>
-                <TableHead className="hidden sm:table-cell text-right">Open tasks</TableHead>
+                <TableHead aria-sort={ariaSortFor(sort, "name")}>
+                  <SortHeader column="name" sort={sort} onSort={setSort}>
+                    Project
+                  </SortHeader>
+                </TableHead>
+                <TableHead aria-sort={ariaSortFor(sort, "status")}>
+                  <SortHeader column="status" sort={sort} onSort={setSort}>
+                    Status
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="hidden md:table-cell" aria-sort={ariaSortFor(sort, "owner")}>
+                  <SortHeader column="owner" sort={sort} onSort={setSort}>
+                    Owner
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="hidden lg:table-cell" aria-sort={ariaSortFor(sort, "dates")}>
+                  <SortHeader column="dates" sort={sort} onSort={setSort}>
+                    Dates
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="hidden text-right sm:table-cell" aria-sort={ariaSortFor(sort, "tasks")}>
+                  <SortHeader column="tasks" sort={sort} onSort={setSort} defaultDirection="desc" align="right">
+                    Open tasks
+                  </SortHeader>
+                </TableHead>
                 <TableHead className="w-8" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {listed === undefined ? (
                 <TableSkeleton colSpan={6} label="Loading projects…" />
-              ) : listed.projects.length === 0 ? (
+              ) : projects.length === 0 ? (
                 <TableMessage colSpan={6}>
                   {text || status !== "open" || mine ? "No project matches these filters." : "No open projects. Create one to start."}
                 </TableMessage>
               ) : (
-                listed.projects.map((project) => (
-                  <TableRow key={project.id} {...clickableRow(() => void navigate({ to: "/projects/$projectId", params: { projectId: project.id } }))}>
+                projects.map((project) => (
+                  <TableRow
+                    key={project.id}
+                    {...clickableRow(
+                      () => void navigate({ to: "/projects/$projectId", params: { projectId: project.id } }),
+                      `Open ${project.name}`,
+                    )}
+                  >
                     <TableCell>
-                      <div className="font-medium">{project.name}</div>
+                      <div>
+                        <Link
+                          to="/projects/$projectId"
+                          params={{ projectId: project.id }}
+                          className="font-medium hover:underline"
+                        >
+                          {project.name}
+                        </Link>
+                      </div>
                       <div className="text-xs text-muted-foreground">
                         {[project.code, project.costCenter, project.isArchived ? "Archived" : null].filter(Boolean).join(" · ") || null}
                       </div>
