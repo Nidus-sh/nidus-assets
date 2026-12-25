@@ -12,7 +12,7 @@ import {
 } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ChevronRight, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
@@ -53,9 +53,16 @@ import {
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "~/components/ui/dropdown-menu";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { Spinner } from "~/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { ProjectSelect } from "~/components/projects-kit";
@@ -101,15 +108,12 @@ function StockItemPage() {
   return (
     <Page>
       <PageHeader
-        eyebrow={
-          <span className="flex items-center gap-1">
-            <Link to="/inventory" className="hover:text-foreground hover:underline">
-              Inventory
-            </Link>
-            <ChevronRight className="size-3" />
-            <span className="font-mono">{detail.sku}</span>
-          </span>
-        }
+        breadcrumbs={[
+          <Link to="/inventory" className="hover:text-foreground hover:underline">
+            Inventory
+          </Link>,
+          <span className="font-mono">{detail.sku}</span>,
+        ]}
         title={detail.name}
         description={
           <span className="mt-1 flex flex-wrap items-center gap-2">
@@ -125,6 +129,19 @@ function StockItemPage() {
         }
         actions={
           <>
+            {canEditDetails && !detail.isArchived ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setTab("overview");
+                  setEditingDetails(true);
+                }}
+              >
+                <Pencil />
+                Edit
+              </Button>
+            ) : null}
             <PrintLabelButton labels={[{ payload: stockLabelPayload(detail.sku), name: detail.name }]} />
             {canWrite && !detail.isArchived ? (
               <DropdownMenu>
@@ -134,17 +151,6 @@ function StockItemPage() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  {canEditDetails ? (
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        setTab("overview");
-                        setEditingDetails(true);
-                      }}
-                    >
-                      <Pencil />
-                      Edit details
-                    </DropdownMenuItem>
-                  ) : null}
                   <DropdownMenuItem onSelect={() => setEditingReorder(true)}>
                     <Pencil />
                     Set reorder point
@@ -155,6 +161,7 @@ function StockItemPage() {
                       Set unit cost
                     </DropdownMenuItem>
                   ) : null}
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
                     <Trash2 />
                     Remove item
@@ -188,7 +195,7 @@ function StockItemPage() {
       </StatGrid>
 
       <Tabs value={tab} onValueChange={setTab} className="gap-4">
-        <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
+        <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
           <TabsTrigger value="invoices">Invoices</TabsTrigger>
@@ -201,37 +208,35 @@ function StockItemPage() {
                 {editingDetails && canEditDetails && !detail.isArchived ? (
                   <StockEditForm item={detail} onDone={() => setEditingDetails(false)} />
                 ) : (
-                  <div className="rounded-lg border p-4">
-                    <DetailList
-                      items={[
-                        ["SKU", <span className="font-mono">{detail.sku}</span>],
-                        ["Category", categoryName],
-                        ["Unit", detail.unit],
-                        ["Condition", detail.conditionLabel ?? "Not set"],
-                        [
-                          "Unit cost",
-                          detail.unitCostMinor !== null && detail.unitCurrency ? (
-                            <span className="tabular-nums">
-                              {formatMinor(detail.unitCostMinor, detail.unitCurrency)}
-                              <span className="text-muted-foreground">
-                                {" "}
-                                · {formatMinor(detail.unitCostMinor * Math.max(0, onHand), detail.unitCurrency)} on hand
-                              </span>
+                  <DetailList
+                    items={[
+                      ["SKU", <span className="font-mono">{detail.sku}</span>],
+                      ["Category", categoryName],
+                      ["Unit", detail.unit],
+                      ["Condition", detail.conditionLabel ?? "Not set"],
+                      [
+                        "Unit cost",
+                        detail.unitCostMinor !== null && detail.unitCurrency ? (
+                          <span className="tabular-nums">
+                            {formatMinor(detail.unitCostMinor, detail.unitCurrency)}
+                            <span className="text-muted-foreground">
+                              {" "}
+                              · {formatMinor(detail.unitCostMinor * Math.max(0, onHand), detail.unitCurrency)} on hand
                             </span>
-                          ) : canEditDetails && !detail.isArchived ? (
-                            <button type="button" className="text-primary hover:underline" onClick={() => setEditingCost(true)}>
-                              Set unit cost
-                            </button>
-                          ) : (
-                            "Not set"
-                          ),
-                        ],
-                        ["Description", detail.description],
-                        ...extraFieldRows(detail.fieldRows),
-                        ...extraFieldRows(detail.extraFields),
-                      ]}
-                    />
-                  </div>
+                          </span>
+                        ) : canEditDetails && !detail.isArchived ? (
+                          <button type="button" className="text-primary hover:underline" onClick={() => setEditingCost(true)}>
+                            Set unit cost
+                          </button>
+                        ) : (
+                          "Not set"
+                        ),
+                      ],
+                      ["Description", detail.description],
+                      ...extraFieldRows(detail.fieldRows),
+                      ...extraFieldRows(detail.extraFields),
+                    ]}
+                  />
                 )}
               </Section>
               <Section title="Stock by location">
@@ -258,6 +263,7 @@ function StockItemPage() {
                   </Table>
                 </TableFrame>
               </Section>
+              <RecordFields key={itemId} kind="stockItems" id={itemId} />
             </div>
             <div className="flex min-w-0 flex-col gap-6">
               {canWrite && !detail.isArchived ? (
@@ -404,7 +410,6 @@ function StockItemPage() {
         onRemoved={() => void navigate({ to: "/inventory" })}
         onRestored={(id) => void navigate({ to: "/inventory/$itemId", params: { itemId: id } })}
       />
-      <RecordFields key={itemId} kind="stockItems" id={itemId} />
     </Page>
   );
 }
@@ -666,7 +671,14 @@ function MoveForm({
   const [asAssets, setAsAssets] = useState(true);
   const [units, setUnits] = useState<UnitRow[]>([]);
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
-  const unitCount = Math.floor(Number(quantity));
+  const [busy, setBusy] = useState(false);
+  const trimmedQuantity = quantity.trim();
+  const parsedQuantity = trimmedQuantity === "" ? Number.NaN : Number(trimmedQuantity);
+  const quantityValid =
+    movementType === "adjustment"
+      ? Number.isSafeInteger(parsedQuantity) && parsedQuantity !== 0 && Math.abs(parsedQuantity) <= 1_000_000
+      : Number.isSafeInteger(parsedQuantity) && parsedQuantity >= 1 && parsedQuantity <= 1_000_000;
+  const unitCount = Math.floor(parsedQuantity);
   const issuingAsAssets = canIssueAsAssets && movementType === "issue" && asAssets;
   const unitsValid = Number.isInteger(unitCount) && unitCount >= 1 && unitCount <= ISSUE_AS_ASSETS_MAX;
   const suggested = useQuery(
@@ -693,29 +705,41 @@ function MoveForm({
   const needsFrom = movementType === "issue" || movementType === "transfer";
   const needsTo = movementType !== "issue";
   const ledgerTypes = STOCK_MOVEMENT_TYPES.filter((value) => value !== "transfer" && value !== "count");
+  const missingFrom = needsFrom && !fromLocationId;
+  const missingTo = needsTo && !toLocationId;
+  const missingRecipient = issuingAsAssets && !recipient;
+  const missingAssetTags =
+    issuingAsAssets && (!unitsValid || units.slice(0, unitCount).some((row) => !row.assetTag.trim()));
+  const disabledReason = missingFrom
+    ? "Choose a source location to record this movement."
+    : missingTo
+      ? "Choose a destination location to record this movement."
+      : !quantityValid
+        ? movementType === "adjustment"
+          ? "Enter a non-zero whole number."
+          : "Enter a positive whole number."
+        : missingRecipient
+          ? "Choose who received it to issue it as assets."
+          : missingAssetTags
+            ? unitsValid
+              ? "Give each unit an asset tag."
+              : `Issue 1 to ${ISSUE_AS_ASSETS_MAX} units as assets at a time.`
+            : null;
   return (
     <form
-      className="grid gap-3 rounded-lg border p-4"
+      className="grid gap-3 rounded-lg border bg-card p-4"
       onSubmit={(event) => {
         event.preventDefault();
-        if (issuingAsAssets) {
-          if (!recipient) {
-            toast.error("Choose who received it to issue it as assets.");
-            return;
-          }
-          if (!unitsValid) {
-            toast.error(`Issue 1 to ${ISSUE_AS_ASSETS_MAX} units as assets at a time.`);
-            return;
-          }
-          if (units.slice(0, unitCount).some((row) => !row.assetTag.trim())) {
-            toast.error("Give each unit an asset tag.");
-            return;
-          }
+        if (busy) return;
+        if (disabledReason) {
+          toast.error(disabledReason);
+          return;
         }
+        setBusy(true);
         void move({
           stockItemId: stockItemId as never,
           movementType,
-          quantity: Number(quantity),
+          quantity: parsedQuantity,
           ...(needsFrom && fromLocationId ? { fromLocationId: fromLocationId as never } : {}),
           ...(needsTo && toLocationId ? { toLocationId: toLocationId as never } : {}),
           ...(movementType === "issue" && recipient
@@ -765,7 +789,8 @@ function MoveForm({
             }
             toast.success("Movement recorded");
           })
-          .catch((error: unknown) => toast.error(readConvexError(error, "Movement failed.")));
+          .catch((error: unknown) => toast.error(readConvexError(error, "Movement failed.")))
+          .finally(() => setBusy(false));
       }}
     >
       <div className="grid grid-cols-2 gap-3">
@@ -798,22 +823,17 @@ function MoveForm({
       ) : null}
       {movementType === "issue" ? (
         <Field>
-          <div className="flex items-center justify-between gap-2">
-            <FieldLabel htmlFor="move-recipient">{issuingAsAssets ? "Issued to a person" : "Issued to a person (optional)"}</FieldLabel>
-            {recipient ? (
-              <button
-                type="button"
-                className="text-xs text-muted-foreground hover:text-foreground hover:underline"
-                onClick={() => {
-                  setRecipient(null);
-                  setRequestReceipt(false);
-                }}
-              >
-                Clear
-              </button>
-            ) : null}
-          </div>
-          <PersonPicker id="move-recipient" value={recipient} onChange={setRecipient} placeholder="Nobody in particular" />
+          <FieldLabel htmlFor="move-recipient">{issuingAsAssets ? "Issued to a person" : "Issued to a person (optional)"}</FieldLabel>
+          <PersonPicker
+            id="move-recipient"
+            value={recipient}
+            clearable
+            onChange={(person) => {
+              setRecipient(person);
+              if (!person) setRequestReceipt(false);
+            }}
+            placeholder="Nobody in particular"
+          />
           {recipient?.kind === "directory" ? (
             <p className="text-xs text-muted-foreground">No Nidus sign-in. Recorded against their directory entry; no account is created.</p>
           ) : null}
@@ -891,8 +911,14 @@ function MoveForm({
           <LocationPicker id="move-to" value={toLocationId} onValueChange={setToLocationId} placeholder="Select" locations={locations} />
         </Field>
       ) : null}
-      <div className="flex justify-end">
-        <Button type="submit">Record movement</Button>
+      <div className="flex flex-col gap-1.5">
+        {disabledReason ? <p className="text-xs text-muted-foreground">{disabledReason}</p> : null}
+        <div className="flex justify-end">
+          <Button type="submit" disabled={busy || Boolean(disabledReason)}>
+            {busy ? <Spinner /> : null}
+            Record movement
+          </Button>
+        </div>
       </div>
     </form>
   );

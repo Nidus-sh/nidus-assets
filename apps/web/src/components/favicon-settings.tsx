@@ -15,14 +15,14 @@ import {
   AlertDialogTrigger,
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
-import { Field, FieldLabel } from "~/components/ui/field";
+import { Field, FieldError, FieldLabel } from "~/components/ui/field";
 import { FilePicker } from "~/components/file-picker";
 import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { parseHexColor, toHex } from "~/lib/brand-theme";
 import { DEFAULT_FAVICON_PATH, FAVICON_TILE, faviconSource } from "~/lib/favicon";
 import { cn } from "~/lib/utils";
-import { SettingsSection } from "~/components/settings-section";
+import { SettingsActions, SettingsSection } from "~/components/settings-section";
 
 /** Reads a raster file's pixel size in the browser; null for SVG or unreadable files. */
 async function imageSize(file: File): Promise<{ width: number; height: number } | null> {
@@ -185,12 +185,12 @@ export function FaviconSettings({
 
   return (
     <SettingsSection
+      card
       data-testid="favicon-settings"
       title="Favicon"
       description="The small icon in browser tabs and bookmarks on your company address."
     >
-      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
-        <div className="flex flex-col gap-2" data-testid="favicon-preview">
+      <div className="flex flex-col gap-2" data-testid="favicon-preview">
           <TabPreview src={src} background={tile} title={brandName || "Nidus"} dark={false} />
           <TabPreview src={src} background={tile} title={brandName || "Nidus"} dark />
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -335,23 +335,23 @@ export function FaviconSettings({
               light tabs.
             </p>
           ) : (
-            <p className="text-xs text-destructive">Use a hex color like #ffffff, or Transparent.</p>
+            <FieldError>Use a hex color like #ffffff, or Transparent.</FieldError>
           )}
         </Field>
-        <Button
-          type="button"
-          size="sm"
-          className="w-fit"
-          disabled={!valid || !dirty}
-          onClick={() => {
-            void saveOptions({ backgroundColor: normalized, useLogo })
-              .then(() => toast.success("Favicon settings saved"))
-              .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the favicon settings.")));
-          }}
-        >
-          Save favicon settings
-        </Button>
-      </div>
+        <SettingsActions>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!valid || !dirty}
+            onClick={() => {
+              void saveOptions({ backgroundColor: normalized, useLogo })
+                .then(() => toast.success("Favicon settings saved"))
+                .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the favicon settings.")));
+            }}
+          >
+            Save favicon settings
+          </Button>
+        </SettingsActions>
     </SettingsSection>
   );
 }

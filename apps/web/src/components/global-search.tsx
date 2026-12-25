@@ -9,7 +9,7 @@ import type { Permission } from "@itam/shared";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { Boxes, FileText, Package, Search, User } from "lucide-react";
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CommandDialog,
   CommandEmpty,
@@ -109,7 +109,13 @@ function SearchBody({
   const { isMobile } = useSidebar();
   const lower = text.trim().toLowerCase();
   const pages = sections
-    .flatMap((section) => section.items.map((item) => ({ ...item, section: section.label })))
+    .flatMap((section) =>
+      section.items.flatMap((item) =>
+        item.children
+          ? item.children.map((child) => ({ ...child, section: section.label }))
+          : [{ ...item, section: section.label }],
+      ),
+    )
     .filter((item) => isMobile || item.to !== "/scan")
     .filter(
       (item) =>
@@ -131,6 +137,24 @@ function SearchBody({
       (invoicesOn && (canAssets || canStock) && invoices === undefined) ||
       (canPeople && (facets === undefined || (facets.hasDirectory ? directory === undefined : accounts === undefined)))));
 
+  const listRef = useRef<HTMLDivElement>(null);
+  const [hasMoreBelow, setHasMoreBelow] = useState(false);
+
+  const updateScrollCue = useCallback(() => {
+    const el = listRef.current;
+    if (!el) return;
+    setHasMoreBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 6);
+  }, []);
+
+  useEffect(() => {
+    updateScrollCue();
+    const el = listRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateScrollCue);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [updateScrollCue, text, pages.length, assets?.assets.length, people.length, stock?.items.length, invoices?.invoices.length]);
+
   const go = (run: () => void) => {
     onDone();
     run();
@@ -139,7 +163,12 @@ function SearchBody({
   return (
     <>
       <CommandInput value={text} onValueChange={setText} placeholder="Search pages, assets, people, stock, invoices…" />
-      <CommandList className="max-h-[min(60vh,28rem)]">
+      <div className="relative">
+        <CommandList
+          ref={listRef}
+          onScroll={updateScrollCue}
+          className="max-h-[min(56vh,24rem)] scroll-py-2 pb-3"
+        >
         <CommandEmpty>{searching ? "Searching…" : "No results."}</CommandEmpty>
         {pages.length > 0 ? (
           <CommandGroup heading="Pages">
@@ -229,18 +258,52 @@ function SearchBody({
             ))}
           </CommandGroup>
         ) : null}
-      </CommandList>
+        </CommandList>
+        {hasMoreBelow ? (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-popover via-popover/85 to-transparent"
+          />
+        ) : null}
+      </div>
+      <div className="flex items-center justify-between gap-2 border-t bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground">
+        <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="inline-flex items-center gap-1">
+            <kbd className="rounded border bg-background px-1 py-0.5 font-mono text-[10px]">↑↓</kbd>
+            Navigate
+          </span>
+          <span aria-hidden>·</span>
+          <span className="inline-flex items-center gap-1">
+            <kbd className="rounded border bg-background px-1 py-0.5 font-mono text-[10px]">↵</kbd>
+            Open
+          </span>
+          <span aria-hidden>·</span>
+          <span className="inline-flex items-center gap-1">
+            <kbd className="rounded border bg-background px-1 py-0.5 font-mono text-[10px]">Esc</kbd>
+            Close
+          </span>
+        </span>
+      </div>
     </>
   );
 }
 
-/** The search box in the sidebar header. In the icon-only sidebar it shrinks to the search icon. */
-export function SearchTrigger({ className, compact }: { className?: string; compact?: boolean }) {
+/** Search trigger for the desktop top bar, mobile header, or sidebar. */
+export function SearchTrigger({
+  className,
+  compact,
+  variant,
+}: {
+  className?: string;
+  compact?: boolean;
+  variant?: "default" | "header" | "icon";
+}) {
   const context = useContext(SearchContext);
   const [mac, setMac] = useState(false);
   useEffect(() => setMac(isMac()), []);
   if (!context) return null;
-  if (compact) {
+  const mode = variant ?? (compact ? "icon" : "default");
+  if (mode === "icon") {
     return (
       <button
         type="button"
@@ -252,6 +315,25 @@ export function SearchTrigger({ className, compact }: { className?: string; comp
         )}
       >
         <Search className="size-5" />
+      </button>
+    );
+  }
+  if (mode === "header") {
+    return (
+      <button
+        type="button"
+        aria-label="Search"
+        onClick={context.open}
+        className={cn(
+          "inline-flex h-8 shrink-0 items-center gap-2 rounded-md border border-border bg-background px-2.5 text-xs text-muted-foreground shadow-2xs outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring",
+          className,
+        )}
+      >
+        <Search className="size-3.5 shrink-0" aria-hidden />
+        <span className="hidden sm:inline">Search</span>
+        <kbd className="pointer-events-none hidden rounded border bg-muted px-1 font-mono text-[10px] font-medium text-muted-foreground sm:inline-block">
+          {mac ? "⌘K" : "Ctrl K"}
+        </kbd>
       </button>
     );
   }

@@ -3,13 +3,14 @@ import { readConvexError, type MdmSource } from "@itam/shared";
 import { useMutation } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { SettingsActions, SettingsSection } from "~/components/settings-section";
+import { ToneBadge } from "~/components/status-badges";
 import { SwitchField } from "~/components/switch-field";
-import { Badge } from "~/components/ui/badge";
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
-import { SettingsSection } from "~/components/settings-section";
 
 type Settings = {
   provider: MdmSource;
@@ -51,7 +52,7 @@ const COPY: Record<MdmSource, { intro: string; fields: Array<{ key: string; labe
   },
 };
 
-export function MdmSourceForm({ settings }: { settings: Settings }) {
+export function MdmSourceForm({ settings, embedded = false }: { settings: Settings; embedded?: boolean }) {
   const save = useMutation(api.deviceSources.saveSettings);
   const copy = COPY[settings.provider];
   const [enabled, setEnabled] = useState(settings.enabled);
@@ -60,70 +61,89 @@ export function MdmSourceForm({ settings }: { settings: Settings }) {
   );
   const [secret, setSecret] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const id = (key: string) => `${settings.provider}-${key}`;
+
+  const body = (
+    <div className="flex min-w-0 flex-col gap-4">
+      {embedded ? <p className="text-sm text-muted-foreground">{copy.intro}</p> : null}
+      {settings.problem ? (
+        <Alert variant="destructive">
+          <AlertTitle>Saved settings need attention</AlertTitle>
+          <AlertDescription>{settings.problem}</AlertDescription>
+        </Alert>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <ToneBadge tone={settings.secretConfigured ? (settings.enabled ? "good" : "neutral") : "muted"}>
+          {settings.secretConfigured ? (settings.enabled ? "Syncs hourly" : "Saved, sync off") : "Not set up"}
+        </ToneBadge>
+        {settings.secretConfigured && settings.secretLast4 ? (
+          <span className="font-mono text-xs text-muted-foreground">Secret ending in {settings.secretLast4}</span>
+        ) : null}
+      </div>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          setPending(true);
+          void save({ provider: settings.provider, enabled, fields, ...(secret.trim() ? { secret } : {}) })
+            .then(() => {
+              setSecret("");
+              toast.success(`${settings.label} settings saved`);
+            })
+            .catch((caught: unknown) => toast.error(readConvexError(caught, `${settings.label} settings were rejected.`)))
+            .finally(() => setPending(false));
+        }}
+      >
+        <FieldGroup>
+          <SwitchField id={id("enabled")} label="Hourly sync enabled" checked={enabled} onCheckedChange={setEnabled} />
+          {copy.fields.map((field) => (
+            <Field key={field.key}>
+              <FieldLabel htmlFor={id(field.key)}>{field.label}</FieldLabel>
+              <Input
+                id={id(field.key)}
+                value={fields[field.key] ?? ""}
+                placeholder={field.placeholder}
+                className="font-mono"
+                autoComplete="off"
+                onChange={(event) => setFields((current) => ({ ...current, [field.key]: event.target.value }))}
+              />
+              {field.hint ? <FieldDescription>{field.hint}</FieldDescription> : null}
+            </Field>
+          ))}
+          <Field>
+            <FieldLabel htmlFor={id("secret")}>{copy.secretLabel}</FieldLabel>
+            {settings.provider === "google" ? (
+              <Textarea id={id("secret")} rows={4} className="font-mono text-xs" value={secret} onChange={(event) => setSecret(event.target.value)} placeholder={settings.secretConfigured ? "Saved. Paste a new key to replace it." : ""} />
+            ) : (
+              <Input id={id("secret")} type="password" autoComplete="off" value={secret} onChange={(event) => setSecret(event.target.value)} placeholder={settings.secretConfigured ? `Saved (ends in ${settings.secretLast4 ?? "…"}). Leave blank to keep it.` : ""} />
+            )}
+            <FieldDescription>{copy.secretHint}</FieldDescription>
+          </Field>
+          <SettingsActions>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Saving…" : `Save ${settings.label}`}
+            </Button>
+          </SettingsActions>
+        </FieldGroup>
+      </form>
+    </div>
+  );
+
+  if (embedded) {
+    return body;
+  }
 
   return (
     <SettingsSection
-      title={<span className="flex items-center gap-2">{settings.label}
-          {!settings.entitled ? <Badge variant="secondary">Needs the Datto add-on</Badge> : null}</span>}
+      card
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          {settings.label}
+          {!settings.entitled ? <ToneBadge tone="warn">Needs the Datto add-on</ToneBadge> : null}
+        </span>
+      }
       description={copy.intro}
     >
-      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
-        <p className="text-sm text-muted-foreground">
-          {settings.problem ??
-            (settings.secretConfigured
-              ? `Saved${settings.secretLast4 ? `, secret ending in ${settings.secretLast4}` : ""}. ${settings.enabled ? "Syncs hourly." : "Sync is off."}`
-              : "Not set up.")}
-        </p>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            setPending(true);
-            setError(null);
-            void save({ provider: settings.provider, enabled, fields, ...(secret.trim() ? { secret } : {}) })
-              .then(() => {
-                setSecret("");
-                toast.success(`${settings.label} settings saved`);
-              })
-              .catch((caught: unknown) => setError(readConvexError(caught, `${settings.label} settings were rejected.`)))
-              .finally(() => setPending(false));
-          }}
-        >
-          <FieldGroup>
-            <SwitchField id={id("enabled")} label="Hourly sync enabled" checked={enabled} onCheckedChange={setEnabled} />
-            {copy.fields.map((field) => (
-              <Field key={field.key}>
-                <FieldLabel htmlFor={id(field.key)}>{field.label}</FieldLabel>
-                <Input
-                  id={id(field.key)}
-                  value={fields[field.key] ?? ""}
-                  placeholder={field.placeholder}
-                  className="font-mono"
-                  autoComplete="off"
-                  onChange={(event) => setFields((current) => ({ ...current, [field.key]: event.target.value }))}
-                />
-                {field.hint ? <FieldDescription>{field.hint}</FieldDescription> : null}
-              </Field>
-            ))}
-            <Field>
-              <FieldLabel htmlFor={id("secret")}>{copy.secretLabel}</FieldLabel>
-              {settings.provider === "google" ? (
-                <Textarea id={id("secret")} rows={4} className="font-mono text-xs" value={secret} onChange={(event) => setSecret(event.target.value)} placeholder={settings.secretConfigured ? "Saved. Paste a new key to replace it." : ""} />
-              ) : (
-                <Input id={id("secret")} type="password" autoComplete="off" value={secret} onChange={(event) => setSecret(event.target.value)} placeholder={settings.secretConfigured ? `Saved (ends in ${settings.secretLast4 ?? "…"}). Leave blank to keep it.` : ""} />
-              )}
-              <FieldDescription>{copy.secretHint}</FieldDescription>
-            </Field>
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
-            <div>
-              <Button type="submit" disabled={pending}>
-                Save {settings.label}
-              </Button>
-            </div>
-          </FieldGroup>
-        </form>
-      </div>
+      {body}
     </SettingsSection>
   );
 }

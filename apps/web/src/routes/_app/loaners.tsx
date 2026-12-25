@@ -6,14 +6,27 @@ import { useMutation, useQuery } from "convex/react";
 import { CalendarPlus, MonitorSmartphone, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { ItemSearchPicker } from "~/components/item-search-picker";
+import { ItemSearchPicker, type ItemHit } from "~/components/item-search-picker";
 import { PageSkeleton, TableSkeleton } from "~/components/loading";
-import { Page, PageHeader, Section, TableFrame, TableMessage, formatWhen } from "~/components/page-kit";
+import {
+  FilterSelect,
+  Page,
+  PageHeader,
+  SearchInput,
+  Section,
+  SortHeader,
+  TableFrame,
+  TableMessage,
+  Toolbar,
+  ariaSortFor,
+  formatWhen,
+  type SortState,
+} from "~/components/page-kit";
 import { PersonPicker, type PickedPerson } from "~/components/person-picker";
 import { ModuleOff } from "~/components/projects-kit";
 import { ToneBadge, type Tone } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
@@ -41,12 +54,73 @@ export function localInput(ms: number) {
   return date.toISOString().slice(0, 16);
 }
 
+type LoanerStateFilter = "" | "available" | "reserved" | "checked_out" | "overdue";
+type LoanerSortKey = "loaner" | "state" | "next";
+
+function cleanLoanerName(assetTag: string, name: string) {
+  const trimmed = name.trim();
+  if (!trimmed) return "";
+  const escaped = assetTag.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return trimmed.replace(new RegExp(`^${escaped}(?:\\s*[·–—:-]\\s*|\\s+)?`, "i"), "").trim();
+}
+
 function Pool() {
   const data = useQuery(api.loaners.pool, {});
   const mine = useQuery(api.loaners.mine, {});
   const cancel = useMutation(api.loaners.cancel);
   const addToPool = useMutation(api.loaners.addToPool);
   const [reserving, setReserving] = useState<{ assetId: Id<"assets">; assetTag: string } | null>(null);
+  const [addingLoaner, setAddingLoaner] = useState(false);
+  const [pickedAsset, setPickedAsset] = useState<ItemHit | null>(null);
+  const [addingBusy, setAddingBusy] = useState(false);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<LoanerStateFilter>("");
+  const [sort, setSort] = useState<SortState<LoanerSortKey>>({ key: "loaner", direction: "asc" });
+
+  const loaners = data?.loaners ?? [];
+  const noteCounts = new Map<string, number>();
+  for (const loaner of loaners) {
+    const trimmed = loaner.notes?.trim();
+    if (trimmed) noteCounts.set(trimmed, (noteCounts.get(trimmed) ?? 0) + 1);
+  }
+  const sharedNote =
+    loaners.length >= 2
+      ? [...noteCounts.entries()].find(([, count]) => count === loaners.length || count >= 3)?.[0] ?? null
+      : null;
+
+  const term = search.trim().toLowerCase();
+  const filtered = loaners
+    .filter((loaner) => !statusFilter || loaner.state === statusFilter)
+    .filter(
+      (loaner) =>
+        !term ||
+        loaner.assetTag.toLowerCase().includes(term) ||
+        loaner.name.toLowerCase().includes(term) ||
+        (loaner.current?.borrowerName ?? "").toLowerCase().includes(term) ||
+        (loaner.upcoming[0]?.borrowerName ?? "").toLowerCase().includes(term),
+    );
+  const visible = [...filtered].sort((left, right) => {
+    let cmp = 0;
+    if (sort.key === "loaner") cmp = left.assetTag.localeCompare(right.assetTag);
+    else if (sort.key === "state") cmp = (STATE_LABELS[left.state] ?? left.state).localeCompare(STATE_LABELS[right.state] ?? right.state);
+    else cmp = (left.upcoming[0]?.startAt ?? Number.MAX_SAFE_INTEGER) - (right.upcoming[0]?.startAt ?? Number.MAX_SAFE_INTEGER);
+    return sort.direction === "asc" ? cmp : -cmp;
+  });
+
+  async function submitAddLoaner() {
+    if (!pickedAsset) return;
+    setAddingBusy(true);
+    try {
+      await addToPool({ assetId: pickedAsset.id as Id<"assets"> });
+      toast.success(`${pickedAsset.code} is now a loaner.`);
+      setPickedAsset(null);
+      setAddingLoaner(false);
+    } catch (caught) {
+      toast.error(readConvexError(caught, "Could not add it."));
+    } finally {
+      setAddingBusy(false);
+    }
+  }
 
   return (
     <Page>
@@ -54,116 +128,183 @@ function Pool() {
         title="Loaners"
         description="Spare devices people can borrow. Reserve one for when you need it; IT hands it over and checks it back in at the desk."
         actions={
-          data?.canRunDesk ? (
-            <Button asChild variant="outline">
-              <Link to="/loaners/desk">
-                <MonitorSmartphone />
-                Desk mode
-              </Link>
-            </Button>
-          ) : null
+          <>
+            {data?.canRunDesk ? (
+              <Button asChild variant="outline">
+                <Link to="/loaners/desk">
+                  <MonitorSmartphone />
+                  Desk mode
+                </Link>
+              </Button>
+            ) : null}
+            {data?.canManagePool ? (
+              <Button type="button" onClick={() => setAddingLoaner(true)}>
+                <Plus />
+                Add loaner
+              </Button>
+            ) : null}
+          </>
         }
       />
       {mine && mine.loans.length > 0 ? (
         <Section title="Your reservations and loans">
-          <ul className="flex flex-col divide-y rounded-lg border text-sm">
-            {mine.loans.map((loan) => (
-              <li key={loan.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                <span>
-                  <span className="font-mono">{loan.assetTag}</span> {loan.assetName} · {formatWhen(loan.startAt)} to {formatWhen(loan.endAt)}
-                </span>
-                <span className="flex items-center gap-2">
-                  <ToneBadge tone={loan.overdue ? "bad" : loan.status === "checked_out" ? "warn" : "info"}>
-                    {loan.overdue ? "Overdue" : LOAN_STATUS_LABELS[loan.status]}
-                  </ToneBadge>
-                  {loan.status === "reserved" ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        void cancel({ loanId: loan.id })
-                          .then(() => toast.success("Reservation cancelled."))
-                          .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not cancel it.")))
-                      }
-                    >
-                      Cancel
-                    </Button>
-                  ) : null}
-                </span>
-              </li>
-            ))}
+          <ul className="flex flex-col divide-y rounded-lg border bg-card text-sm text-card-foreground">
+            {mine.loans.map((loan) => {
+              const displayName = cleanLoanerName(loan.assetTag, loan.assetName);
+              return (
+                <li key={loan.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <span>
+                    <span className="font-mono">{loan.assetTag}</span>
+                    {displayName ? ` · ${displayName}` : ""} · {formatWhen(loan.startAt)} to {formatWhen(loan.endAt)}
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <ToneBadge tone={loan.overdue ? "bad" : loan.status === "checked_out" ? "warn" : "info"}>
+                      {loan.overdue ? "Overdue" : LOAN_STATUS_LABELS[loan.status]}
+                    </ToneBadge>
+                    {loan.status === "reserved" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          void cancel({ loanId: loan.id })
+                            .then(() => toast.success("Reservation cancelled."))
+                            .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not cancel it.")))
+                        }
+                      >
+                        Cancel
+                      </Button>
+                    ) : null}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         </Section>
       ) : null}
-      <Section
-        title="Loaner pool"
-        actions={
-          data?.canManagePool ? (
-            <ItemSearchPicker
-              kind="asset"
-              selected={null}
-              excludeIds={(data?.loaners ?? []).map((row) => row.assetId)}
-              placeholder="Add a loaner"
-              ariaLabel="Add an asset to the loaner pool"
-              onPick={(hit) =>
-                void addToPool({ assetId: hit.id as Id<"assets"> })
-                  .then(() => toast.success(`${hit.code} is now a loaner.`))
-                  .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not add it.")))
-              }
-            />
-          ) : null
-        }
-      >
+      <Section title="Loaner pool" description={sharedNote ?? undefined}>
+        <Toolbar>
+          <SearchInput value={search} onChange={setSearch} placeholder="Search tag, name, or borrower" />
+          <FilterSelect
+            ariaLabel="Status"
+            value={statusFilter}
+            onValueChange={(value) => setStatusFilter(value as LoanerStateFilter)}
+            options={[
+              { value: "", label: "Any status" },
+              { value: "available", label: "Available" },
+              { value: "reserved", label: "Reserved now" },
+              { value: "checked_out", label: "Checked out" },
+              { value: "overdue", label: "Overdue" },
+            ]}
+          />
+        </Toolbar>
         <TableFrame>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Loaner</TableHead>
-                <TableHead>Now</TableHead>
-                <TableHead className="hidden md:table-cell">Next reservation</TableHead>
+                <TableHead aria-sort={ariaSortFor(sort, "loaner")}>
+                  <SortHeader column="loaner" sort={sort} onSort={setSort}>
+                    Loaner
+                  </SortHeader>
+                </TableHead>
+                <TableHead aria-sort={ariaSortFor(sort, "state")}>
+                  <SortHeader column="state" sort={sort} onSort={setSort}>
+                    Now
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="hidden md:table-cell" aria-sort={ariaSortFor(sort, "next")}>
+                  <SortHeader column="next" sort={sort} onSort={setSort}>
+                    Next reservation
+                  </SortHeader>
+                </TableHead>
                 <TableHead className="w-32" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {data === undefined ? (
                 <TableSkeleton colSpan={4} label="Loading loaners…" />
-              ) : data.loaners.length === 0 ? (
-                <TableMessage colSpan={4}>No loaners yet.{data.canManagePool ? " Add an asset to the pool." : ""}</TableMessage>
+              ) : visible.length === 0 ? (
+                <TableMessage colSpan={4}>
+                  {loaners.length === 0
+                    ? `No loaners yet.${data.canManagePool ? " Add an asset to the pool." : ""}`
+                    : "No loaner matches these filters."}
+                </TableMessage>
               ) : (
-                data.loaners.map((loaner) => (
-                  <TableRow key={loaner.assetId}>
-                    <TableCell>
-                      <Link to="/assets/$assetId" params={{ assetId: loaner.assetId }} className="font-mono text-primary hover:underline">
-                        {loaner.assetTag}
-                      </Link>
-                      <div className="text-sm">{loaner.name}</div>
-                      {loaner.notes ? <div className="text-xs text-muted-foreground">{loaner.notes}</div> : null}
-                    </TableCell>
-                    <TableCell>
-                      <ToneBadge tone={STATE_TONES[loaner.state]}>{STATE_LABELS[loaner.state]}</ToneBadge>
-                      {loaner.current ? (
-                        <div className="text-xs text-muted-foreground">
-                          {loaner.current.borrowerName} · due {formatWhen(loaner.current.endAt)}
-                        </div>
-                      ) : null}
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell text-sm">
-                      {loaner.upcoming[0] ? `${loaner.upcoming[0].borrowerName} · ${formatWhen(loaner.upcoming[0].startAt)}` : "—"}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button type="button" size="sm" variant="outline" onClick={() => setReserving({ assetId: loaner.assetId, assetTag: loaner.assetTag })}>
-                        <CalendarPlus />
-                        Reserve
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
+                visible.map((loaner) => {
+                  const subtitle = cleanLoanerName(loaner.assetTag, loaner.name);
+                  const rowNote = loaner.notes?.trim() && loaner.notes.trim() !== sharedNote ? loaner.notes.trim() : null;
+                  return (
+                    <TableRow key={loaner.assetId}>
+                      <TableCell>
+                        <Link to="/assets/$assetId" params={{ assetId: loaner.assetId }} className="font-mono font-medium text-primary hover:underline">
+                          {loaner.assetTag}
+                        </Link>
+                        {subtitle ? <div className="text-sm">{subtitle}</div> : null}
+                        {rowNote ? <div className="text-xs text-muted-foreground">{rowNote}</div> : null}
+                      </TableCell>
+                      <TableCell>
+                        <ToneBadge tone={STATE_TONES[loaner.state]}>{STATE_LABELS[loaner.state]}</ToneBadge>
+                        {loaner.current ? (
+                          <div className="text-xs text-muted-foreground">
+                            {loaner.current.borrowerName} · due {formatWhen(loaner.current.endAt)}
+                          </div>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="hidden text-sm md:table-cell">
+                        {loaner.upcoming[0] ? `${loaner.upcoming[0].borrowerName} · ${formatWhen(loaner.upcoming[0].startAt)}` : "—"}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button type="button" size="sm" variant="outline" onClick={() => setReserving({ assetId: loaner.assetId, assetTag: loaner.assetTag })}>
+                          <CalendarPlus />
+                          Reserve
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
               )}
             </TableBody>
           </Table>
         </TableFrame>
       </Section>
+
+      <Dialog
+        open={addingLoaner}
+        onOpenChange={(open) => {
+          setAddingLoaner(open);
+          if (!open) setPickedAsset(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add a loaner</DialogTitle>
+            <DialogDescription>Pick an existing asset to make available in the loaner pool.</DialogDescription>
+          </DialogHeader>
+          <Field>
+            <FieldLabel htmlFor="add-loaner-asset">Asset</FieldLabel>
+            <ItemSearchPicker
+              id="add-loaner-asset"
+              kind="asset"
+              selected={pickedAsset}
+              clearable
+              excludeIds={loaners.map((row) => row.assetId)}
+              placeholder="Search by asset tag, serial, or name"
+              ariaLabel="Add an asset to the loaner pool"
+              onPick={setPickedAsset}
+            />
+          </Field>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setAddingLoaner(false)}>
+              Cancel
+            </Button>
+            <Button type="button" disabled={!pickedAsset || addingBusy} onClick={() => void submitAddLoaner()}>
+              <Plus />
+              Add loaner
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={reserving !== null} onOpenChange={(open) => !open && setReserving(null)}>
         <DialogContent>
           <DialogHeader>
@@ -219,7 +360,7 @@ function ReserveForm({ assetId, forOthers, onDone }: { assetId: Id<"assets">; fo
       {forOthers ? (
         <Field>
           <FieldLabel htmlFor="reserve-person">For</FieldLabel>
-          <PersonPicker id="reserve-person" value={person} onChange={setPerson} placeholder="Yourself" />
+          <PersonPicker id="reserve-person" value={person} clearable onChange={setPerson} placeholder="Yourself" />
           <FieldDescription>Leave empty to reserve it for yourself.</FieldDescription>
         </Field>
       ) : null}
@@ -227,12 +368,15 @@ function ReserveForm({ assetId, forOthers, onDone }: { assetId: Id<"assets">; fo
         <FieldLabel htmlFor="reserve-purpose">What for</FieldLabel>
         <Input id="reserve-purpose" value={purpose} onChange={(event) => setPurpose(event.target.value)} placeholder="Optional" />
       </Field>
-      <div className="flex justify-end">
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onDone}>
+          Cancel
+        </Button>
         <Button type="button" disabled={pending} onClick={() => void save()}>
           <Plus />
           Reserve
         </Button>
-      </div>
+      </DialogFooter>
     </div>
   );
 }

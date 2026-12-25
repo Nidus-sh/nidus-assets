@@ -5,7 +5,18 @@ import { RECEIPT_KIND_LABELS, readConvexError } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ChevronRight, Mail, RefreshCw, Send, Trash2, ShieldAlert, ShieldCheck, TabletSmartphone, XCircle } from "lucide-react";
+import {
+  Ban,
+  Mail,
+  MoreHorizontal,
+  RefreshCw,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  TabletSmartphone,
+  Trash2,
+  XCircle,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
@@ -22,6 +33,13 @@ import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "~/components/ui/dropdown-menu";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Textarea } from "~/components/ui/textarea";
 import { useFeature } from "~/lib/features";
@@ -63,14 +81,12 @@ function ReceiptPageGated() {
   return (
     <Page>
       <PageHeader
-        eyebrow={
-          <span className="flex items-center gap-1">
-            <Link to="/receipts" className="hover:text-foreground hover:underline">
-              Receipts
-            </Link>
-            <ChevronRight className="size-3" />
-          </span>
-        }
+        breadcrumbs={[
+          <Link key="receipts" to="/receipts" className="hover:text-foreground hover:underline">
+            Receipts
+          </Link>,
+          receipt.reference,
+        ]}
         title={
           <span className="font-mono">
             {receipt.kind === "sale" ? "Sale receipt" : "Receipt"} {receipt.reference}
@@ -86,23 +102,7 @@ function ReceiptPageGated() {
             </span>
           </span>
         }
-        actions={
-          hasActions ? (
-            <>
-              {receipt.canDownload ? <DownloadReceiptPdfButton receiptId={receipt.id} /> : null}
-              {receipt.canSendCopy ? <SendCopyButton receiptId={receipt.id} reference={receipt.reference} /> : null}
-              {receipt.canSignInPerson ? (
-                <Button asChild>
-                  <Link to="/receipts/$receiptId/sign" params={{ receiptId: receipt.id }}>
-                    <TabletSmartphone />
-                    Sign on this device
-                  </Link>
-                </Button>
-              ) : null}
-              {receipt.canManage ? <ManageActions receipt={receipt} /> : null}
-            </>
-          ) : null
-        }
+        actions={hasActions ? <ReceiptHeaderActions receipt={receipt} /> : null}
       />
 
       {!receipt.verification.intact ? (
@@ -147,7 +147,7 @@ function ReceiptPageGated() {
 
       {receipt.signedAt ? (
         <Section title="Signature">
-          <div className="flex flex-col gap-3 rounded-lg border p-4">
+          <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground">
             {receipt.signatureStrokes ? <SignatureView strokes={receipt.signatureStrokes} /> : null}
             <p className="text-sm">
               Signed as <span className="font-medium">{receipt.signerName ?? receipt.recipientName}</span>{" "}
@@ -246,33 +246,37 @@ function ReceiptPageGated() {
 
 type ManagedReceipt = NonNullable<FunctionReturnType<typeof api.receipts.get>>;
 
-function SendCopyButton({ receiptId, reference }: { receiptId: Id<"staffReceipts">; reference: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
-        <Send />
-        Send a copy
-      </Button>
-      {open ? <SendReceiptCopyDialog receiptId={receiptId} reference={reference} onClose={() => setOpen(false)} /> : null}
-    </>
-  );
-}
-
-function ManageActions({ receipt }: { receipt: ManagedReceipt }) {
+function ReceiptHeaderActions({ receipt }: { receipt: ManagedReceipt }) {
   const reissue = useMutation(api.receipts.reissue);
   const revoke = useMutation(api.receipts.revoke);
-  const navigate = useNavigate();
-  const [revoking, setRevoking] = useState(false);
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const canReissue = receipt.status === "pending" || receipt.status === "signed" || receipt.status === "declined";
-  const canRevoke = receipt.status === "pending" || receipt.status === "signed";
   const resend = useMutation(api.receipts.resendEmail);
   const resendCopy = useMutation(api.receipts.resendSignedCopy);
   const remove = useMutation(api.receipts.remove);
+  const navigate = useNavigate();
+
+  const [sendCopyOpen, setSendCopyOpen] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+  const [reason, setReason] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deleteReason, setDeleteReason] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const canReissue =
+    receipt.canManage && (receipt.status === "pending" || receipt.status === "signed" || receipt.status === "declined");
+  const canRevoke = receipt.canManage && (receipt.status === "pending" || receipt.status === "signed");
+  const canResendEmail = receipt.canManage && receipt.canResendEmail;
+  const canResendSignedCopy = receipt.canManage && receipt.canResendSignedCopy;
+  const canDelete = receipt.canManage && receipt.canDelete;
+
+  const promoteReissue = canReissue && (receipt.changes.length > 0 || receipt.status === "declined");
+  const promoteResendEmail = canResendEmail && !promoteReissue && !receipt.canDownload;
+  const resendEmailLabel = receipt.inPersonRequested && !receipt.email.delivery ? "Email signing link" : "Resend email";
+
+  const overflowResendEmail = canResendEmail && !promoteResendEmail;
+  const overflowReissue = canReissue && !promoteReissue;
+  const hasSecondaryOverflow = overflowResendEmail || canResendSignedCopy || overflowReissue;
+  const hasDestructiveOverflow = canRevoke || canDelete;
+  const hasOverflow = hasSecondaryOverflow || hasDestructiveOverflow;
 
   async function doDelete() {
     setBusy(true);
@@ -346,22 +350,22 @@ function ManageActions({ receipt }: { receipt: ManagedReceipt }) {
 
   return (
     <>
-      {receipt.canResendEmail ? (
+      {receipt.canDownload ? <DownloadReceiptPdfButton receiptId={receipt.id} /> : null}
+      {receipt.canSendCopy ? (
+        <Button type="button" variant="outline" onClick={() => setSendCopyOpen(true)}>
+          <Send />
+          Send a copy
+        </Button>
+      ) : null}
+      {promoteResendEmail ? (
         <Button type="button" variant="outline" disabled={busy} onClick={() => void doResend()}>
           <Mail />
-          {receipt.inPersonRequested && !receipt.email.delivery ? "Email signing link" : "Resend email"}
+          {resendEmailLabel}
         </Button>
       ) : null}
-      {receipt.canResendSignedCopy ? (
-        <Button type="button" variant="outline" disabled={busy} onClick={() => void doResendCopy()}>
-          <Mail />
-          Resend their copy
-        </Button>
-      ) : null}
-      {canReissue ? (
+      {promoteReissue ? (
         <Button
           type="button"
-          variant={receipt.changes.length > 0 ? "default" : "outline"}
           disabled={busy}
           title="Send a new receipt with these items as they are now. Returned items are left off."
           onClick={() => void doReissue()}
@@ -370,17 +374,61 @@ function ManageActions({ receipt }: { receipt: ManagedReceipt }) {
           Reissue
         </Button>
       ) : null}
-      {canRevoke ? (
-        <Button type="button" variant="outline" disabled={busy} onClick={() => setRevoking(true)}>
-          Revoke
+      {receipt.canSignInPerson ? (
+        <Button asChild variant={promoteReissue ? "outline" : "default"}>
+          <Link to="/receipts/$receiptId/sign" params={{ receiptId: receipt.id }}>
+            <TabletSmartphone />
+            Sign on this device
+          </Link>
         </Button>
       ) : null}
-      {receipt.canDelete ? (
-        <Button type="button" variant="outline" disabled={busy} onClick={() => setDeleting(true)}>
-          <Trash2 />
-          Delete
-        </Button>
+      {hasOverflow ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" variant="outline" size="icon" aria-label="More receipt actions" disabled={busy}>
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {overflowResendEmail ? (
+              <DropdownMenuItem disabled={busy} onSelect={() => void doResend()}>
+                <Mail />
+                {resendEmailLabel}
+              </DropdownMenuItem>
+            ) : null}
+            {canResendSignedCopy ? (
+              <DropdownMenuItem disabled={busy} onSelect={() => void doResendCopy()}>
+                <Mail />
+                Resend their copy
+              </DropdownMenuItem>
+            ) : null}
+            {overflowReissue ? (
+              <DropdownMenuItem disabled={busy} onSelect={() => void doReissue()}>
+                <RefreshCw />
+                Reissue
+              </DropdownMenuItem>
+            ) : null}
+            {hasSecondaryOverflow && hasDestructiveOverflow ? <DropdownMenuSeparator /> : null}
+            {canRevoke ? (
+              <DropdownMenuItem disabled={busy} onSelect={() => setRevoking(true)}>
+                <Ban />
+                Revoke
+              </DropdownMenuItem>
+            ) : null}
+            {canDelete ? (
+              <DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => setDeleting(true)}>
+                <Trash2 />
+                Delete
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
       ) : null}
+
+      {sendCopyOpen ? (
+        <SendReceiptCopyDialog receiptId={receipt.id} reference={receipt.reference} onClose={() => setSendCopyOpen(false)} />
+      ) : null}
+
       <Dialog open={deleting} onOpenChange={setDeleting}>
         <DialogContent>
           <DialogHeader>
@@ -414,6 +462,7 @@ function ManageActions({ receipt }: { receipt: ManagedReceipt }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
       <Dialog open={revoking} onOpenChange={setRevoking}>
         <DialogContent>
           <DialogHeader>

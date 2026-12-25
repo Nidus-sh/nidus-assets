@@ -9,8 +9,10 @@ import { accentSuggestions, parseHexColor, toHex } from "~/lib/brand-theme";
 import { CompanyLogo } from "~/components/company-logo";
 import { FaviconSettings } from "~/components/favicon-settings";
 import { ACCENT_PRESETS, BrandPreview, ColorField, PRIMARY_PRESETS } from "~/components/brand-color-fields";
+import { PageSkeleton } from "~/components/loading";
 import { LogoColorSuggestions } from "~/components/logo-color-suggestions";
 import { cn } from "~/lib/utils";
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,28 +25,37 @@ import {
   AlertDialogTrigger,
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
-import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
+import { Field, FieldError, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { FilePicker } from "~/components/file-picker";
 import { compressImage } from "~/lib/image-compress";
 import { Input } from "~/components/ui/input";
-import { PageHeader } from "~/components/page-kit";
-import { SettingsSection } from "~/components/settings-section";
+import { Page } from "~/components/page-kit";
+import { SettingsActions, SettingsSection } from "~/components/settings-section";
 
 export const Route = createFileRoute("/_app/admin/branding")({
+  head: () => ({ meta: [{ title: "Branding · Nidus" }] }),
   component: BrandingPage,
 });
 
 function BrandingPage() {
   const access = useMyAccess();
+  if (access === undefined) {
+    return (
+      <Page narrow>
+        <PageSkeleton variant="settings" label="Loading branding…" />
+      </Page>
+    );
+  }
   if (!access?.company || !access.permissions.includes("admin.access")) {
-    return <p className="text-sm text-muted-foreground">Branding requires the Admin role.</p>;
+    return (
+      <Alert>
+        <AlertTitle>Administration is closed</AlertTitle>
+        <AlertDescription>Branding requires the Admin role.</AlertDescription>
+      </Alert>
+    );
   }
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Branding"
-        description={<>These colors and the logo apply to this company only. The same deployment serves every company.</>}
-      />
+    <Page narrow>
       <BrandingForm
         key={`${access.company.name}:${access.company.brandName}:${access.company.primaryColor}:${access.company.accentColor}:${access.company.logoBackgroundColor ?? ""}`}
         name={access.company.name}
@@ -59,7 +70,7 @@ function BrandingPage() {
           faviconUseLogo: access.company.faviconUseLogo ?? true,
         }}
       />
-    </div>
+    </Page>
   );
 }
 
@@ -124,44 +135,40 @@ function BrandingForm({
             .catch((error: unknown) => toast.error(readConvexError(error, "Could not save branding.")));
         }}
       >
-        <SettingsSection title="Names" description="The brand name is what users see in the sidebar and on sign-in.">
-          <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="company-name">Company name</FieldLabel>
-                <Input id="company-name" value={draftName} onChange={(event) => setName(event.target.value)} />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="brand-name">Brand name</FieldLabel>
-                <Input id="brand-name" value={draftBrand} onChange={(event) => setBrand(event.target.value)} />
-              </Field>
-            </FieldGroup>
-          </div>
+        <SettingsSection card title="Names" description="The brand name is what users see in the sidebar and on sign-in.">
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="company-name">Company name</FieldLabel>
+              <Input id="company-name" value={draftName} onChange={(event) => setName(event.target.value)} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="brand-name">Brand name</FieldLabel>
+              <Input id="brand-name" value={draftBrand} onChange={(event) => setBrand(event.target.value)} />
+            </Field>
+          </FieldGroup>
         </SettingsSection>
 
-        <SettingsSection title="Colors" description="Pick a swatch, use the color picker, or type a hex value. The preview updates as you type.">
-          <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
-            <FieldGroup>
-              <ColorField
-                id="primary"
-                label="Primary color"
-                help="Sidebar, primary buttons, and badges in this company. Leave empty to reset. Error and status colors stay fixed."
-                value={primary}
-                valid={primaryValid}
-                presets={PRIMARY_PRESETS}
-                onChange={setPrimary}
-              />
-              <ColorField
-                id="accent"
-                label="Accent color"
-                help="Focus rings and the brand mark in the sidebar. Leave empty to reset. Suggestions update to work with your primary color."
-                value={accent}
-                valid={accentValid}
-                presets={accentPresets}
-                onChange={setAccent}
-              />
-            </FieldGroup>
-          </div>
+        <SettingsSection card title="Colors" description="Pick a swatch, use the color picker, or type a hex value. The preview updates as you type.">
+          <FieldGroup>
+            <ColorField
+              id="primary"
+              label="Primary color"
+              help="Sidebar, primary buttons, and badges in this company. Leave empty to reset. Error and status colors stay fixed."
+              value={primary}
+              valid={primaryValid}
+              presets={PRIMARY_PRESETS}
+              onChange={setPrimary}
+            />
+            <ColorField
+              id="accent"
+              label="Accent color"
+              help="Focus rings and the brand mark in the sidebar. Leave empty to reset. Suggestions update to work with your primary color."
+              value={accent}
+              valid={accentValid}
+              presets={accentPresets}
+              onChange={setAccent}
+            />
+          </FieldGroup>
         </SettingsSection>
 
         <LogoColorSuggestions
@@ -176,7 +183,7 @@ function BrandingForm({
           onApplyLogoBackground={setLogoBg}
         />
 
-        <div className="flex items-center gap-3">
+        <SettingsActions>
           <Button type="submit" disabled={!colorsValid}>
             Save branding
           </Button>
@@ -191,9 +198,9 @@ function BrandingForm({
             Reset colors
           </Button>
           {!colorsValid ? (
-            <p className="text-sm text-destructive">Fix the invalid color to save.</p>
+            <FieldError>Fix the invalid color to save.</FieldError>
           ) : null}
-        </div>
+        </SettingsActions>
       </form>
 
       <div className="flex flex-col gap-6 lg:sticky lg:top-6">
@@ -205,8 +212,7 @@ function BrandingForm({
           logoUrl={logoUrl}
           logoBackground={logoBgNormalized}
         />
-        <SettingsSection title="Logo" description="Replaces the default mark in the sidebar and on sign-in.">
-          <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
+        <SettingsSection card title="Logo" description="Replaces the default mark in the sidebar and on sign-in.">
             {logoUrl ? (
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2" data-testid="logo-preview">
@@ -323,23 +329,24 @@ function BrandingForm({
                   uploaded.
                 </p>
               ) : (
-                <p className="text-xs text-destructive">Use a hex color like #ffffff, or Transparent.</p>
+                <FieldError>Use a hex color like #ffffff, or Transparent.</FieldError>
               )}
-              <Button
-                type="button"
-                size="sm"
-                className="w-fit"
-                disabled={!logoBgValid || !logoBgDirty}
-                onClick={() => {
-                  void saveLogoBackground({ color: logoBgNormalized })
-                    .then(() => toast.success(logoBgNormalized ? "Logo background saved" : "Logo background cleared"))
-                    .catch((error: unknown) =>
-                      toast.error(readConvexError(error, "Could not save the logo background.")),
-                    );
-                }}
-              >
-                Save logo background
-              </Button>
+              <SettingsActions>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!logoBgValid || !logoBgDirty}
+                  onClick={() => {
+                    void saveLogoBackground({ color: logoBgNormalized })
+                      .then(() => toast.success(logoBgNormalized ? "Logo background saved" : "Logo background cleared"))
+                      .catch((error: unknown) =>
+                        toast.error(readConvexError(error, "Could not save the logo background.")),
+                      );
+                  }}
+                >
+                  Save logo background
+                </Button>
+              </SettingsActions>
             </Field>
             <Field>
               <FieldLabel htmlFor="logo">Upload logo</FieldLabel>
@@ -365,7 +372,6 @@ function BrandingForm({
                 }}
               />
             </Field>
-          </div>
         </SettingsSection>
         <FaviconSettings
           key={`${favicon.faviconUrl ?? ""}:${favicon.faviconBackgroundColor ?? ""}:${favicon.faviconUseLogo}`}

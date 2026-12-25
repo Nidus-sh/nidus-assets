@@ -1,14 +1,13 @@
 import { readConvexError } from "@itam/shared";
 import { api } from "@itam/convex/api";
-import { ConvexError } from "convex/values";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { BlockSkeleton } from "~/components/loading";
+import { SettingsActions, SettingsRow, SettingsSection } from "~/components/settings-section";
+import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
-import { SettingsRow, SettingsSection } from "~/components/settings-section";
 
 type SettingKey = "syncEnabled" | "includeGuests" | "hideUnlicensed" | "syncCostCenter" | "allowEditing";
 
@@ -19,14 +18,6 @@ const TOGGLES: Array<{ key: SettingKey; label: string; help: string }> = [
   { key: "syncCostCenter", label: "Sync cost center", help: "Reads employeeOrgData cost center and division. Off clears and hides them; on again runs a full resync." },
   { key: "allowEditing", label: "Allow editing in Nidus", help: "Managers and Admins can correct fields. Edits are kept through later syncs and can be reset to the directory value." },
 ];
-
-function errorText(error: unknown) {
-  if (error instanceof ConvexError) {
-    const data = error.data as { message?: string } | string;
-    return typeof data === "string" ? data : (data.message ?? "Request failed.");
-  }
-  return readConvexError(error, "Request failed.");
-}
 
 function when(ms: number | null | undefined) {
   return ms ? new Date(ms).toLocaleString() : "—";
@@ -49,14 +40,14 @@ export function DirectorySyncCard() {
       const result = await syncNow({});
       toast.success(result.status === "running" ? "A sync is already running." : "Directory sync started.");
     } catch (error) {
-      toast.error(errorText(error));
+      toast.error(readConvexError(error, "Request failed."));
     }
   };
   const onToggle = async (key: SettingKey, value: boolean) => {
     try {
       await update({ [key]: value });
     } catch (error) {
-      toast.error(errorText(error));
+      toast.error(readConvexError(error, "Request failed."));
     }
   };
 
@@ -67,15 +58,15 @@ export function DirectorySyncCard() {
         <span className="flex flex-wrap items-center gap-2">
           Directory people sync
           {!settings.syncEnabled ? (
-            <Badge variant="outline">Off</Badge>
+            <ToneBadge tone="muted">Off</ToneBadge>
           ) : running ? (
-            <Badge>Syncing…</Badge>
+            <ToneBadge tone="info">Syncing…</ToneBadge>
           ) : failed ? (
-            <Badge variant="destructive">Needs attention</Badge>
+            <ToneBadge tone="bad">Needs attention</ToneBadge>
           ) : lastSuccess ? (
-            <Badge variant="secondary">Up to date</Badge>
+            <ToneBadge tone="good">Up to date</ToneBadge>
           ) : (
-            <Badge variant="outline">Not synced yet</Badge>
+            <ToneBadge tone="muted">Not synced yet</ToneBadge>
           )}
         </span>
       }
@@ -126,11 +117,11 @@ export function DirectorySyncCard() {
           </p>
         ) : null}
 
-        <div className="flex flex-wrap gap-2">
+        <SettingsActions>
           <Button onClick={onSync} disabled={running || !settings.syncEnabled || Boolean(blocker)}>
             {running ? "Syncing…" : failed ? "Retry sync" : "Sync now"}
           </Button>
-        </div>
+        </SettingsActions>
 
         <div className="-mx-5 -mb-5 flex flex-col divide-y border-t">
           {TOGGLES.map((toggle) => (

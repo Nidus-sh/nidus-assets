@@ -3,13 +3,14 @@ import type { Id } from "@itam/convex/dataModel";
 import { readConvexError } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
 import { Copy, Download, KeyRound, Laptop, LogOut, Smartphone, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { renderSVG } from "uqr";
 import { BlockSkeleton } from "~/components/loading";
-import { SettingsSection as BaseSettingsSection } from "~/components/settings-section";
+import { SettingsActions, SettingsSection } from "~/components/settings-section";
 import { EditNameDialog } from "~/components/edit-name-dialog";
 import { formatWhen } from "~/components/page-kit";
+import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import {
   AlertDialog,
@@ -21,18 +22,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { authClient } from "~/lib/auth-client";
 import { localPasswordProblem } from "~/lib/password-policy";
 import { createPasskey, passkeyErrorMessage, passkeysSupported } from "~/lib/passkey-browser";
-
-/** A profile settings group: title and description above, the controls in one card. */
-export function SettingsSection(props: ComponentProps<typeof BaseSettingsSection>) {
-  return <BaseSettingsSection card {...props} />;
-}
 
 type CodeResult = { status: "ok" | "mismatch" | "locked"; retryAt: number | null; recoveryCodes: string[] };
 
@@ -69,7 +64,8 @@ export function ProfileSection({
   return (
     <SettingsSection
       id="profile"
-      title="Profile"
+      card
+      title="Account details"
       description="Your name shows in people lists, assignments, and the activity log for this company."
     >
       <EditNameDialog
@@ -106,7 +102,13 @@ export function ProfileSection({
         <div className="flex flex-col gap-0.5">
           <dt className="text-xs text-muted-foreground">Role</dt>
           <dd className="flex flex-wrap gap-1">
-            {roles.length > 0 ? roles.map((role) => <Badge key={role} variant="secondary">{role}</Badge>) : "No role"}
+            {roles.length > 0
+              ? roles.map((role) => (
+                  <ToneBadge key={role} tone={role.toLowerCase() === "admin" ? "info" : "neutral"}>
+                    {role}
+                  </ToneBadge>
+                ))
+              : "No role"}
           </dd>
         </div>
       </dl>
@@ -182,6 +184,7 @@ export function PasswordSection({
   return (
     <SettingsSection
       id="password"
+      card
       title="Password"
       description="This password signs in to this company only. The same email in another company has its own password."
     >
@@ -278,9 +281,11 @@ export function PasswordSection({
           </div>
         </FieldGroup>
         <p className="text-sm text-muted-foreground">Changing your password signs out your other devices.</p>
-        <Button type="submit" className="w-fit" disabled={pending}>
-          {pending ? "Saving…" : "Change password"}
-        </Button>
+        <SettingsActions>
+          <Button type="submit" disabled={pending}>
+            {pending ? "Saving…" : "Change password"}
+          </Button>
+        </SettingsActions>
       </form>
     </SettingsSection>
   );
@@ -407,7 +412,11 @@ function CodeConfirmDialog({
               required
             />
           </Field>
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          {error ? (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel type="button">Cancel</AlertDialogCancel>
             {/* A plain submit button: the dialog stays open until the server answers. */}
@@ -447,7 +456,7 @@ export function TwoStepSection({
     body = (
       <>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge>On</Badge>
+          <ToneBadge tone="good">On</ToneBadge>
           <span className="text-sm text-muted-foreground">Since {formatWhen(enabledAt)}</span>
         </div>
         <p className="text-sm">
@@ -457,14 +466,14 @@ export function TwoStepSection({
           {recoveryCodesLeft === 1 ? "1 recovery code left." : `${recoveryCodesLeft} recovery codes left.`}
           {recoveryCodesLeft <= 2 ? " Make new ones so a lost phone does not lock you out." : ""}
         </p>
-        <div className="flex flex-wrap gap-2">
+        <SettingsActions>
           <Button type="button" size="sm" variant="outline" onClick={() => setDialog("regenerate")}>
             New recovery codes
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={() => setDialog("disable")}>
             Turn off
           </Button>
-        </div>
+        </SettingsActions>
       </>
     );
   } else if (setup) {
@@ -523,43 +532,47 @@ export function TwoStepSection({
             required
           />
         </Field>
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
-        <div className="flex flex-wrap gap-2">
+        {error ? (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : null}
+        <SettingsActions>
           <Button type="submit" disabled={pending}>
             {pending ? "Checking…" : "Turn on"}
           </Button>
           <Button type="button" variant="ghost" onClick={() => { setSetup(null); setCode(""); setError(null); }}>
             Cancel
           </Button>
-        </div>
+        </SettingsActions>
       </form>
     );
   } else {
     body = (
       <>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">Off</Badge>
+          <ToneBadge tone="muted">Off</ToneBadge>
         </div>
         <p className="text-sm">
           Add a code from your phone to every password sign-in, so a leaked password alone cannot get in.
         </p>
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
-        <Button
-          type="button"
-          className="w-fit"
-          disabled={pending}
-          onClick={() => {
-            setPending(true);
-            setError(null);
-            void begin({})
-              .then(setSetup)
-              .catch((caught: unknown) => setError(readConvexError(caught, "Could not start setup.")))
-              .finally(() => setPending(false));
-          }}
-        >
-          <Smartphone />
-          Set up authenticator app
-        </Button>
+        <SettingsActions>
+          <Button
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              setPending(true);
+              setError(null);
+              void begin({})
+                .then(setSetup)
+                .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not start setup.")))
+                .finally(() => setPending(false));
+            }}
+          >
+            <Smartphone />
+            Set up authenticator app
+          </Button>
+        </SettingsActions>
       </>
     );
   }
@@ -567,6 +580,7 @@ export function TwoStepSection({
   return (
     <SettingsSection
       id="two-step"
+      card
       title="Two-step verification"
       description="A second step after your password: a 6-digit code from an authenticator app, with one-time recovery codes as a backup."
     >
@@ -633,7 +647,6 @@ export function PasskeysSection({ passkeys }: { passkeys: PasskeyRow[] }) {
   const [supported, setSupported] = useState(false);
   const [nickname, setNickname] = useState("This device");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: Id<"companyPasskeys">; value: string } | null>(null);
   const [removing, setRemoving] = useState<PasskeyRow | null>(null);
 
@@ -644,14 +657,13 @@ export function PasskeysSection({ passkeys }: { passkeys: PasskeyRow[] }) {
 
   async function addPasskey() {
     setPending(true);
-    setError(null);
     try {
       const started = await begin({ origin: window.location.origin, search: window.location.search });
       const created = await createPasskey(started, nickname.trim() || defaultPasskeyName());
       await finish(created);
       toast.success("Passkey saved. Use it next time you sign in.");
     } catch (caught) {
-      setError(caught instanceof DOMException ? passkeyErrorMessage(caught) : readConvexError(caught, "Passkey could not be saved."));
+      toast.error(caught instanceof DOMException ? passkeyErrorMessage(caught) : readConvexError(caught, "Passkey could not be saved."));
     } finally {
       setPending(false);
     }
@@ -660,6 +672,7 @@ export function PasskeysSection({ passkeys }: { passkeys: PasskeyRow[] }) {
   return (
     <SettingsSection
       id="passkeys"
+      card
       title="Passkeys"
       description="Sign in with your fingerprint, face, or device PIN instead of a password. A passkey works only for this company."
     >
@@ -733,7 +746,6 @@ export function PasskeysSection({ passkeys }: { passkeys: PasskeyRow[] }) {
       ) : (
         <p className="text-sm text-muted-foreground">This browser does not support passkeys. Your password still works.</p>
       )}
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <AlertDialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -745,7 +757,7 @@ export function PasskeysSection({ passkeys }: { passkeys: PasskeyRow[] }) {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90"
+              variant="destructive"
               onClick={() => {
                 if (!removing) return;
                 void remove({ passkeyId: removing.id })
@@ -838,11 +850,16 @@ export function SessionsSection() {
   return (
     <SettingsSection
       id="sessions"
+      card
       title="Where you're signed in"
       description="Browsers and devices signed in to your account. Sign out any you do not recognize, then change your password."
     >
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      {sessions === null && !error ? <BlockSkeleton lines={2} label="Loading sessions…" /> : null}
+      {error ? (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+      {sessions === null && !error ? <BlockSkeleton bordered={false} lines={2} label="Loading sessions…" /> : null}
       {rows.length > 0 ? (
         <ul className="flex flex-col divide-y">
           {rows.map((row) => {
@@ -858,7 +875,7 @@ export function SessionsSection() {
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                     {agent.label}
-                    {current ? <Badge variant="secondary">This device</Badge> : null}
+                    {current ? <ToneBadge tone="info">This device</ToneBadge> : null}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     Signed in {formatWhen(toMs(row.createdAt))} · Active {formatWhen(toMs(row.updatedAt))}
@@ -891,26 +908,27 @@ export function SessionsSection() {
         </ul>
       ) : null}
       {others.length > 0 ? (
-        <Button
-          type="button"
-          variant="outline"
-          className="w-fit"
-          disabled={pending}
-          onClick={() => {
-            setPending(true);
-            // Server-side, so it is written to the audit log.
-            void signOutOthers({})
-              .then(() => {
-                toast.success("Signed out every other device.");
-                return load();
-              })
-              .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not sign out other devices.")))
-              .finally(() => setPending(false));
-          }}
-        >
-          <LogOut />
-          Sign out all other devices
-        </Button>
+        <SettingsActions>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            onClick={() => {
+              setPending(true);
+              // Server-side, so it is written to the audit log.
+              void signOutOthers({})
+                .then(() => {
+                  toast.success("Signed out every other device.");
+                  return load();
+                })
+                .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not sign out other devices.")))
+                .finally(() => setPending(false));
+            }}
+          >
+            <LogOut />
+            Sign out all other devices
+          </Button>
+        </SettingsActions>
       ) : null}
       <p className="text-xs text-muted-foreground">A device you sign out loses access right away. After a password change, this browser's previous session can stay listed for up to 17 minutes.</p>
     </SettingsSection>
@@ -943,10 +961,11 @@ export function ActivitySection() {
   return (
     <SettingsSection
       id="activity"
+      card
       title="Recent activity"
       description="Sign-ins and security changes on your account. If something here was not you, change your password and tell your admin."
     >
-      {activity === undefined ? <BlockSkeleton lines={3} label="Loading activity…" /> : null}
+      {activity === undefined ? <BlockSkeleton bordered={false} lines={3} label="Loading activity…" /> : null}
       {activity && activity.length === 0 ? <p className="text-sm text-muted-foreground">Nothing yet.</p> : null}
       {activity && activity.length > 0 ? (
         <ul className="flex flex-col gap-2 text-sm">

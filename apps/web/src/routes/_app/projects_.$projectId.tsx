@@ -17,8 +17,10 @@ import { useMutation, useQuery } from "convex/react";
 import { ArrowDown, ArrowUp, Archive, ArchiveRestore, Clock, Gauge, Link2, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { TimeTable, TripTable } from "~/components/entry-tables";
-import { PageSkeleton } from "~/components/loading";
+import { ItemSearchPicker, type ItemHit } from "~/components/item-search-picker";
+import { BlockSkeleton, PageSkeleton, TableSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
 import { DetailList, Page, PageHeader, Section, StatGrid, StatTile, TableFrame, TableMessage, formatDate, formatWhen } from "~/components/page-kit";
 import { PersonPicker, type PickedPerson } from "~/components/person-picker";
@@ -30,7 +32,7 @@ import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -71,11 +73,12 @@ function ProjectDetail() {
   return (
     <Page>
       <PageHeader
-        eyebrow={
-          <Link to="/projects" className="hover:underline">
+        breadcrumbs={[
+          <Link key="projects" to="/projects" className="hover:text-foreground hover:underline">
             Projects
-          </Link>
-        }
+          </Link>,
+          project.name,
+        ]}
         title={project.name}
         description={
           <span className="flex flex-wrap items-center gap-2">
@@ -129,7 +132,7 @@ function ProjectDetail() {
       <Overview detail={detail} />
 
       <Tabs defaultValue={has("projectTasks") ? "tasks" : "linked"} className="gap-4">
-        <TabsList className="h-auto! w-full flex-wrap justify-start gap-1">
+        <TabsList>
           {has("projectTasks") ? <TabsTrigger value="tasks">Tasks</TabsTrigger> : null}
           <TabsTrigger value="linked">Linked records</TabsTrigger>
           {has("mileage") ? <TabsTrigger value="mileage">Mileage</TabsTrigger> : null}
@@ -227,7 +230,7 @@ function Overview({ detail }: { detail: Detail }) {
               <span className="flex flex-wrap gap-x-2">
                 {detail.locations.map((location) => (
                   <Link key={location.id} to="/locations/$locationId" params={{ locationId: location.id }} className="text-primary hover:underline">
-                    {location.path}
+                    {location.name}
                   </Link>
                 ))}
               </span>
@@ -254,6 +257,7 @@ function TasksPanel({ projectId }: { projectId: Id<"projects"> }) {
   const [assignee, setAssignee] = useState<PickedPerson | null>(null);
   const [due, setDue] = useState("");
   const [busy, setBusy] = useState(false);
+  const [removingTask, setRemovingTask] = useState<{ id: Id<"projectTasks">; title: string } | null>(null);
   const open = tasks?.tasks.filter((task) => !task.done).length ?? 0;
 
   return (
@@ -280,7 +284,7 @@ function TasksPanel({ projectId }: { projectId: Id<"projects"> }) {
           }}
         >
           <Input aria-label="New task" placeholder="Add a task" required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} />
-          <PersonPicker value={assignee} placeholder="Assignee" onChange={setAssignee} />
+          <PersonPicker value={assignee} clearable placeholder="Assignee" onChange={setAssignee} />
           <Input aria-label="Due date" type="date" value={due} onChange={(event) => setDue(event.target.value)} />
           <Button type="submit" disabled={busy}>
             <Plus />
@@ -292,7 +296,7 @@ function TasksPanel({ projectId }: { projectId: Id<"projects"> }) {
         <Table>
           <TableBody>
             {tasks === undefined ? (
-              <TableMessage colSpan={4}>Loading…</TableMessage>
+              <TableSkeleton colSpan={4} rows={4} label="Loading tasks…" />
             ) : tasks.tasks.length === 0 ? (
               <TableMessage colSpan={4}>No tasks yet.</TableMessage>
             ) : (
@@ -337,11 +341,7 @@ function TasksPanel({ projectId }: { projectId: Id<"projects"> }) {
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               variant="destructive"
-                              onSelect={() =>
-                                void remove({ taskId: task.id })
-                                  .then(() => toast.success("Task removed."))
-                                  .catch((error: unknown) => toast.error(readConvexError(error, "Could not remove the task.")))
-                              }
+                              onSelect={() => setRemovingTask({ id: task.id, title: task.title })}
                             >
                               <Trash2 />
                               Remove
@@ -357,6 +357,27 @@ function TasksPanel({ projectId }: { projectId: Id<"projects"> }) {
           </TableBody>
         </Table>
       </TableFrame>
+      <ConfirmDialog
+        open={removingTask !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemovingTask(null);
+        }}
+        destructive
+        title="Remove task?"
+        description={removingTask ? `Remove “${removingTask.title}” from this project?` : undefined}
+        confirmLabel="Remove task"
+        onConfirm={async () => {
+          if (!removingTask) return;
+          try {
+            await remove({ taskId: removingTask.id });
+            toast.success("Task removed.");
+            setRemovingTask(null);
+          } catch (error) {
+            toast.error(readConvexError(error, "Could not remove the task."));
+            return false;
+          }
+        }}
+      />
     </Section>
   );
 }
@@ -369,11 +390,9 @@ function LinkedPanel({ projectId }: { projectId: Id<"projects"> }) {
   const links = useQuery(api.projects.links, { projectId });
   const unlink = useMutation(api.projects.unlink);
   const [linking, setLinking] = useState<LinkKind | null>(null);
-  if (links === undefined) return <p className="text-sm text-muted-foreground">Loading…</p>;
-  const remove = (linkId: Id<"projectLinks">) =>
-    void unlink({ linkId })
-      .then(() => toast.success("Unlinked."))
-      .catch((error: unknown) => toast.error(readConvexError(error, "Could not unlink.")));
+  const [unlinking, setUnlinking] = useState<{ linkId: Id<"projectLinks">; label: string } | null>(null);
+  if (links === undefined) return <BlockSkeleton lines={4} label="Loading linked records…" />;
+  const requestUnlink = (linkId: Id<"projectLinks">, label: string) => setUnlinking({ linkId, label });
   const addButton = (kind: LinkKind, label: string) =>
     links.canEdit ? (
       <Button type="button" variant="outline" size="sm" onClick={() => setLinking(kind)}>
@@ -414,7 +433,7 @@ function LinkedPanel({ projectId }: { projectId: Id<"projects"> }) {
                       <TableCell className="hidden text-right tabular-nums sm:table-cell">
                         {row.costMinor !== null && row.currency ? formatMinor(row.costMinor, row.currency) : "—"}
                       </TableCell>
-                      {links.canEdit ? <UnlinkCell label={row.assetTag} onRemove={() => remove(row.linkId)} /> : null}
+                      {links.canEdit ? <UnlinkCell label={row.assetTag} onRemove={() => requestUnlink(row.linkId, row.assetTag)} /> : null}
                     </TableRow>
                   ))
                 )}
@@ -488,7 +507,7 @@ function LinkedPanel({ projectId }: { projectId: Id<"projects"> }) {
                       <TableCell className="text-right tabular-nums">
                         {row.amountMinor !== null && row.currency ? formatMinor(row.amountMinor, row.currency) : "—"}
                       </TableCell>
-                      {links.canEdit ? <UnlinkCell label={row.invoiceNumber ?? row.fileName} onRemove={() => remove(row.linkId)} /> : null}
+                      {links.canEdit ? <UnlinkCell label={row.invoiceNumber ?? row.fileName} onRemove={() => requestUnlink(row.linkId, row.invoiceNumber ?? row.fileName)} /> : null}
                     </TableRow>
                   ))
                 )}
@@ -526,7 +545,7 @@ function LinkedPanel({ projectId }: { projectId: Id<"projects"> }) {
                           <div className="text-xs text-muted-foreground">{row.subject}</div>
                         </TableCell>
                         <TableCell className="text-sm text-muted-foreground">{row.status}</TableCell>
-                        {links.canEdit ? <UnlinkCell label={ticketRef} onRemove={() => remove(row.linkId)} /> : null}
+                        {links.canEdit ? <UnlinkCell label={ticketRef} onRemove={() => requestUnlink(row.linkId, ticketRef)} /> : null}
                       </TableRow>
                     );
                   })
@@ -543,9 +562,37 @@ function LinkedPanel({ projectId }: { projectId: Id<"projects"> }) {
             <DialogTitle>{linking === "asset" ? "Link an asset" : linking === "invoice" ? "Link an invoice" : "Link a ticket"}</DialogTitle>
             <DialogDescription>Search, then pick one.</DialogDescription>
           </DialogHeader>
-          {linking ? <LinkPicker kind={linking} projectId={projectId} onDone={() => setLinking(null)} /> : null}
+          {linking ? (
+            <LinkPicker
+              kind={linking}
+              projectId={projectId}
+              excludeAssetIds={links.assets.map((row) => row.assetId)}
+              onDone={() => setLinking(null)}
+            />
+          ) : null}
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={unlinking !== null}
+        onOpenChange={(open) => {
+          if (!open) setUnlinking(null);
+        }}
+        destructive
+        title="Unlink record?"
+        description={unlinking ? `Unlink ${unlinking.label} from this project?` : undefined}
+        confirmLabel="Unlink"
+        onConfirm={async () => {
+          if (!unlinking) return;
+          try {
+            await unlink({ linkId: unlinking.linkId });
+            toast.success("Unlinked.");
+            setUnlinking(null);
+          } catch (error) {
+            toast.error(readConvexError(error, "Could not unlink."));
+            return false;
+          }
+        }}
+      />
     </div>
   );
 }
@@ -560,29 +607,41 @@ function UnlinkCell({ label, onRemove }: { label: string; onRemove: () => void }
   );
 }
 
-function LinkPicker({ kind, projectId, onDone }: { kind: LinkKind; projectId: Id<"projects">; onDone: () => void }) {
+function LinkPicker({
+  kind,
+  projectId,
+  excludeAssetIds,
+  onDone,
+}: {
+  kind: LinkKind;
+  projectId: Id<"projects">;
+  excludeAssetIds: string[];
+  onDone: () => void;
+}) {
   const link = useMutation(api.projects.link);
   const [text, setText] = useState("");
   const term = useDebounced(text.trim(), 250);
   const [role, setRole] = useState<ProjectAssetRole>("deployed");
-  const assets = useQuery(api.assets.search, kind === "asset" ? { query: term } : "skip");
+  const [pickedAsset, setPickedAsset] = useState<ItemHit | null>(null);
+  const [busy, setBusy] = useState(false);
   const invoices = useQuery(api.invoices.search, kind === "invoice" ? { query: term } : "skip");
   const tickets = useQuery(api.projects.ticketOptions, kind === "ticket" ? { search: term } : "skip");
-  const options: Array<{ id: string; title: string; detail: string }> =
-    kind === "asset"
-      ? (assets?.assets ?? []).slice(0, 20).map((row) => ({ id: row.id, title: row.assetTag, detail: row.name }))
-      : kind === "invoice"
-        ? (invoices?.invoices ?? []).slice(0, 20).map((row) => ({ id: row.id, title: row.invoiceNumber ?? row.fileName, detail: row.vendor ?? row.fileName }))
-        : (tickets?.tickets ?? []).map((row) => ({
-            id: row.id,
-            title: `${row.providerLabel} · ${formatTicketRef(row.provider, row.externalTicketId)}`,
-            detail: row.subject,
-          }));
 
-  return (
-    <div className="flex flex-col gap-3">
-      <Input autoFocus placeholder={kind === "asset" ? "Asset tag, name, or serial" : kind === "invoice" ? "Invoice number or vendor" : "Subject or ticket number"} value={text} onChange={(event) => setText(event.target.value)} />
-      {kind === "asset" ? (
+  if (kind === "asset") {
+    return (
+      <div className="flex flex-col gap-4">
+        <Field>
+          <FieldLabel htmlFor="link-asset-picker">Asset</FieldLabel>
+          <ItemSearchPicker
+            id="link-asset-picker"
+            kind="asset"
+            selected={pickedAsset}
+            clearable
+            excludeIds={excludeAssetIds}
+            placeholder="Search by asset tag, serial, or name"
+            onPick={setPickedAsset}
+          />
+        </Field>
         <Field>
           <FieldLabel htmlFor="link-role">Role on this project</FieldLabel>
           <OptionSelect
@@ -592,8 +651,45 @@ function LinkPicker({ kind, projectId, onDone }: { kind: LinkKind; projectId: Id
             options={PROJECT_ASSET_ROLES.map((value) => ({ value, label: PROJECT_ASSET_ROLE_LABELS[value] }))}
           />
         </Field>
-      ) : null}
-      <div className="flex max-h-72 flex-col overflow-y-auto rounded-md border">
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onDone}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={!pickedAsset || busy}
+            onClick={() => {
+              if (!pickedAsset) return;
+              setBusy(true);
+              void link({ projectId, kind: "asset", targetId: pickedAsset.id, assetRole: role })
+                .then(() => {
+                  toast.success(`Linked ${pickedAsset.code}.`);
+                  onDone();
+                })
+                .catch((error: unknown) => toast.error(readConvexError(error, "Could not link.")))
+                .finally(() => setBusy(false));
+            }}
+          >
+            Link asset
+          </Button>
+        </DialogFooter>
+      </div>
+    );
+  }
+
+  const options: Array<{ id: string; title: string; detail: string }> =
+    kind === "invoice"
+      ? (invoices?.invoices ?? []).slice(0, 20).map((row) => ({ id: row.id, title: row.invoiceNumber ?? row.fileName, detail: row.vendor ?? row.fileName }))
+      : (tickets?.tickets ?? []).map((row) => ({
+          id: row.id,
+          title: `${row.providerLabel} · ${formatTicketRef(row.provider, row.externalTicketId)}`,
+          detail: row.subject,
+        }));
+
+  return (
+    <div className="flex flex-col gap-3">
+      <Input autoFocus placeholder={kind === "invoice" ? "Invoice number or vendor" : "Subject or ticket number"} value={text} onChange={(event) => setText(event.target.value)} />
+      <div className="flex max-h-72 flex-col overflow-y-auto rounded-md border bg-card">
         {options.length === 0 ? (
           <p className="p-3 text-sm text-muted-foreground">No matches.</p>
         ) : (
@@ -601,9 +697,9 @@ function LinkPicker({ kind, projectId, onDone }: { kind: LinkKind; projectId: Id
             <button
               key={option.id}
               type="button"
-              className="flex flex-col items-start border-b px-3 py-2 text-left last:border-b-0 hover:bg-muted"
+              className="flex flex-col items-start border-b px-3 py-2 text-left last:border-b-0 hover:bg-accent/50"
               onClick={() =>
-                void link({ projectId, kind, targetId: option.id, ...(kind === "asset" ? { assetRole: role } : {}) })
+                void link({ projectId, kind, targetId: option.id })
                   .then(() => {
                     toast.success(`Linked ${option.title}.`);
                     onDone();
@@ -617,6 +713,11 @@ function LinkPicker({ kind, projectId, onDone }: { kind: LinkKind; projectId: Id
           ))
         )}
       </div>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onDone}>
+          Cancel
+        </Button>
+      </DialogFooter>
     </div>
   );
 }
@@ -709,7 +810,7 @@ function TimePanel({ projectId, archived }: { projectId: Id<"projects">; archive
 
 function CostsPanel({ projectId }: { projectId: Id<"projects"> }) {
   const costs = useQuery(api.projects.costs, { projectId });
-  if (costs === undefined) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (costs === undefined) return <BlockSkeleton lines={4} label="Loading costs…" />;
   const over = costs.remainingMinor !== null && costs.remainingMinor < 0;
   return (
     <Section title="Costs" description="Approved mileage and time only. Assets bought on a linked invoice count once, under the invoice. Replaced and loaned assets are not counted.">

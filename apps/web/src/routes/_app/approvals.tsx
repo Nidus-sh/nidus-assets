@@ -13,7 +13,7 @@ import { Page, PageHeader, Section, TableFrame, TableMessage, formatDate } from 
 import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
@@ -297,11 +297,14 @@ function Queue() {
               <FieldLabel htmlFor="approval-reason">Reason</FieldLabel>
               <Input id="approval-reason" required maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} />
             </Field>
-            <div className="flex justify-end">
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setRejecting(null)}>
+                Cancel
+              </Button>
               <Button type="submit" variant="destructive">
                 Reject
               </Button>
-            </div>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
@@ -332,14 +335,14 @@ function Queue() {
                 placeholder="Explain why this request was declined"
               />
             </Field>
-            <div className="flex justify-end gap-2">
+            <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDecliningReq(null)}>
                 Cancel
               </Button>
               <Button type="submit" variant="destructive">
                 Decline
               </Button>
-            </div>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>

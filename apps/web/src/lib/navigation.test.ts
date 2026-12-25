@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ADMIN_HUBS,
   ADMIN_SECTIONS,
+  NAV_ITEMS,
+  adminGroupsForSso,
+  adminHubForPath,
   adminLandingPath,
   activeNavLabel,
   adminSectionsForSso,
@@ -10,6 +14,7 @@ import {
   MOBILE_TAB_LIMIT,
   mobileTabItems,
   navSections,
+  routeBreadcrumbs,
   visibleNavItems,
 } from "./navigation.ts";
 
@@ -54,10 +59,40 @@ test("loading (undefined) hides nothing yet", () => {
   );
 });
 
-test("admin landing is Users without SSO and Group mappings with SSO", () => {
-  assert.equal(adminLandingPath(false), "/admin/users");
-  assert.equal(adminLandingPath(true), "/admin/groups");
-  assert.equal(adminLandingPath(undefined), "/admin/groups");
+test("admin landing opens Workspace General (Branding)", () => {
+  assert.equal(adminLandingPath(false), "/admin/branding");
+  assert.equal(adminLandingPath(true), "/admin/branding");
+  assert.equal(adminLandingPath(undefined), "/admin/branding");
+});
+
+test("admin hubs group all 14 admin routes into 3 categories plus feedback", () => {
+  const sso = adminGroupsForSso(true);
+  assert.deepEqual(
+    sso.groups.map((g) => g.label),
+    ["Workspace", "Access & security", "Connections"],
+  );
+  const allSsoPaths = [
+    ...sso.groups.flatMap((g) => g.hubs.flatMap((h) => h.tabs.map((t) => t.to))),
+    ...sso.footer.flatMap((h) => h.tabs.map((t) => t.to)),
+  ];
+  assert.equal(allSsoPaths.length, ADMIN_SECTIONS.length);
+  for (const section of ADMIN_SECTIONS) {
+    assert.ok(allSsoPaths.includes(section.to), `missing ${section.to} in ADMIN_HUBS`);
+  }
+
+  const nonSso = adminGroupsForSso(false);
+  const accessHub = nonSso.groups.find((g) => g.key === "access")?.hubs.find((h) => h.id === "access");
+  assert.deepEqual(
+    accessHub?.tabs.map((t) => t.to),
+    ["/admin/users", "/admin/owner-recovery"],
+  );
+
+  const userDetail = adminHubForPath("/admin/users/u1", true);
+  assert.equal(userDetail.hub.id, "access");
+  assert.equal(userDetail.activeTab.to, "/admin/users");
+  assert.equal(userDetail.isDetail, true);
+
+  assert.equal(ADMIN_HUBS.length, 8);
 });
 
 test("isSsoOnlyAdminPath flags only the two SSO sections", () => {
@@ -158,21 +193,25 @@ test("phone tab bar uses only visible items and caps at the limit", () => {
   assert.ok(!mobileTabItems(full).some((item) => item.children));
 });
 
-test("sidebar sections group pages and turn Administration into its own section", () => {
+test("sidebar sections omit Administration and Inbox while search flags expose both", () => {
   const all = visibleNavItems(
-    ["assets.read", "inventory.read", "discovery.read", "people.read", "support.read", "reports.read", "admin.access"],
+    ["notifications.read", "assets.read", "inventory.read", "discovery.read", "people.read", "support.read", "reports.read", "admin.access"],
     false,
   );
   const sections = navSections(all);
   assert.deepEqual(
     sections.map((section) => section.key),
-    ["overview", "catalog", "operations", "admin"],
+    ["overview", "catalog", "operations"],
   );
+  assert.ok(!sections.some((section) => section.items.some((item) => item.to === "/inbox")));
   assert.deepEqual(
     sections.find((section) => section.key === "catalog")?.items.map((item) => item.to),
     ["/assets", "/invoices", "/categories", "/locations", "/inventory"],
   );
-  const admin = sections.find((section) => section.key === "admin")!;
+
+  const forSearch = navSections(all, { includeAdmin: true, includeInbox: true });
+  assert.ok(forSearch.some((section) => section.items.some((item) => item.to === "/inbox")));
+  const admin = forSearch.find((section) => section.key === "admin")!;
   assert.ok(admin.items.some((item) => item.to === "/admin/users"));
   assert.ok(!admin.items.some((item) => item.to === "/admin/groups"));
 });
@@ -239,4 +278,48 @@ test("My equipment is visible to every signed-in person and Approvals shows for 
   assert.ok(visibleNavItems([], false).some((item) => item.to === "/my-equipment"));
   assert.ok(visibleNavItems(["assets.assign"], false, false, []).some((item) => item.to === "/approvals"));
   assert.equal(activeNavLabel("/my-equipment", visibleNavItems([], false)), "My equipment");
+});
+
+test("sidebar icons are distinct across top-level nav items and across admin sections", () => {
+  const navIcons = NAV_ITEMS.map((item) => item.icon);
+  assert.equal(new Set(navIcons).size, navIcons.length);
+
+  const adminIcons = ADMIN_SECTIONS.map((section) => section.icon);
+  assert.equal(new Set(adminIcons).size, adminIcons.length);
+});
+
+test("routeBreadcrumbs resolves top-level, detail, admin, and standalone routes cleanly", () => {
+  const items = visibleNavItems(
+    ["assets.read", "inventory.read", "people.read", "admin.access"] as never,
+    false,
+  );
+  assert.deepEqual(routeBreadcrumbs("/dashboard", items), [{ label: "Dashboard" }]);
+  assert.deepEqual(routeBreadcrumbs("/assets", items), [{ label: "Assets" }]);
+  assert.deepEqual(routeBreadcrumbs("/assets/new", items), [
+    { label: "Assets", to: "/assets" },
+    { label: "New asset" },
+  ]);
+  assert.deepEqual(routeBreadcrumbs("/assets/abc123", items), [
+    { label: "Assets", to: "/assets" },
+    { label: "Asset details" },
+  ]);
+  assert.deepEqual(routeBreadcrumbs("/people/directory/p1", items), [
+    { label: "People", to: "/people" },
+    { label: "Person details" },
+  ]);
+  assert.deepEqual(routeBreadcrumbs("/admin/alerts", items, { adminLanding: "/admin/users" }), [
+    { label: "Administration", to: "/admin/users" },
+    { label: "Alerts" },
+  ]);
+  assert.deepEqual(routeBreadcrumbs("/admin/users/u1", items, { adminLanding: "/admin/users" }), [
+    { label: "Administration", to: "/admin/users" },
+    { label: "Users", to: "/admin/users" },
+    { label: "User details" },
+  ]);
+  assert.deepEqual(routeBreadcrumbs("/purchase-orders", items), [
+    { label: "Invoices", to: "/invoices" },
+    { label: "Purchase orders" },
+  ]);
+  assert.deepEqual(routeBreadcrumbs("/profile", items), [{ label: "Profile" }]);
+  assert.deepEqual(routeBreadcrumbs("/admin", visibleNavItems([], false)), [{ label: "Administration" }]);
 });

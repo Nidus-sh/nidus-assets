@@ -8,6 +8,7 @@ import { useMutation, useQuery } from "convex/react";
 import { Check, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { RemoteReturns } from "~/components/remote-returns";
 import { PageSkeleton } from "~/components/loading";
 import { DetailList, Page, PageHeader, Section, StatGrid, StatTile, formatWhen } from "~/components/page-kit";
@@ -57,23 +58,38 @@ function ChecklistDetail() {
   return (
     <Page>
       <PageHeader
-        eyebrow={<Link to="/lifecycle">Onboarding and offboarding</Link>}
+        breadcrumbs={[
+          <Link key="lifecycle" to="/lifecycle" className="hover:text-foreground hover:underline">
+            Onboarding and offboarding
+          </Link>,
+          checklist.personName,
+        ]}
         title={`${LIFECYCLE_KIND_LABELS[checklist.kind]}: ${checklist.personName}`}
         description={[checklist.personTitle, checklist.personDepartment, checklist.personEmail].filter(Boolean).join(" · ")}
         actions={
           editable ? (
             <>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() =>
-                  void close({ checklistId: id, outcome: "cancelled" })
-                    .then(() => toast.success("Checklist cancelled."))
-                    .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not cancel the checklist.")))
+              <ConfirmDialog
+                trigger={
+                  <Button type="button" variant="outline">
+                    Cancel checklist
+                  </Button>
                 }
-              >
-                Cancel checklist
-              </Button>
+                title="Cancel this checklist?"
+                description={`Cancel the ${LIFECYCLE_KIND_LABELS[checklist.kind].toLowerCase()} checklist for ${checklist.personName}? Remaining tasks will no longer be tracked.`}
+                confirmLabel="Cancel checklist"
+                cancelLabel="Keep open"
+                destructive
+                onConfirm={async () => {
+                  try {
+                    await close({ checklistId: id, outcome: "cancelled" });
+                    toast.success("Checklist cancelled.");
+                  } catch (caught: unknown) {
+                    toast.error(readConvexError(caught, "Could not cancel the checklist."));
+                    return false;
+                  }
+                }}
+              />
               <Button
                 type="button"
                 disabled={!progress.complete}
@@ -102,7 +118,7 @@ function ChecklistDetail() {
         </p>
       ) : null}
       <Section title="Tasks">
-        <ul className="flex flex-col divide-y rounded-lg border">
+        <ul className="flex flex-col divide-y rounded-lg border bg-card text-card-foreground">
           {tasks.map((task) => (
             <li key={task.id} className="flex flex-col gap-2 px-3 py-3">
               <div className="flex items-start gap-3">
@@ -222,7 +238,7 @@ function ChecklistDetail() {
               {data.returnable > 0 ? `${data.returnable} returned asset${data.returnable === 1 ? "" : "s"} can go on a receipt.` : "Nothing returned yet."}
             </p>
           ) : (
-            <ul className="flex flex-col divide-y rounded-lg border text-sm">
+            <ul className="flex flex-col divide-y rounded-lg border bg-card text-sm text-card-foreground">
               {data.receipts.map((receipt) => (
                 <li key={receipt.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                   <span>

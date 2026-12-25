@@ -3,10 +3,10 @@ import { readConvexError, type TicketingProvider } from "@itam/shared";
 import { useAction, useMutation } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { SettingsSection } from "~/components/settings-section";
+import { SettingsActions, SettingsSection } from "~/components/settings-section";
+import { ToneBadge } from "~/components/status-badges";
 import { SwitchField } from "~/components/switch-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -42,11 +42,13 @@ export function TicketingProviderForm({
   entitled,
   sampleAllowed,
   fixtureTags,
+  embedded = false,
 }: {
   settings: TicketingProviderSettingsRow;
   entitled: boolean;
   sampleAllowed?: boolean;
   fixtureTags?: { link: string; review: string; unknown: string };
+  embedded?: boolean;
 }) {
   const save = useMutation(api.support.saveProviderSettings);
   const syncNow = useMutation(api.support.syncProviderNow);
@@ -63,7 +65,6 @@ export function TicketingProviderForm({
   const [pending, setPending] = useState(false);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const id = (key: string) => `ticketing-${settings.provider}-${key}`;
   const credentialsReady = providerCredentialsReady(settings.provider, settings.secretsConfigured);
@@ -71,202 +72,205 @@ export function TicketingProviderForm({
   const primaryLast4 = primarySecret ? settings.secretsLast4[primarySecret.key] ?? null : null;
   const canRunActions = settings.enabled && !settings.problem && credentialsReady;
 
+  const body = (
+    <div className="flex min-w-0 flex-col gap-4">
+      {embedded ? <p className="text-sm text-muted-foreground">{copy.intro}</p> : null}
+      <div className="flex flex-col gap-2 text-sm">
+        {settings.problem ? (
+          <Alert variant="destructive">
+            <AlertTitle>Saved settings need attention</AlertTitle>
+            <AlertDescription>{settings.problem}</AlertDescription>
+          </Alert>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          <ToneBadge tone={settings.source === "database" ? "good" : settings.source === "environment" ? "info" : "muted"}>
+            {settings.source === "database"
+              ? "Saved in Nidus"
+              : settings.source === "environment"
+                ? "Bootstrap from environment"
+                : "Not configured"}
+          </ToneBadge>
+          <ToneBadge tone={credentialsReady ? "good" : "warn"}>
+            {credentialsReady ? "Credentials configured" : "Credentials missing"}
+          </ToneBadge>
+          {primaryLast4 && primarySecret ? (
+            <span className="font-mono text-xs text-muted-foreground">
+              {primarySecret.label} ending in {primaryLast4}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      {settings.ingestSince ? (
+        <p className="text-sm text-muted-foreground">
+          New tickets are those created after {new Date(settings.ingestSince).toLocaleString()}.
+        </p>
+      ) : null}
+
+      {(settings.supportsWebhook && settings.webhookPath) || (settings.supportsSidebar && settings.sidebarPath) ? (
+        <ProviderSetupSteps
+          provider={settings.provider}
+          webhookPath={settings.supportsWebhook ? settings.webhookPath : null}
+          sidebarPath={settings.supportsSidebar ? settings.sidebarPath : null}
+          sidebarToken={settings.supportsSidebar ? settings.sidebarToken : null}
+          assetTagField={settings.fields.assetTagField ?? null}
+        />
+      ) : null}
+
+      {settings.lastSync ? (
+        <p className="text-sm text-muted-foreground">
+          Last sync {settings.lastSync.status}
+          {settings.lastSync.error ? `: ${settings.lastSync.error}` : ""}
+        </p>
+      ) : null}
+
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          setPending(true);
+          const trimmedSecrets: Record<string, string> = {};
+          for (const spec of copy.secrets) {
+            const value = (secrets[spec.key] ?? "").trim();
+            if (value) trimmedSecrets[spec.key] = value;
+          }
+          void save({
+            provider: settings.provider,
+            enabled,
+            fields,
+            ...(Object.keys(trimmedSecrets).length > 0 ? { secrets: trimmedSecrets } : {}),
+          })
+            .then(() => {
+              setSecrets(Object.fromEntries(copy.secrets.map((secret) => [secret.key, ""])));
+              toast.success(`${settings.label} settings saved`);
+            })
+            .catch((caught: unknown) =>
+              toast.error(readConvexError(caught, `${settings.label} settings were rejected.`)),
+            )
+            .finally(() => setPending(false));
+        }}
+      >
+        <FieldGroup>
+          <SwitchField
+            id={id("enabled")}
+            label="Import new tickets"
+            checked={enabled}
+            onCheckedChange={setEnabled}
+          />
+          {copy.fields.map((field) => (
+            <Field key={field.key}>
+              <FieldLabel htmlFor={id(field.key)}>{field.label}</FieldLabel>
+              <Input
+                id={id(field.key)}
+                value={fields[field.key] ?? ""}
+                onChange={(event) => setFields((current) => ({ ...current, [field.key]: event.target.value }))}
+                placeholder={field.placeholder}
+                className="font-mono"
+                autoComplete="off"
+              />
+              {field.hint ? <FieldDescription>{field.hint}</FieldDescription> : null}
+            </Field>
+          ))}
+          {copy.secrets.map((secret) => {
+            const configured = Boolean(settings.secretsConfigured[secret.key]);
+            const last4 = settings.secretsLast4[secret.key] ?? null;
+            return (
+              <Field key={secret.key}>
+                <FieldLabel htmlFor={id(secret.key)}>{secret.label}</FieldLabel>
+                <Input
+                  id={id(secret.key)}
+                  type="password"
+                  value={secrets[secret.key] ?? ""}
+                  onChange={(event) => setSecrets((current) => ({ ...current, [secret.key]: event.target.value }))}
+                  placeholder={
+                    configured
+                      ? "Leave blank to keep the saved value"
+                      : `Paste the ${secret.label.toLowerCase()}`
+                  }
+                  autoComplete="new-password"
+                />
+                <FieldDescription>
+                  {last4 ? `Saved value ending in ${last4}. ` : null}
+                  {secret.hint ? `${secret.hint} ` : null}
+                  Write-only. The full value is never shown again.
+                </FieldDescription>
+              </Field>
+            );
+          })}
+          <SettingsActions>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Saving…" : `Save ${settings.label}`}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={syncing || !canRunActions}
+              onClick={() => {
+                setSyncing(true);
+                void syncNow({ provider: settings.provider })
+                  .then(() => toast.success(`${settings.label} sync started`))
+                  .catch((caught: unknown) =>
+                    toast.error(readConvexError(caught, `${settings.label} sync was rejected.`)),
+                  )
+                  .finally(() => setSyncing(false));
+              }}
+            >
+              {syncing ? "Starting…" : "Sync new tickets"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={testing || !canRunActions}
+              onClick={() => {
+                setTesting(true);
+                void testConnection({ provider: settings.provider })
+                  .then((result) => {
+                    if (result.ok) {
+                      toast.success(
+                        result.detail
+                          ? `${settings.label} answered: ${result.detail}`
+                          : `${settings.label} answered. Credentials work.`,
+                      );
+                    } else {
+                      toast.error(result.message);
+                    }
+                  })
+                  .catch((caught: unknown) =>
+                    toast.error(readConvexError(caught, `${settings.label} check failed.`)),
+                  )
+                  .finally(() => setTesting(false));
+              }}
+            >
+              {testing ? "Testing…" : "Test connection"}
+            </Button>
+          </SettingsActions>
+        </FieldGroup>
+      </form>
+
+      {settings.provider === "freshdesk" && sampleAllowed && fixtureTags ? (
+        <p className="text-sm text-muted-foreground">
+          Local preview loads sample tickets from Support. Tags {fixtureTags.link}, {fixtureTags.review}, and{" "}
+          {fixtureTags.unknown} exercise linking and the five-in-90 review.
+        </p>
+      ) : null}
+    </div>
+  );
+
+  if (embedded) {
+    return body;
+  }
+
   return (
     <SettingsSection
+      card
       title={
         <span className="flex flex-wrap items-center gap-2">
           {settings.label}
-          {!entitled ? <Badge variant="secondary">Needs the Ticketing add-on</Badge> : null}
+          {!entitled ? <ToneBadge tone="warn">Needs the Ticketing add-on</ToneBadge> : null}
         </span>
       }
       description={copy.intro}
     >
-      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
-        <div className="flex flex-col gap-2 text-sm">
-          {settings.problem ? (
-            <Alert variant="destructive">
-              <AlertTitle>Saved settings need attention</AlertTitle>
-              <AlertDescription>{settings.problem}</AlertDescription>
-            </Alert>
-          ) : null}
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={settings.source === "database" ? "secondary" : "outline"}>
-              {settings.source === "database"
-                ? "Saved in Nidus"
-                : settings.source === "environment"
-                  ? "Bootstrap from environment"
-                  : "Not configured"}
-            </Badge>
-            <Badge variant={credentialsReady ? "secondary" : "outline"}>
-              {credentialsReady ? "Credentials configured" : "Credentials missing"}
-            </Badge>
-            {primaryLast4 && primarySecret ? (
-              <span className="font-mono text-xs text-muted-foreground">
-                {primarySecret.label} ending in {primaryLast4}
-              </span>
-            ) : null}
-          </div>
-        </div>
-
-        {settings.ingestSince ? (
-          <p className="text-sm text-muted-foreground">
-            New tickets are those created after {new Date(settings.ingestSince).toLocaleString()}.
-          </p>
-        ) : null}
-
-        {(settings.supportsWebhook && settings.webhookPath) || (settings.supportsSidebar && settings.sidebarPath) ? (
-          <ProviderSetupSteps
-            provider={settings.provider}
-            webhookPath={settings.supportsWebhook ? settings.webhookPath : null}
-            sidebarPath={settings.supportsSidebar ? settings.sidebarPath : null}
-            sidebarToken={settings.supportsSidebar ? settings.sidebarToken : null}
-            assetTagField={settings.fields.assetTagField ?? null}
-          />
-        ) : null}
-
-        {settings.lastSync ? (
-          <p className="text-sm text-muted-foreground">
-            Last sync {settings.lastSync.status}
-            {settings.lastSync.error ? `: ${settings.lastSync.error}` : ""}
-          </p>
-        ) : null}
-
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            setPending(true);
-            setError(null);
-            const trimmedSecrets: Record<string, string> = {};
-            for (const spec of copy.secrets) {
-              const value = (secrets[spec.key] ?? "").trim();
-              if (value) trimmedSecrets[spec.key] = value;
-            }
-            void save({
-              provider: settings.provider,
-              enabled,
-              fields,
-              ...(Object.keys(trimmedSecrets).length > 0 ? { secrets: trimmedSecrets } : {}),
-            })
-              .then(() => {
-                setSecrets(Object.fromEntries(copy.secrets.map((secret) => [secret.key, ""])));
-                toast.success(`${settings.label} settings saved`);
-              })
-              .catch((caught: unknown) =>
-                setError(readConvexError(caught, `${settings.label} settings were rejected.`)),
-              )
-              .finally(() => setPending(false));
-          }}
-        >
-          <FieldGroup>
-            <SwitchField
-              id={id("enabled")}
-              label="Import new tickets"
-              checked={enabled}
-              onCheckedChange={setEnabled}
-            />
-            {copy.fields.map((field) => (
-              <Field key={field.key}>
-                <FieldLabel htmlFor={id(field.key)}>{field.label}</FieldLabel>
-                <Input
-                  id={id(field.key)}
-                  value={fields[field.key] ?? ""}
-                  onChange={(event) => setFields((current) => ({ ...current, [field.key]: event.target.value }))}
-                  placeholder={field.placeholder}
-                  className="font-mono"
-                  autoComplete="off"
-                />
-                {field.hint ? <FieldDescription>{field.hint}</FieldDescription> : null}
-              </Field>
-            ))}
-            {copy.secrets.map((secret) => {
-              const configured = Boolean(settings.secretsConfigured[secret.key]);
-              const last4 = settings.secretsLast4[secret.key] ?? null;
-              return (
-                <Field key={secret.key}>
-                  <FieldLabel htmlFor={id(secret.key)}>{secret.label}</FieldLabel>
-                  <Input
-                    id={id(secret.key)}
-                    type="password"
-                    value={secrets[secret.key] ?? ""}
-                    onChange={(event) => setSecrets((current) => ({ ...current, [secret.key]: event.target.value }))}
-                    placeholder={
-                      configured
-                        ? "Leave blank to keep the saved value"
-                        : `Paste the ${secret.label.toLowerCase()}`
-                    }
-                    autoComplete="new-password"
-                  />
-                  <FieldDescription>
-                    {last4 ? `Saved value ending in ${last4}. ` : null}
-                    {secret.hint ? `${secret.hint} ` : null}
-                    Write-only. The full value is never shown again.
-                  </FieldDescription>
-                </Field>
-              );
-            })}
-            {error ? (
-              <Alert variant="destructive">
-                <AlertTitle>Settings were not saved</AlertTitle>
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            ) : null}
-            <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={pending}>
-                {pending ? "Saving…" : `Save ${settings.label}`}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={syncing || !canRunActions}
-                onClick={() => {
-                  setSyncing(true);
-                  void syncNow({ provider: settings.provider })
-                    .then(() => toast.success(`${settings.label} sync started`))
-                    .catch((caught: unknown) =>
-                      toast.error(readConvexError(caught, `${settings.label} sync was rejected.`)),
-                    )
-                    .finally(() => setSyncing(false));
-                }}
-              >
-                {syncing ? "Starting…" : "Sync new tickets"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={testing || !canRunActions}
-                onClick={() => {
-                  setTesting(true);
-                  void testConnection({ provider: settings.provider })
-                    .then((result) => {
-                      if (result.ok) {
-                        toast.success(
-                          result.detail
-                            ? `${settings.label} answered: ${result.detail}`
-                            : `${settings.label} answered. Credentials work.`,
-                        );
-                      } else {
-                        toast.error(result.message);
-                      }
-                    })
-                    .catch((caught: unknown) =>
-                      toast.error(readConvexError(caught, `${settings.label} check failed.`)),
-                    )
-                    .finally(() => setTesting(false));
-                }}
-              >
-                {testing ? "Testing…" : "Test connection"}
-              </Button>
-            </div>
-          </FieldGroup>
-        </form>
-
-        {settings.provider === "freshdesk" && sampleAllowed && fixtureTags ? (
-          <p className="text-sm text-muted-foreground">
-            Local preview loads sample tickets from Support. Tags {fixtureTags.link}, {fixtureTags.review}, and{" "}
-            {fixtureTags.unknown} exercise linking and the five-in-90 review.
-          </p>
-        ) : null}
-      </div>
+      {body}
     </SettingsSection>
   );
 }

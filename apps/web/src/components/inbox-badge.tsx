@@ -4,6 +4,8 @@ import { useQuery } from "convex/react";
 import { Bell } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { SidebarMenuBadge } from "~/components/ui/sidebar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
+import { cn } from "~/lib/utils";
 
 /** Live unread alert count. Null while loading or when there is nothing unread. */
 export function useUnreadAlerts() {
@@ -23,19 +25,48 @@ export function InboxNavBadge() {
   );
 }
 
-/** Bell in the phone top bar, where the sidebar is hidden. */
-export function InboxBellButton() {
+/** Bell button in the mobile and desktop top bars so unread alerts stay visible even when the sidebar is collapsed. */
+export function InboxBellButton({
+  size = "mobile",
+  className,
+}: {
+  size?: "mobile" | "desktop";
+  className?: string;
+} = {}) {
   const label = useUnreadAlerts();
-  return (
-    <Button type="button" variant="ghost" size="icon" className="relative size-10" asChild>
-      <Link to="/inbox" aria-label={label ? `Inbox, ${label} unread` : "Inbox"}>
-        <Bell />
+  const isDesktop = size === "desktop";
+  const ariaLabel = label ? `Inbox, ${label} unread` : "Inbox";
+
+  const button = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className={cn("relative shrink-0", isDesktop ? "size-8" : "size-10", className)}
+      asChild
+    >
+      <Link to="/inbox" aria-label={ariaLabel}>
+        <Bell className={isDesktop ? "size-4" : undefined} />
         {label ? (
-          <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums">
+          <span
+            className={cn(
+              "absolute flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums",
+              isDesktop ? "-top-0.5 -right-0.5" : "top-1 right-1",
+            )}
+          >
             {label}
           </span>
         ) : null}
       </Link>
     </Button>
+  );
+
+  if (!isDesktop) return button;
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{button}</TooltipTrigger>
+      <TooltipContent>{label ? `Inbox (${label} unread)` : "Inbox"}</TooltipContent>
+    </Tooltip>
   );
 }

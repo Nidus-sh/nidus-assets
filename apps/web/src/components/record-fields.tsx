@@ -2,6 +2,7 @@ import { api } from "@itam/convex/api";
 import { FIELD_TYPES, FIELD_TYPE_LABELS, readConvexError, toCsv, type CustomFieldDraft, type FieldType } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useCompanyModules } from "~/lib/features";
@@ -11,6 +12,7 @@ import { buildCustomFields, CustomFieldControl, rawValuesFrom, shownValue } from
 import { CheckField } from "./check-field";
 import { OptionSelect } from "./option-select";
 import { DetailList, Section, TableFrame } from "./page-kit";
+import { ToneBadge } from "./status-badges";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -53,7 +55,7 @@ export function RecordFields({ kind, id }: { kind: Kind; id: string }) {
     <Section title={kind === "assetModels" ? `Shared model fields · ${data.name}` : "Custom fields"}>
       {draft ? (
         <form
-          className="grid gap-4 rounded-lg border p-4 sm:grid-cols-2"
+          className="grid gap-4 rounded-lg border bg-card p-4 text-card-foreground sm:grid-cols-2"
           onSubmit={async (event) => {
             event.preventDefault();
             const result = buildCustomFields(data.fields, draft);
@@ -89,8 +91,9 @@ export function RecordFields({ kind, id }: { kind: Kind; id: string }) {
           </div>
         </form>
       ) : (
-        <div className="flex flex-col gap-3 rounded-lg border p-4">
+        <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground">
           <DetailList
+            bare
             items={data.fields.map((field) => [field.label, displayFieldValue(field.fieldType, raw[field.key])])}
           />
           {data.canEdit ? (
@@ -135,7 +138,7 @@ function Definitions({ kind }: { kind: Kind }) {
   return (
     <div className="flex flex-col gap-4">
       {fields && fields.length > 0 ? (
-        <ul className="divide-y rounded-lg border text-sm">
+        <ul className="divide-y rounded-lg border bg-card text-sm text-card-foreground">
           {fields.map((field) => (
             <li key={field.key} className="flex items-center justify-between gap-3 px-3 py-2">
               <div className="min-w-0">
@@ -188,7 +191,7 @@ function Definitions({ kind }: { kind: Kind }) {
       ) : null}
 
       <form
-        className="grid items-end gap-3 rounded-lg border p-3 text-sm sm:grid-cols-2"
+        className="grid items-end gap-3 rounded-lg border bg-card p-4 text-sm text-card-foreground sm:grid-cols-2"
         onSubmit={async (event) => {
           event.preventDefault();
           const form = event.currentTarget;
@@ -251,6 +254,60 @@ function Definitions({ kind }: { kind: Kind }) {
   );
 }
 
+function useHasCustomFields(kind: Kind | undefined, available: readonly Kind[]) {
+  const canProbe = (target: Kind) =>
+    available.includes(target) && (kind === undefined || kind === target);
+
+  const softwareLicenses = useQuery(
+    api.recordFields.report,
+    canProbe("softwareLicenses") ? { kind: "softwareLicenses", cursor: null } : "skip",
+  );
+  const stockItems = useQuery(
+    api.recordFields.report,
+    canProbe("stockItems") ? { kind: "stockItems", cursor: null } : "skip",
+  );
+  const users = useQuery(
+    api.recordFields.report,
+    canProbe("users") ? { kind: "users", cursor: null } : "skip",
+  );
+  const directoryPeople = useQuery(
+    api.recordFields.report,
+    canProbe("directoryPeople") ? { kind: "directoryPeople", cursor: null } : "skip",
+  );
+  const categories = useQuery(
+    api.recordFields.report,
+    canProbe("categories") ? { kind: "categories", cursor: null } : "skip",
+  );
+  const assetModels = useQuery(
+    api.recordFields.report,
+    canProbe("assetModels") ? { kind: "assetModels", cursor: null } : "skip",
+  );
+  const contracts = useQuery(
+    api.recordFields.report,
+    canProbe("contracts") ? { kind: "contracts", cursor: null } : "skip",
+  );
+  const locations = useQuery(
+    api.recordFields.report,
+    canProbe("locations") ? { kind: "locations", cursor: null } : "skip",
+  );
+
+  const counts: Record<Kind, number> = {
+    softwareLicenses: softwareLicenses?.fields.length ?? 0,
+    stockItems: stockItems?.fields.length ?? 0,
+    users: users?.fields.length ?? 0,
+    directoryPeople: directoryPeople?.fields.length ?? 0,
+    categories: categories?.fields.length ?? 0,
+    assetModels: assetModels?.fields.length ?? 0,
+    contracts: contracts?.fields.length ?? 0,
+    locations: locations?.fields.length ?? 0,
+  };
+
+  return {
+    counts,
+    populated: available.filter((target) => counts[target] > 0),
+  };
+}
+
 export function FieldReports({ kind }: { kind?: Kind }) {
   const access = useMyAccess();
   const modules = useCompanyModules();
@@ -273,22 +330,37 @@ export function FieldReports({ kind }: { kind?: Kind }) {
         return permissions?.includes("assets.read") || permissions?.includes("inventory.read");
     }
   });
-  const current = kind ?? selected ?? available[0];
-  if (!current || !available.includes(current)) return null;
+  const { counts, populated } = useHasCustomFields(kind, available);
+  const activeKinds = kind ? (counts[kind] > 0 ? [kind] : []) : populated;
+  const current = kind ?? (selected && activeKinds.includes(selected) ? selected : activeKinds[0]);
+  if (!current || !activeKinds.includes(current)) return null;
+  const fieldCount = counts[current];
   return (
-    <details className="rounded-lg border p-3 text-sm" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="cursor-pointer font-medium">
-        {kind ? `${labels[kind]} · Custom fields` : "Custom field report"}
+    <details
+      className="group rounded-lg border bg-card text-sm text-card-foreground"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 font-medium transition-colors hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-2">
+          <ChevronRight
+            className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-90"
+            aria-hidden="true"
+          />
+          <span>{kind ? `${labels[kind]} · Custom fields` : "Custom field report"}</span>
+        </span>
+        <ToneBadge tone="muted">
+          {fieldCount} {fieldCount === 1 ? "field" : "fields"}
+        </ToneBadge>
       </summary>
       {open ? (
-        <div className="mt-3 grid gap-3">
-          {!kind ? (
+        <div className="grid gap-4 border-t p-4">
+          {!kind && activeKinds.length > 1 ? (
             <div className="max-w-xs">
               <OptionSelect
                 ariaLabel="Record type"
                 value={current}
                 onValueChange={(value) => setSelected(value as Kind)}
-                options={available.map((value) => ({ value, label: labels[value] }))}
+                options={activeKinds.map((value) => ({ value, label: labels[value] }))}
               />
             </div>
           ) : null}

@@ -22,6 +22,7 @@ import { AlertTriangle, FileSignature, Laptop, Plus, RefreshCw, Wrench, X } from
 import { useState } from "react";
 import { toast } from "sonner";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { PageSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
 import {
@@ -44,6 +45,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
@@ -90,12 +92,23 @@ function MyEquipmentPage() {
   const [declineReason, setDeclineReason] = useState("");
   const [declineBusy, setDeclineBusy] = useState(false);
 
+  const [cancellingRequest, setCancellingRequest] = useState<{
+    id: Parameters<typeof cancelRequest>[0]["requestId"];
+    title: string;
+  } | null>(null);
+
   if (data === undefined) {
     return <PageSkeleton variant="list" label="Loading your equipment…" />;
   }
 
   const pendingRequestCount = data.requests.filter((r) => r.status === "pending").length;
   const pendingHandoffCount = data.handoffs.acknowledgments.length + data.handoffs.receipts.length;
+  const hasAnyEquipment = data.assets.length > 0 || data.loaners.length > 0 || data.stock.length > 0;
+  const emptyEquipmentLabels = [
+    data.assets.length === 0 ? "assets" : null,
+    data.loaners.length === 0 ? "loaners" : null,
+    data.stock.length === 0 ? "issued stock" : null,
+  ].filter((label): label is string => label !== null);
 
   function openNewRequest(preset?: { kind: EquipmentRequestKind; assetId?: Id<"assets">; title?: string }) {
     setReqKind(preset?.kind ?? "new_hardware");
@@ -210,177 +223,203 @@ function MyEquipmentPage() {
         </TabsList>
 
         <TabsContent value="equipment" className="flex flex-col gap-6">
-          <Section title={`Assets (${data.assets.length})`}>
-            <TableFrame>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Asset</TableHead>
-                    <TableHead>Model</TableHead>
-                    <TableHead>Handoff</TableHead>
-                    <TableHead>Assigned</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.assets.length === 0 ? (
-                    <TableMessage colSpan={5}>No assets are currently assigned to you.</TableMessage>
-                  ) : (
-                    data.assets.map((asset) => (
-                      <TableRow key={asset.assignmentId}>
-                        <TableCell>
-                          <div className="font-medium">
-                            {data.canReadAssets ? (
-                              <Link to="/assets/$assetId" params={{ assetId: asset.assetId }} className="hover:underline">
-                                <span className="font-mono text-xs">{asset.assetTag}</span> · {asset.name}
-                              </Link>
-                            ) : (
-                              <>
-                                <span className="font-mono text-xs">{asset.assetTag}</span> · {asset.name}
-                              </>
-                            )}
-                          </div>
-                          <div className="text-xs text-muted-foreground">
-                            {[asset.categoryName, ASSET_CONDITION_LABELS[asset.condition as AssetCondition], asset.serialRaw ? `S/N ${asset.serialRaw}` : null]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {[asset.make, asset.model].filter(Boolean).join(" ") || "—"}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-1.5">
-                            <ToneBadge tone={asset.handoffComplete ? "good" : "warn"}>
-                              {asset.handoffComplete ? "Accepted" : "Pending"}
-                            </ToneBadge>
-                            {asset.openRepairCount > 0 ? (
-                              <ToneBadge tone="bad">
-                                {asset.openRepairCount} open repair{asset.openRepairCount === 1 ? "" : "s"}
+          {!hasAnyEquipment ? (
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Laptop />
+                </EmptyMedia>
+                <EmptyTitle>No equipment assigned yet</EmptyTitle>
+                <EmptyDescription>
+                  Assets, loaner devices, and issued stock assigned to you will appear here.
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button type="button" onClick={() => openNewRequest()}>
+                  <Plus />
+                  Request hardware
+                </Button>
+              </EmptyContent>
+            </Empty>
+          ) : (
+            <>
+              {data.assets.length > 0 ? (
+                <Section title={`Assets (${data.assets.length})`}>
+                  <TableFrame>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Asset</TableHead>
+                          <TableHead>Model</TableHead>
+                          <TableHead>Handoff</TableHead>
+                          <TableHead>Assigned</TableHead>
+                          <TableHead className="text-right">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {data.assets.map((asset) => (
+                          <TableRow key={asset.assignmentId}>
+                            <TableCell>
+                              <div className="font-medium">
+                                {data.canReadAssets ? (
+                                  <Link to="/assets/$assetId" params={{ assetId: asset.assetId }} className="hover:underline">
+                                    <span className="font-mono text-xs">{asset.assetTag}</span> · {asset.name}
+                                  </Link>
+                                ) : (
+                                  <>
+                                    <span className="font-mono text-xs">{asset.assetTag}</span> · {asset.name}
+                                  </>
+                                )}
+                              </div>
+                              <div className="text-xs text-muted-foreground">
+                                {[
+                                  asset.categoryName,
+                                  ASSET_CONDITION_LABELS[asset.condition as AssetCondition],
+                                  asset.serialRaw ? `S/N ${asset.serialRaw}` : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-sm text-muted-foreground">
+                              {[asset.make, asset.model].filter(Boolean).join(" ") || "—"}
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex flex-wrap gap-1.5">
+                                <ToneBadge tone={asset.handoffComplete ? "good" : "warn"}>
+                                  {asset.handoffComplete ? "Accepted" : "Pending"}
+                                </ToneBadge>
+                                {asset.openRepairCount > 0 ? (
+                                  <ToneBadge tone="bad">
+                                    {asset.openRepairCount} open repair{asset.openRepairCount === 1 ? "" : "s"}
+                                  </ToneBadge>
+                                ) : null}
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-sm text-muted-foreground">{formatDate(asset.assignedAt)}</TableCell>
+                            <TableCell className="text-right">
+                              <div className="flex flex-wrap justify-end gap-2">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => openProblemDialog({ assetId: asset.assetId, assetTag: asset.assetTag, name: asset.name })}
+                                >
+                                  <Wrench />
+                                  Report problem
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() =>
+                                    openNewRequest({
+                                      kind: "replacement",
+                                      assetId: asset.assetId,
+                                      title: `Replace ${asset.name}`,
+                                    })
+                                  }
+                                >
+                                  <RefreshCw />
+                                  Replace
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableFrame>
+                </Section>
+              ) : null}
+
+              {data.loaners.length > 0 ? (
+                <Section title={`Loaners (${data.loaners.length})`}>
+                  <TableFrame>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Device</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead>Window</TableHead>
+                          <TableHead>Purpose</TableHead>
+                          <TableHead className="text-right">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {data.loaners.map((loan) => (
+                          <TableRow key={loan.loanId}>
+                            <TableCell>
+                              <span className="font-mono text-xs">{loan.assetTag}</span> · {loan.assetName}
+                            </TableCell>
+                            <TableCell>
+                              <ToneBadge tone={loan.overdue ? "bad" : loan.status === "checked_out" ? "info" : "neutral"}>
+                                {loan.overdue ? "Overdue" : loan.status === "checked_out" ? "Checked out" : "Reserved"}
                               </ToneBadge>
-                            ) : null}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">{formatDate(asset.assignedAt)}</TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex flex-wrap justify-end gap-2">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => openProblemDialog({ assetId: asset.assetId, assetTag: asset.assetTag, name: asset.name })}
-                            >
-                              <Wrench />
-                              Report problem
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              onClick={() =>
-                                openNewRequest({
-                                  kind: "replacement",
-                                  assetId: asset.assetId,
-                                  title: `Replace ${asset.name}`,
-                                })
-                              }
-                            >
-                              <RefreshCw />
-                              Replace
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </TableFrame>
-          </Section>
+                            </TableCell>
+                            <TableCell className="text-sm text-muted-foreground">
+                              {formatDate(loan.startAt)} – {formatDate(loan.endAt)}
+                            </TableCell>
+                            <TableCell className="text-sm text-muted-foreground">{loan.purpose ?? "—"}</TableCell>
+                            <TableCell className="text-right">
+                              {loan.status === "checked_out" ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => openProblemDialog({ assetId: loan.assetId, assetTag: loan.assetTag, name: loan.assetName })}
+                                >
+                                  <Wrench />
+                                  Report problem
+                                </Button>
+                              ) : null}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableFrame>
+                </Section>
+              ) : null}
 
-          <Section title={`Loaners (${data.loaners.length})`}>
-            <TableFrame>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Device</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Window</TableHead>
-                    <TableHead>Purpose</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.loaners.length === 0 ? (
-                    <TableMessage colSpan={5}>No active or reserved loaner devices.</TableMessage>
-                  ) : (
-                    data.loaners.map((loan) => (
-                      <TableRow key={loan.loanId}>
-                        <TableCell>
-                          <span className="font-mono text-xs">{loan.assetTag}</span> · {loan.assetName}
-                        </TableCell>
-                        <TableCell>
-                          <ToneBadge tone={loan.overdue ? "bad" : loan.status === "checked_out" ? "info" : "neutral"}>
-                            {loan.overdue ? "Overdue" : loan.status === "checked_out" ? "Checked out" : "Reserved"}
-                          </ToneBadge>
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {formatDate(loan.startAt)} – {formatDate(loan.endAt)}
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">{loan.purpose ?? "—"}</TableCell>
-                        <TableCell className="text-right">
-                          {loan.status === "checked_out" ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => openProblemDialog({ assetId: loan.assetId, assetTag: loan.assetTag, name: loan.assetName })}
-                            >
-                              <Wrench />
-                              Report problem
-                            </Button>
-                          ) : null}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </TableFrame>
-          </Section>
+              {data.stock.length > 0 ? (
+                <Section title={`Issued stock (${data.stock.length})`}>
+                  <TableFrame>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Item</TableHead>
+                          <TableHead>Quantity</TableHead>
+                          <TableHead>Issued</TableHead>
+                          <TableHead>Notes</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {data.stock.map((item) => (
+                          <TableRow key={item.movementId}>
+                            <TableCell>
+                              <span className="font-mono text-xs">{item.sku}</span> · {item.name}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {item.quantity} {item.unit}
+                            </TableCell>
+                            <TableCell className="text-sm text-muted-foreground">{formatDate(item.issuedAt)}</TableCell>
+                            <TableCell className="text-sm text-muted-foreground">{item.reason ?? "—"}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableFrame>
+                </Section>
+              ) : null}
 
-          <Section title={`Issued stock (${data.stock.length})`}>
-            <TableFrame>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Item</TableHead>
-                    <TableHead>Quantity</TableHead>
-                    <TableHead>Issued</TableHead>
-                    <TableHead>Notes</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.stock.length === 0 ? (
-                    <TableMessage colSpan={4}>No stock items have been issued to you.</TableMessage>
-                  ) : (
-                    data.stock.map((item) => (
-                      <TableRow key={item.movementId}>
-                        <TableCell>
-                          <span className="font-mono text-xs">{item.sku}</span> · {item.name}
-                        </TableCell>
-                        <TableCell className="tabular-nums">
-                          {item.quantity} {item.unit}
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">{formatDate(item.issuedAt)}</TableCell>
-                        <TableCell className="text-sm text-muted-foreground">{item.reason ?? "—"}</TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </TableFrame>
-          </Section>
+              {emptyEquipmentLabels.length > 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No {emptyEquipmentLabels.join(" or ")} assigned to you.
+                </p>
+              ) : null}
+            </>
+          )}
         </TabsContent>
 
         <TabsContent value="requests">
@@ -440,11 +479,7 @@ function MyEquipmentPage() {
                               type="button"
                               size="sm"
                               variant="outline"
-                              onClick={() => {
-                                void cancelRequest({ requestId: req.id })
-                                  .then(() => toast.success("Request cancelled"))
-                                  .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not cancel request.")));
-                              }}
+                              onClick={() => setCancellingRequest({ id: req.id, title: req.title })}
                             >
                               Cancel
                             </Button>
@@ -699,6 +734,34 @@ function MyEquipmentPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Cancel hardware request confirmation */}
+      <ConfirmDialog
+        open={cancellingRequest !== null}
+        onOpenChange={(open) => {
+          if (!open) setCancellingRequest(null);
+        }}
+        title="Cancel hardware request?"
+        description={
+          cancellingRequest
+            ? `Cancel “${cancellingRequest.title}”? You can submit a new request later if you still need it.`
+            : undefined
+        }
+        confirmLabel="Cancel request"
+        cancelLabel="Keep request"
+        destructive
+        onConfirm={async () => {
+          if (!cancellingRequest) return;
+          try {
+            await cancelRequest({ requestId: cancellingRequest.id });
+            toast.success("Request cancelled");
+            setCancellingRequest(null);
+          } catch (caught: unknown) {
+            toast.error(readConvexError(caught, "Could not cancel request."));
+            return false;
+          }
+        }}
+      />
 
       {/* Decline receipt dialog */}
       <Dialog open={decliningReceipt !== null} onOpenChange={(open) => (open ? null : setDecliningReceipt(null))}>

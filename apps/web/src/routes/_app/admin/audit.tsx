@@ -25,6 +25,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 
 export const Route = createFileRoute("/_app/admin/audit")({
+  head: () => ({ meta: [{ title: "Audit and recovery · Nidus" }] }),
   component: AuditPage,
 });
 
@@ -109,7 +110,7 @@ function AuditPage() {
       </StatGrid>
 
       <Tabs defaultValue="events" className="gap-4">
-        <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
+        <TabsList>
           <TabsTrigger value="events">Activity</TabsTrigger>
           <TabsTrigger value="recovery">Recovery checks</TabsTrigger>
         </TabsList>

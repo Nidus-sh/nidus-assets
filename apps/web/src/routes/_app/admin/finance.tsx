@@ -10,13 +10,13 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
-import { PageHeader, TableFrame, TableMessage } from "~/components/page-kit";
+import { Page, TableFrame, TableMessage } from "~/components/page-kit";
+import { SettingsActions, SettingsSection } from "~/components/settings-section";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
-import { SettingsSection } from "~/components/settings-section";
 
 export const Route = createFileRoute("/_app/admin/finance")({
   head: () => ({ meta: [{ title: "Finance · Nidus" }] }),
@@ -38,7 +38,11 @@ function FinancePage() {
   const policy = useQuery(api.fiscal.policy, allowed ? {} : "skip");
 
   if (access === undefined || (allowed && policy === undefined)) {
-    return <PageSkeleton variant="settings" label="Loading finance settings…" />;
+    return (
+      <Page narrow>
+        <PageSkeleton variant="settings" label="Loading finance settings…" />
+      </Page>
+    );
   }
   if (!allowed || !policy) {
     return (
@@ -50,19 +54,14 @@ function FinancePage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Finance"
-        description={
-          <>
-            How assets depreciate and when the fiscal year starts. Budgets per cost center are on the{" "}
-            <Link to="/budgets" className="text-primary hover:underline">
-              Budgets
-            </Link>{" "}
-            page.
-          </>
-        }
-      />
+    <Page narrow>
+      <p className="max-w-2xl text-sm text-muted-foreground">
+        Configure asset depreciation, fiscal year, and hardware refresh cycles. Cost center budgets live on{" "}
+        <Link to="/budgets" className="text-primary hover:underline">
+          Budgets
+        </Link>
+        .
+      </p>
       <PolicyCard
         key={`${policy.companyMonths ?? "default"}:${policy.fiscalYearStartMonth}`}
         companyMonths={policy.companyMonths}
@@ -104,7 +103,7 @@ function FinancePage() {
         </TableFrame>
       </SettingsSection>
       <RefreshSettings categories={policy.refreshCategories} maxMonths={policy.maxMonths} />
-    </div>
+    </Page>
   );
 }
 
@@ -127,11 +126,12 @@ function PolicyCard({
 
   return (
     <SettingsSection
+      card
       title="Depreciation and fiscal year"
-      description="Book value is straight-line from the purchase date to zero. Reports, the dashboard, and asset pages use it. Only owned assets depreciate: leased, rented, and vendor-managed gear has no book value. The fiscal year sets which purchases count against each year&apos;s budget."
+      description="Book value is straight-line from the purchase date to zero. Reports, the dashboard, and asset pages use it. Only owned assets depreciate: leased, rented, and vendor-managed gear has no book value. The fiscal year sets which purchases count against each year's budget."
     >
       <form
-        className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5"
+        className="flex min-w-0 flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
           if (!read.ok) return;
@@ -167,9 +167,11 @@ function PolicyCard({
             <FieldDescription>A fiscal year is named for the year it ends in.</FieldDescription>
           </Field>
         </div>
-        <Button type="submit" disabled={pending || !read.ok} className="self-start">
-          Save
-        </Button>
+        <SettingsActions>
+          <Button type="submit" disabled={pending || !read.ok}>
+            Save
+          </Button>
+        </SettingsActions>
       </form>
     </SettingsSection>
   );
@@ -205,11 +207,12 @@ function TimeZoneCard({ timeZone, timeZoneSet }: { timeZone: string; timeZoneSet
 
   return (
     <SettingsSection
+      card
       title="Time zone"
       description={<>Where a month starts and ends for the month-end report, and the day and hour scheduled reports run. {timeZoneSet ? null : " Not set yet, so UTC is used."}</>}
     >
       <form
-        className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5"
+        className="flex min-w-0 flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
           submit(value);
@@ -230,9 +233,11 @@ function TimeZoneCard({ timeZone, timeZoneSet }: { timeZone: string; timeZoneSet
             ) : null}
           </FieldDescription>
         </Field>
-        <Button type="submit" disabled={pending || value === timeZone} className="self-start">
-          Save
-        </Button>
+        <SettingsActions>
+          <Button type="submit" disabled={pending || value === timeZone}>
+            Save
+          </Button>
+        </SettingsActions>
       </form>
     </SettingsSection>
   );
@@ -300,31 +305,30 @@ function RefreshSettings({ categories, maxMonths }: { categories: RefreshCategor
   const selected = categories.find((category) => category.id === id) ?? categories[0];
   return (
     <SettingsSection
+      card
       title="Hardware refresh"
       description={<>Choose when to replace owned devices independently of depreciation.{" "}
         <Link className="text-primary hover:underline" to="/budgets" search={{ view: "refresh" }}>View forecast</Link>
       </>}
     >
-      <div className="flex flex-col gap-4 rounded-xl border bg-card p-5">
-        {selected ? (
-          <>
-            <Field>
-              <FieldLabel htmlFor="refresh-category">Asset category</FieldLabel>
-              <OptionSelect
-                id="refresh-category"
-                value={selected.id}
-                onValueChange={setId}
-                options={categories.map(({ id, name, policy }) => {
-                  const timing = !policy ? "Off" : policy.schedule.basis === "warranty" ? "Warranty end" : `${policy.schedule.months} months`;
-                  const price = policy?.replacement;
-                  return { value: id, label: `${name} · ${timing}${price ? " · " + formatMinor(price.amountMinor, price.currency) : ""}` };
-                })}
-              />
-            </Field>
-            <RefreshForm key={selected.id + JSON.stringify(selected.policy)} category={selected} maxMonths={maxMonths} />
-          </>
-        ) : <p className="text-sm text-muted-foreground">Add an asset category to set a refresh policy.</p>}
-      </div>
+      {selected ? (
+        <>
+          <Field>
+            <FieldLabel htmlFor="refresh-category">Asset category</FieldLabel>
+            <OptionSelect
+              id="refresh-category"
+              value={selected.id}
+              onValueChange={setId}
+              options={categories.map(({ id, name, policy }) => {
+                const timing = !policy ? "Off" : policy.schedule.basis === "warranty" ? "Warranty end" : `${policy.schedule.months} months`;
+                const price = policy?.replacement;
+                return { value: id, label: `${name} · ${timing}${price ? " · " + formatMinor(price.amountMinor, price.currency) : ""}` };
+              })}
+            />
+          </Field>
+          <RefreshForm key={selected.id + JSON.stringify(selected.policy)} category={selected} maxMonths={maxMonths} />
+        </>
+      ) : <p className="text-sm text-muted-foreground">Add an asset category to set a refresh policy.</p>}
     </SettingsSection>
   );
 }
@@ -385,12 +389,14 @@ function RefreshForm({ category, maxMonths }: { category: RefreshCategory; maxMo
         <div className="flex flex-col gap-2">
           <MoneyFields id="refresh-price" label="Replacement cost per device" value={price} onChange={setPrice} />
           <FieldDescription>Leave blank to use each device&apos;s purchase cost and currency.</FieldDescription>
-          {!money.ok ? <p role="alert" className="text-sm text-destructive">{money.error}</p> : null}
+          {!money.ok ? <FieldError>{money.error}</FieldError> : null}
         </div>
       ) : null}
-      <Button className="self-start" type="submit" disabled={pending || invalidAge || (basis !== "off" && !money.ok)}>
-        Save refresh policy
-      </Button>
+      <SettingsActions>
+        <Button type="submit" disabled={pending || invalidAge || (basis !== "off" && !money.ok)}>
+          Save refresh policy
+        </Button>
+      </SettingsActions>
     </form>
   );
 }

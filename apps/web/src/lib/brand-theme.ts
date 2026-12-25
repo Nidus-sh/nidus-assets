@@ -493,13 +493,76 @@ export function darkTintCssVars(accent: string): DarkTintVars | null {
   return out;
 }
 
-/** Every company theme variable: brand fills plus the dark-mode tint. */
+export type DarkSidebarVar =
+  | "--sidebar"
+  | "--sidebar-foreground"
+  | "--sidebar-primary"
+  | "--sidebar-primary-foreground"
+  | "--sidebar-accent"
+  | "--sidebar-accent-foreground"
+  | "--sidebar-border"
+  | "--sidebar-ring";
+
+/**
+ * Refined dark-mode sidebar surfaces. Instead of flooding the sidebar with a
+ * bright raw primary fill in dark mode, the sidebar sits on a deep dark surface
+ * subtly tinted toward the brand hue and reserves the vivid brand color for
+ * marks, active accents, and focus rings — with WCAG AA contrast verified.
+ */
+export function darkSidebarSurfaces(primary: string, accent: string): Record<DarkSidebarVar, string> | null {
+  const primaryRgb = parseHexColor(primary);
+  const accentRgb = parseHexColor(accent);
+  if (!primaryRgb || !accentRgb) {
+    return null;
+  }
+  const primaryStrength = darkTintStrength(primaryRgb);
+  const accentStrength = darkTintStrength(accentRgb);
+  const tintSource = accentStrength > 0 ? accentRgb : primaryStrength > 0 ? primaryRgb : accentRgb;
+  const strength = accentStrength > 0 ? accentStrength : primaryStrength;
+  const { h } = rgbToOklch(tintSource);
+
+  const sidebarBg = oklchToRgb({ l: 0.155, c: 0.018 * strength, h });
+  const sidebarFg = oklchToRgb({ l: 0.94, c: 0.008 * strength, h });
+  const sidebarAccentBg = oklchToRgb({ l: 0.25, c: 0.028 * strength, h });
+  const sidebarAccentFg = oklchToRgb({ l: 0.97, c: 0.006 * strength, h });
+  const sidebarBorder = oklchToRgb({ l: 0.27, c: 0.018 * strength, h });
+
+  const highlightSource = primaryStrength > 0 ? primaryRgb : accentRgb;
+  const sidebarPrimaryPair = readableFillOnBackground(highlightSource, sidebarBg, MIN_CONTRAST);
+  const sidebarRing = ensureOnBackground(focusRing(highlightSource), sidebarBg, MIN_RING_CONTRAST);
+
+  return {
+    "--sidebar": toHex(sidebarBg),
+    "--sidebar-foreground": toHex(sidebarFg),
+    "--sidebar-primary": toHex(sidebarPrimaryPair.background),
+    "--sidebar-primary-foreground": toHex(sidebarPrimaryPair.foreground),
+    "--sidebar-accent": toHex(sidebarAccentBg),
+    "--sidebar-accent-foreground": toHex(sidebarAccentFg),
+    "--sidebar-border": toHex(sidebarBorder),
+    "--sidebar-ring": toHex(sidebarRing),
+  };
+}
+
+/** `--tint-sidebar*` variables for dark mode; null when colors are invalid. */
+export function darkSidebarCssVars(primary: string, accent: string): DarkTintVars | null {
+  const surfaces = darkSidebarSurfaces(primary, accent);
+  if (!surfaces) {
+    return null;
+  }
+  const out: DarkTintVars = {};
+  for (const [name, value] of Object.entries(surfaces)) {
+    out[`--tint-${name.slice(2)}`] = value;
+  }
+  return out;
+}
+
+/** Every company theme variable: brand fills plus the dark-mode tint and dark sidebar. */
 export function companyThemeVars(primary: string, accent: string): Record<string, string> | null {
   const brand = brandCssVars(primary, accent);
   if (!brand) {
     return null;
   }
-  return { ...brand, ...darkTintCssVars(accent) };
+  return { ...brand, ...darkTintCssVars(accent), ...darkSidebarCssVars(primary, accent) };
 }
 
 /** Background for a logo container, or null for the default transparent one. */

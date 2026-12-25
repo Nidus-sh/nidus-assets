@@ -1,23 +1,26 @@
 import { RecordFields } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
+import { readConvexError } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ConvexError } from "convex/values";
 import { useMutation, useQuery } from "convex/react";
-import { useState } from "react";
+import { Package, ShoppingCart } from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useMyAccess } from "~/components/access-gate";
+import { KitCheckout } from "~/components/kits";
 import { PageSkeleton, TableBlockSkeleton } from "~/components/loading";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
-import { ChevronRight } from "lucide-react";
 import { Initials } from "~/components/initials";
 import { DetailList, Page, PageHeader, Section, StatGrid, StatTile, formatWhen } from "~/components/page-kit";
-import { PersonReceipts } from "~/components/receipts";
+import { CheckoutDialog, PersonReceipts } from "~/components/receipts";
 import { IssuedStock, LIFECYCLE_LABELS, LifecycleActions, PersonAssets, lifecycleTone } from "~/components/person-assets";
 import { ToneBadge } from "~/components/status-badges";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { useFeature } from "~/lib/features";
 
 export const Route = createFileRoute("/_app/people/directory/$personId")({
   component: DirectoryPersonPage,
@@ -34,20 +37,22 @@ const LABELS: Record<Field, string> = {
   managerEntraId: "Manager",
 };
 
-function errorText(error: unknown) {
-  if (error instanceof ConvexError) {
-    const data = error.data as { message?: string } | string;
-    return typeof data === "string" ? data : (data.message ?? "Request failed.");
-  }
-  return "Request failed.";
-}
-
 function DirectoryPersonPage() {
   const { personId } = Route.useParams();
+  const access = useMyAccess();
+  const receiptsOn = useFeature("receipts");
   const data = useQuery(api.directory.getPerson, { personId: personId as Id<"directoryPeople"> });
   const account = useQuery(api.people.get, data?.person.userId ? { userId: data.person.userId } : "skip");
   // Custody and stock held by the directory row and the account (#65); works without an account.
   const holdings = useQuery(api.people.directoryHoldings, { personId: personId as Id<"directoryPeople"> });
+  const [userSelectedTab, setUserSelectedTab] = useState<"profile" | "assets" | null>(null);
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [issuingKit, setIssuingKit] = useState(false);
+
+  useEffect(() => {
+    setUserSelectedTab(null);
+  }, [personId]);
+
   if (data === undefined) return <PageSkeleton variant="detail" label="Loading person…" />;
   const { person, overrides, canEdit, editingEnabled, syncCostCenter, directReports, directReportsCapped } = data;
   const reportCount = `${directReports.length}${directReportsCapped ? "+" : ""}`;
@@ -55,19 +60,22 @@ function DirectoryPersonPage() {
   const current = (field: Field) => (field === "managerEntraId" ? (person.manager?.displayName ?? null) : (person[field] ?? null));
   const holding = holdings?.currentAssets.length ?? 0;
   const unsigned = holdings?.currentAssets.filter((row) => !row.handoffComplete).length ?? 0;
-  const hasHoldings = holding > 0 || (holdings?.history.length ?? 0) > 0 || (holdings?.stockIssued.length ?? 0) > 0;
+  const activeTab = userSelectedTab ?? (holdings && holding > 0 ? "assets" : "profile");
+  const permissions = access?.permissions ?? [];
+  const canCheckout =
+    Boolean(receiptsOn) && permissions.some((permission) => permission === "assets.assign" || permission === "inventory.write");
+  const target = person.userId ? { userId: person.userId } : { personId: person.id };
+  const hasActions = canCheckout || Boolean(account && person.userId);
 
   return (
     <Page>
       <PageHeader
-        eyebrow={
-          <span className="flex items-center gap-1">
-            <Link to="/people" className="hover:text-foreground hover:underline">
-              People
-            </Link>
-            <ChevronRight className="size-3" />
-          </span>
-        }
+        breadcrumbs={[
+          <Link key="people" to="/people" className="hover:text-foreground hover:underline">
+            People
+          </Link>,
+          person.displayName,
+        ]}
         title={
           <span className="flex items-center gap-3">
             <Initials name={person.displayName} className="size-10 text-sm" />
@@ -79,17 +87,35 @@ function DirectoryPersonPage() {
             <ToneBadge tone={person.status === "active" ? "good" : person.status === "disabled" ? "warn" : "muted"}>
               {person.status.charAt(0).toUpperCase() + person.status.slice(1)}
             </ToneBadge>
+            {account && account.person.lifecycle !== "active" ? (
+              <ToneBadge tone={lifecycleTone(account.person.lifecycle)}>{LIFECYCLE_LABELS[account.person.lifecycle]}</ToneBadge>
+            ) : null}
             {person.userType === "Guest" ? <ToneBadge tone="info">Guest</ToneBadge> : null}
             {person.userId ? null : <ToneBadge tone="muted">No Nidus account</ToneBadge>}
             {person.unlicensed ? <ToneBadge tone="muted">Unlicensed</ToneBadge> : null}
-            {account ? (
-              <ToneBadge tone={lifecycleTone(account.person.lifecycle)}>{LIFECYCLE_LABELS[account.person.lifecycle]}</ToneBadge>
-            ) : null}
             <span className="break-all">{person.mail ?? person.userPrincipalName}</span>
           </span>
         }
         actions={
-          account && person.userId ? <LifecycleActions userId={person.userId} lifecycle={account.person.lifecycle} /> : null
+          hasActions ? (
+            <>
+              {canCheckout ? (
+                <>
+                  <Button type="button" onClick={() => setCheckingOut(true)}>
+                    <ShoppingCart />
+                    Check out
+                  </Button>
+                  <Button type="button" variant="outline" onClick={() => setIssuingKit(true)}>
+                    <Package />
+                    Check out kit
+                  </Button>
+                </>
+              ) : null}
+              {account && person.userId ? (
+                <LifecycleActions userId={person.userId} lifecycle={account.person.lifecycle} />
+              ) : null}
+            </>
+          ) : null
         }
       />
 
@@ -104,10 +130,10 @@ function DirectoryPersonPage() {
       ) : null}
 
       <StatGrid>
-        <StatTile label="Holding" value={holdings ? holding : "—"} hint="Assets assigned now" />
+        <StatTile label="Holding" value={holdings ? holding : null} hint="Assets assigned now" />
         <StatTile
           label="Unsigned"
-          value={holdings ? unsigned : "—"}
+          value={holdings ? unsigned : null}
           tone={unsigned > 0 ? "warn" : undefined}
           hint={person.userId ? "Handoffs not signed" : "Signed at first sign-in"}
         />
@@ -119,18 +145,25 @@ function DirectoryPersonPage() {
         />
       </StatGrid>
 
-      <Tabs defaultValue={holding > 0 ? "assets" : "profile"} className="gap-4">
-        <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
+      <Tabs value={activeTab} onValueChange={(value) => setUserSelectedTab(value as "profile" | "assets")} className="gap-4">
+        <TabsList>
           <TabsTrigger value="profile">Profile</TabsTrigger>
-          {person.userId || hasHoldings ? <TabsTrigger value="assets">Assets</TabsTrigger> : null}
+          <TabsTrigger value="assets">
+            Assets
+            {holding > 0 ? (
+              <Badge variant="secondary" className="ml-1 px-1.5 tabular-nums">
+                {holding}
+              </Badge>
+            ) : null}
+          </TabsTrigger>
         </TabsList>
-        <TabsContent value="profile">
+        <TabsContent value="profile" className="flex flex-col gap-6">
           <div className="grid gap-6 lg:grid-cols-2">
             <Section
               title="Profile"
               description={editingEnabled ? "Edits here stay in Nidus. The directory value is kept." : "Editing is off. These follow the directory."}
             >
-              <div className="flex flex-col divide-y rounded-lg border px-4 pt-3">
+              <div className="flex flex-col divide-y rounded-lg border bg-card px-4 pt-3 text-card-foreground">
                 {fields.map((field) => (
                   <FieldRow
                     key={field}
@@ -144,8 +177,9 @@ function DirectoryPersonPage() {
               </div>
             </Section>
             <Section title="From the directory" description="Read-only. Updated from Entra on every sync.">
-              <div className="rounded-lg border p-4">
+              <div className="rounded-lg border bg-card p-4 text-card-foreground">
                 <DetailList
+                  bare
                   items={[
                     ["Employee ID", person.employeeId],
                     ["Company", person.companyName],
@@ -161,22 +195,26 @@ function DirectoryPersonPage() {
               </div>
             </Section>
           </div>
+          <RecordFields key={personId} kind="directoryPeople" id={personId} />
         </TabsContent>
-        {person.userId || hasHoldings ? (
-          <TabsContent value="assets" className="flex flex-col gap-6">
-            {holdings ? (
-              <>
-                <PersonAssets current={holdings.currentAssets} history={holdings.history} />
-                <IssuedStock rows={holdings.stockIssued} />
-                <PersonReceipts personId={person.id} {...(person.userId ? { userId: person.userId } : {})} />
-              </>
-            ) : (
-              <TableBlockSkeleton rows={4} columns={3} />
-            )}
-          </TabsContent>
-        ) : null}
+        <TabsContent value="assets" className="flex flex-col gap-6">
+          {holdings ? (
+            <>
+              <PersonAssets current={holdings.currentAssets} history={holdings.history} />
+              <IssuedStock rows={holdings.stockIssued} />
+              <PersonReceipts
+                personId={person.id}
+                {...(person.userId ? { userId: person.userId } : {})}
+                showCheckoutActions={false}
+              />
+            </>
+          ) : (
+            <TableBlockSkeleton rows={4} columns={3} />
+          )}
+        </TabsContent>
       </Tabs>
-      <RecordFields key={personId} kind="directoryPeople" id={personId} />
+      {checkingOut ? <CheckoutDialog target={target} onClose={() => setCheckingOut(false)} /> : null}
+      {issuingKit ? <KitCheckout target={target} close={() => setIssuingKit(false)} /> : null}
     </Page>
   );
 }
@@ -202,7 +240,7 @@ function FieldRow(props: {
       setEditing(false);
       toast.success(`${LABELS[props.field]} saved.`);
     } catch (error) {
-      toast.error(errorText(error));
+      toast.error(readConvexError(error, "Request failed."));
     }
   };
   const onReset = async () => {
@@ -210,7 +248,7 @@ function FieldRow(props: {
       await reset({ personId: props.personId, field: props.field });
       toast.success("Reset to the directory value.");
     } catch (error) {
-      toast.error(errorText(error));
+      toast.error(readConvexError(error, "Request failed."));
     }
   };
 

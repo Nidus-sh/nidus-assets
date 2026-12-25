@@ -4,7 +4,7 @@ import { useMyAccess } from "~/components/access-gate";
 import { LOCATION_KIND_LABELS, locationLabelPayload } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
-import { ChevronRight, MoreHorizontal, Pencil } from "lucide-react";
+import { ChevronRight, Pencil } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { extraFieldRows } from "~/components/extra-fields-editor";
 import { PageSkeleton } from "~/components/loading";
@@ -15,11 +15,11 @@ import { PrintLabelButton } from "~/components/print-label";
 import { ScanLabel } from "~/components/scan-label";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { treeOrder } from "~/lib/location-tree";
 
 export const Route = createFileRoute("/_app/locations/$locationId")({
+  head: () => ({ meta: [{ title: "Location · Nidus" }] }),
   component: LocationPage,
 });
 
@@ -48,20 +48,13 @@ function LocationPage() {
   return (
     <Page>
       <PageHeader
-        eyebrow={
-          <span className="flex flex-wrap items-center gap-1">
-            <Link to="/locations" className="hover:text-foreground hover:underline">
-              Locations
-            </Link>
-            <ChevronRight className="size-3" />
-            {current.trail.length > 0 ? (
-              <>
-                <span>{current.trail.join(" / ")}</span>
-                <ChevronRight className="size-3" />
-              </>
-            ) : null}
-          </span>
-        }
+        breadcrumbs={[
+          <Link key="locations" to="/locations" className="hover:text-foreground hover:underline">
+            Locations
+          </Link>,
+          ...(current.trail.length > 0 ? [current.trail.join(" / ")] : []),
+          current.name,
+        ]}
         title={current.name}
         description={
           <span className="mt-1 flex flex-wrap items-center gap-2">
@@ -77,19 +70,10 @@ function LocationPage() {
               <PrintLabelButton labels={[{ payload: locationLabelPayload(current.code), name: current.name }]} />
             ) : null}
             {canWrite ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="outline" size="icon" aria-label="More actions">
-                    <MoreHorizontal />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem disabled={editing} onSelect={() => setEditing(true)}>
-                    <Pencil />
-                    Edit location
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <Button type="button" variant="outline" disabled={editing} onClick={() => setEditing(true)}>
+                <Pencil />
+                Edit location
+              </Button>
             ) : null}
           </>
         }
@@ -97,7 +81,7 @@ function LocationPage() {
 
       {editing && canWrite ? (
         <Section title="Edit location">
-          <div className="rounded-lg border p-4">
+          <div className="rounded-lg border bg-card p-4 text-card-foreground">
             <LocationForm
               key={current.id}
               locations={tree}
@@ -109,28 +93,26 @@ function LocationPage() {
         </Section>
       ) : current.address || (current.extraFields ?? []).length > 0 ? (
         <Section title="Details">
-          <div className="rounded-lg border p-4">
-            <DetailList
-              items={[
-                ...(current.address
-                  ? [
-                      [
-                        "Address",
-                        <a
-                          href={`https://maps.apple.com/?q=${encodeURIComponent(current.address)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="hover:underline"
-                        >
-                          {current.address}
-                        </a>,
-                      ] as [string, ReactNode],
-                    ]
-                  : []),
-                ...extraFieldRows(current.extraFields ?? []),
-              ]}
-            />
-          </div>
+          <DetailList
+            items={[
+              ...(current.address
+                ? [
+                    [
+                      "Address",
+                      <a
+                        href={`https://maps.apple.com/?q=${encodeURIComponent(current.address)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="hover:underline"
+                      >
+                        {current.address}
+                      </a>,
+                    ] as [string, ReactNode],
+                  ]
+                : []),
+              ...extraFieldRows(current.extraFields ?? []),
+            ]}
+          />
         </Section>
       ) : null}
 
@@ -155,8 +137,12 @@ function LocationPage() {
                     <TableMessage colSpan={4}>Nothing is nested under this location.</TableMessage>
                   ) : (
                     children.map((row) => (
-                      <TableRow key={row.id} {...clickableRow(() => open(row.id))}>
-                        <TableCell className="font-medium">{row.name}</TableCell>
+                      <TableRow key={row.id} {...clickableRow(() => open(row.id), `Open ${row.name}`)}>
+                        <TableCell>
+                          <Link to="/locations/$locationId" params={{ locationId: row.id }} className="font-medium hover:underline">
+                            {row.name}
+                          </Link>
+                        </TableCell>
                         <TableCell className="font-mono text-xs">{row.code ?? <span className="text-muted-foreground">—</span>}</TableCell>
                         <TableCell className="hidden sm:table-cell">
                           <ToneBadge tone={row.kind === "office" ? "info" : "neutral"}>{row.kindName ?? LOCATION_KIND_LABELS[row.kind]}</ToneBadge>
@@ -189,7 +175,7 @@ function LocationPage() {
           ) : null}
         </div>
         <Section title="Label">
-          <div className="rounded-lg border p-4">
+          <div className="rounded-lg border bg-card p-4 text-card-foreground">
             {current.code ? (
               <ScanLabel title="Location label" payload={locationLabelPayload(current.code)} />
             ) : (

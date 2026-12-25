@@ -1,51 +1,35 @@
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useMyAccess } from "~/components/access-gate";
-import { Link, useRouterState } from "@tanstack/react-router";
-import { adminLandingPath, adminSectionsForSso } from "~/lib/navigation";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "~/components/ui/breadcrumb";
-import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { OptionSelect } from "~/components/option-select";
+import { adminGroupsForSso, adminHubForPath, type NavPath } from "~/lib/navigation";
 
+/**
+ * Compact mobile hub switcher for Administration. Kept as a small standalone
+ * helper in case any sub-view needs it; AdminLayout now uses SettingsShell.
+ */
 export function AdminSectionNav() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const navigate = useNavigate();
   const access = useMyAccess();
   const ssoAddonEnabled = access?.company?.ssoAddonEnabled;
-  const sections = adminSectionsForSso(ssoAddonEnabled);
-  const current =
-    sections.find((section) => pathname === section.to || pathname.startsWith(`${section.to}/`)) ??
-    sections[0];
+  const { groups, footer } = adminGroupsForSso(ssoAddonEnabled);
+  const { hub } = adminHubForPath(pathname, ssoAddonEnabled);
+  const allHubs = [...groups.flatMap((group) => group.hubs), ...footer];
 
   return (
-    <div className="flex flex-col gap-3">
-      <Breadcrumb>
-        <BreadcrumbList>
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <Link to={adminLandingPath(ssoAddonEnabled)}>Administration</Link>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbPage>{current.sectionLabel}</BreadcrumbPage>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
-      <Tabs value={current.to}>
-        <TabsList className="h-auto! w-full flex-wrap justify-start gap-1">
-          {sections.map((section) => (
-            <TabsTrigger key={section.to} value={section.to} asChild className="h-8 flex-none px-3 pointer-coarse:h-11">
-              <Link to={section.to} aria-current={pathname === section.to ? "page" : undefined}>
-                {section.sectionLabel}
-              </Link>
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+    <div className="lg:hidden">
+      <OptionSelect
+        ariaLabel="Administration section"
+        value={hub.id}
+        onValueChange={(nextId) => {
+          const target = allHubs.find((entry) => entry.id === nextId);
+          if (target) void navigate({ to: target.defaultTo as NavPath });
+        }}
+        options={allHubs.map((entry) => ({
+          value: entry.id,
+          label: entry.label,
+        }))}
+      />
     </div>
   );
 }

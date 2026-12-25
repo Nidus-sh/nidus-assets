@@ -6,13 +6,14 @@ import { Bug, ImagePlus, Mail, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { BugStatusBadge } from "~/components/bug-report-status";
-import { PageHeader, formatWhen } from "~/components/page-kit";
+import { BlockSkeleton } from "~/components/loading";
+import { Page, PageHeader, formatWhen } from "~/components/page-kit";
+import { SettingsActions, SettingsSection } from "~/components/settings-section";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { Skeleton } from "~/components/ui/skeleton";
 import { Textarea } from "~/components/ui/textarea";
 import { ImageDecodeError, PHOTO_ACCEPT, compressImage, isImageFile } from "~/lib/image-compress";
 import { CONTACT_EMAIL } from "~/lib/seo";
@@ -21,6 +22,7 @@ import { CONTACT_EMAIL } from "~/lib/seo";
 const SCREENSHOT_MAX_BYTES = 25 * 1024 * 1024;
 
 export const Route = createFileRoute("/_app/bug-reports")({
+  head: () => ({ meta: [{ title: "Report a bug · Nidus" }] }),
   /** `from`: the app page the person was on when they chose Report a bug. */
   validateSearch: (search: Record<string, unknown>): { from?: string } =>
     typeof search.from === "string" && search.from.startsWith("/") && search.from.length <= 300 ? { from: search.from } : {},
@@ -29,7 +31,7 @@ export const Route = createFileRoute("/_app/bug-reports")({
 
 function BugReportsPage() {
   return (
-    <div className="flex flex-col gap-6">
+    <Page narrow>
       <PageHeader
         title="Report a bug"
         description="Something broken or confusing? Tell the Nidus team. We read every report and reply here."
@@ -38,7 +40,7 @@ function BugReportsPage() {
         <ReportForm />
         <ReportList />
       </div>
-    </div>
+    </Page>
   );
 }
 
@@ -111,13 +113,11 @@ function ReportForm() {
   }
 
   return (
-    <section className="flex flex-col gap-4 rounded-lg border bg-card p-4">
-      <div>
-        <h2 className="font-medium">What went wrong?</h2>
-        <p className="text-sm text-muted-foreground">
-          Only the Nidus team and your company's admins see reports. Never include a password, recovery code, or API key.
-        </p>
-      </div>
+    <SettingsSection
+      card
+      title="What went wrong?"
+      description="Only the Nidus team and your company's admins see reports. Never include a password, recovery code, or API key."
+    >
       <form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
@@ -244,35 +244,36 @@ function ReportForm() {
         ) : null}
 
         <p className="text-xs text-muted-foreground">Your browser version is sent with the report.</p>
-        <div className="flex justify-end">
+        <SettingsActions>
           <Button type="submit" disabled={pending || title.trim().length < 4 || details.trim().length < 10}>
             <Bug />
             {pending ? "Sending…" : "Send report"}
           </Button>
-        </div>
+        </SettingsActions>
       </form>
-    </section>
+    </SettingsSection>
   );
 }
 
 function ReportList() {
   const list = useQuery(api.bugReports.listForCompany, {});
   return (
-    <section className="flex flex-col gap-3">
-      <div>
-        <h2 className="font-medium">{list?.companyWide ? "Reports from your company" : "Your reports"}</h2>
-        <p className="text-sm text-muted-foreground">
+    <SettingsSection
+      title={list?.companyWide ? "Reports from your company" : "Your reports"}
+      description={
+        <>
           Urgent, such as everyone locked out? Email{" "}
           <a href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Urgent: Nidus support")}`} className="font-medium text-foreground underline-offset-4 hover:underline">
             {CONTACT_EMAIL}
           </a>
           .
-        </p>
-      </div>
+        </>
+      }
+    >
       {list === undefined ? (
-        <Skeleton className="h-40 rounded-lg" />
+        <BlockSkeleton lines={4} label="Loading bug reports…" className="bg-card" />
       ) : list.reports.length === 0 ? (
-        <Empty className="rounded-lg border">
+        <Empty>
           <EmptyHeader>
             <EmptyTitle>No reports yet</EmptyTitle>
             <EmptyDescription>Reports you send show here with their status and our reply.</EmptyDescription>
@@ -281,7 +282,7 @@ function ReportList() {
       ) : (
         <ul className="flex flex-col gap-3">
           {list.reports.map((report) => (
-            <li key={report.id} className="flex flex-col gap-2 rounded-lg border bg-card p-4">
+            <li key={report.id} className="flex flex-col gap-2 rounded-xl border bg-card p-4 text-card-foreground">
               <div className="flex flex-wrap items-start gap-2">
                 <p className="min-w-0 flex-1 font-medium">{report.title}</p>
                 <BugStatusBadge status={report.status} />
@@ -311,6 +312,6 @@ function ReportList() {
           ))}
         </ul>
       )}
-    </section>
+    </SettingsSection>
   );
 }

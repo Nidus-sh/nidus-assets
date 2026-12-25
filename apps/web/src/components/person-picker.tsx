@@ -1,7 +1,7 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { useQuery } from "convex/react";
-import { Check, ChevronsUpDown } from "lucide-react";
+import { Check, ChevronDown, X } from "lucide-react";
 import { useState } from "react";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
@@ -23,25 +23,34 @@ export type PickedPerson = {
   displayName: string;
 };
 
+type PersonPickerBaseProps = {
+  id?: string;
+  value: PickedPerson | null;
+  placeholder?: string;
+  disabled?: boolean;
+  /** Restrict results to people who have a synced Entra directory record (`personId !== null`). */
+  directoryOnly?: boolean;
+  className?: string;
+};
+
+export type PersonPickerProps =
+  | (PersonPickerBaseProps & {
+      clearable?: false;
+      onChange: (person: PickedPerson) => void;
+    })
+  | (PersonPickerBaseProps & {
+      clearable: true;
+      onChange: (person: PickedPerson | null) => void;
+    });
+
 /**
  * Searchable person picker. Matches come from the server (name or email), so
  * people beyond any first page are reachable. Only active people are offered:
  * account holders and directory people, following the People list rules for
  * unlicensed people.
  */
-export function PersonPicker({
-  id,
-  value,
-  onChange,
-  placeholder = "Select a person",
-  disabled,
-}: {
-  id?: string;
-  value: PickedPerson | null;
-  onChange: (person: PickedPerson) => void;
-  placeholder?: string;
-  disabled?: boolean;
-}) {
+export function PersonPicker(props: PersonPickerProps) {
+  const { id, value, placeholder = "Select a person", disabled, directoryOnly = false, clearable = false, className } = props;
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [showHidden, setShowHidden] = useState(false);
@@ -51,6 +60,8 @@ export function PersonPicker({
     open ? { search: term, limit: 20, ...(showHidden ? { showHidden: true } : {}) } : "skip",
   );
   const loading = results === undefined || term !== text.trim();
+  const recipients = (results?.recipients ?? []).filter((person) => !directoryOnly || person.personId !== null);
+  const canClear = clearable && value !== null && !disabled;
 
   return (
     <Popover
@@ -60,33 +71,56 @@ export function PersonPicker({
         if (!next) setText("");
       }}
     >
-      <PopoverTrigger asChild>
-        <Button
-          id={id}
-          type="button"
-          variant="outline"
-          role="combobox"
-          aria-expanded={open}
-          disabled={disabled}
-          className="w-full justify-between font-normal"
-        >
-          <span className={cn("truncate", !value && "text-muted-foreground")}>{value?.displayName ?? placeholder}</span>
-          <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
-        </Button>
-      </PopoverTrigger>
+      <div className={cn("relative flex w-full items-center", className)}>
+        <PopoverTrigger asChild>
+          <Button
+            id={id}
+            type="button"
+            variant="outline"
+            role="combobox"
+            aria-expanded={open}
+            disabled={disabled}
+            className={cn("w-full justify-between font-normal", canClear && "pr-14")}
+          >
+            <span className={cn("truncate", !value && "text-muted-foreground")}>{value?.displayName ?? placeholder}</span>
+            <ChevronDown className="size-4 shrink-0 opacity-50" />
+          </Button>
+        </PopoverTrigger>
+        {canClear ? (
+          <button
+            type="button"
+            aria-label="Clear person"
+            onClick={(event) => {
+              event.stopPropagation();
+              if (props.clearable) {
+                props.onChange(null);
+              }
+            }}
+            className="absolute right-8 inline-flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <X className="size-3.5" aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
       <PopoverContent className="w-(--radix-popover-trigger-width) min-w-64 p-0" align="start">
         <Command shouldFilter={false}>
           <CommandInput value={text} onValueChange={setText} placeholder="Search name or email" />
           <CommandList>
-            <CommandEmpty>{loading ? "Searching…" : "No active person matches."}</CommandEmpty>
-            {results && results.recipients.length > 0 ? (
+            <CommandEmpty>
+              {loading
+                ? "Searching…"
+                : directoryOnly
+                  ? "No active directory person matches."
+                  : "No active person matches."}
+            </CommandEmpty>
+            {recipients.length > 0 ? (
               <CommandGroup>
-                {results.recipients.map((person) => (
+                {recipients.map((person) => (
                   <CommandItem
                     key={person.key}
                     value={person.key}
                     onSelect={() => {
-                      onChange({
+                      props.onChange({
                         key: person.key,
                         kind: person.kind,
                         userId: person.userId,

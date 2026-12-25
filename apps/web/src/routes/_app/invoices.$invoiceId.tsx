@@ -6,18 +6,19 @@ import type { Id } from "@itam/convex/dataModel";
 import { formatMinor, readConvexError } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ChevronRight, ExternalLink, FileUp, Link2, Pencil, X } from "lucide-react";
+import { ExternalLink, FileUp, Link2, Pencil, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ItemSearchPicker } from "~/components/item-search-picker";
 import {
   Page,
   PageHeader,
-  SearchInput,
   Section,
   StatGrid,
   StatTile,
   TableFrame,
   TableMessage,
+  clickableRow,
   formatDate,
 } from "~/components/page-kit";
 import { PageSkeleton } from "~/components/loading";
@@ -106,14 +107,12 @@ function InvoicePageGated() {
   return (
     <Page>
       <PageHeader
-        eyebrow={
-          <span className="flex items-center gap-1">
-            <Link to="/invoices" className="hover:text-foreground hover:underline">
-              Invoices
-            </Link>
-            <ChevronRight className="size-3" />
-          </span>
-        }
+        breadcrumbs={[
+          <Link key="invoices" to="/invoices" className="hover:text-foreground hover:underline">
+            Invoices
+          </Link>,
+          invoice.invoiceNumber ?? invoice.fileName,
+        ]}
         title={invoice.invoiceNumber ?? "No number"}
         description={[
           invoice.vendor,
@@ -210,11 +209,22 @@ function InvoicePageGated() {
                     {invoice.assets.map((asset) => (
                       <TableRow
                         key={asset.id}
-                        className="cursor-pointer"
-                        onClick={() => void navigate({ to: "/assets/$assetId", params: { assetId: asset.id } })}
+                        {...(canReadAssets
+                          ? clickableRow(() => void navigate({ to: "/assets/$assetId", params: { assetId: asset.id } }))
+                          : {})}
                       >
                         <TableCell>
-                          <div className="font-medium">{asset.name}</div>
+                          {canReadAssets ? (
+                            <Link
+                              to="/assets/$assetId"
+                              params={{ assetId: asset.id }}
+                              className="block font-medium hover:underline"
+                            >
+                              {asset.name}
+                            </Link>
+                          ) : (
+                            <div className="font-medium">{asset.name}</div>
+                          )}
                           <div className="font-mono text-xs text-muted-foreground">{asset.assetTag}</div>
                         </TableCell>
                         <TableCell className="hidden sm:table-cell">
@@ -241,9 +251,24 @@ function InvoicePageGated() {
                       </TableRow>
                     ))}
                     {invoice.stock.map((item) => (
-                      <TableRow key={item.id}>
+                      <TableRow
+                        key={item.id}
+                        {...(canReadStock
+                          ? clickableRow(() => void navigate({ to: "/inventory/$itemId", params: { itemId: item.id } }))
+                          : {})}
+                      >
                         <TableCell>
-                          <div className="font-medium">{item.name}</div>
+                          {canReadStock ? (
+                            <Link
+                              to="/inventory/$itemId"
+                              params={{ itemId: item.id }}
+                              className="block font-medium hover:underline"
+                            >
+                              {item.name}
+                            </Link>
+                          ) : (
+                            <div className="font-medium">{item.name}</div>
+                          )}
                           <div className="font-mono text-xs text-muted-foreground">{item.sku}</div>
                         </TableCell>
                         <TableCell className="hidden sm:table-cell">
@@ -258,7 +283,10 @@ function InvoicePageGated() {
                               className="size-8"
                               aria-label={`Unlink ${item.sku}`}
                               disabled={busy}
-                              onClick={() => void remove({ stockItemId: item.id })}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void remove({ stockItemId: item.id });
+                              }}
                             >
                               <X />
                             </Button>
@@ -561,17 +589,7 @@ function LinkPicker({
   showStock: boolean;
 }) {
   const link = useMutation(api.invoices.link);
-  const [assetQuery, setAssetQuery] = useState("");
-  const [stockQuery, setStockQuery] = useState("");
   const [busy, setBusy] = useState(false);
-  const assets = useQuery(
-    api.assets.search,
-    showAssets && assetQuery.trim() ? { query: assetQuery.trim(), includeArchived: false } : "skip",
-  );
-  const stock = useQuery(
-    api.stock.search,
-    showStock && stockQuery.trim() ? { query: stockQuery.trim(), includeArchived: false } : "skip",
-  );
 
   async function run(target: { assetId: Id<"assets"> } | { stockItemId: Id<"stockItems"> }) {
     setBusy(true);
@@ -585,66 +603,44 @@ function LinkPicker({
     }
   }
 
-  const results = (
-    rows: Array<{ id: string; code: string; name: string; linked: boolean; onLink: () => void }> | undefined,
-    query: string,
-    noun: string,
-  ) =>
-    !query.trim() ? null : rows === undefined ? (
-      <p className="text-sm text-muted-foreground">Searching…</p>
-    ) : rows.length === 0 ? (
-      <p className="text-sm text-muted-foreground">No {noun} matches that search.</p>
-    ) : (
-      <ul className="max-h-72 divide-y overflow-y-auto rounded-lg border text-sm">
-        {rows.map((row) => (
-          <li key={row.id} className="flex items-center gap-3 px-3 py-2">
-            <div className="min-w-0 flex-1">
-              <div className="truncate font-medium">{row.name}</div>
-              <div className="font-mono text-xs text-muted-foreground">{row.code}</div>
-            </div>
-            {row.linked ? (
-              <ToneBadge tone="good">Linked</ToneBadge>
-            ) : (
-              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={row.onLink}>
-                Link
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
-    );
-
   const assetPane = (
-    <div className="flex flex-col gap-3">
-      <SearchInput value={assetQuery} onChange={setAssetQuery} placeholder="Asset tag, serial, or name" className="sm:max-w-none" />
-      {results(
-        assets?.assets.map((asset) => ({
-          id: asset.id,
-          code: asset.assetTag,
-          name: asset.name,
-          linked: linkedAssetIds.includes(asset.id),
-          onLink: () => void run({ assetId: asset.id }),
-        })),
-        assetQuery,
-        "asset",
-      )}
-    </div>
+    <Field>
+      <FieldLabel htmlFor="invoice-link-asset">Asset</FieldLabel>
+      <ItemSearchPicker
+        id="invoice-link-asset"
+        kind="asset"
+        selected={null}
+        placeholder="Choose an asset to link"
+        excludeIds={linkedAssetIds}
+        disabled={busy}
+        onPick={(hit) => void run({ assetId: hit.id as Id<"assets"> })}
+      />
+      <FieldDescription>
+        {linkedAssetIds.length > 0
+          ? `${linkedAssetIds.length} ${linkedAssetIds.length === 1 ? "asset" : "assets"} currently linked. Pick another to add it.`
+          : "Recent active assets appear immediately. Type to search by tag, serial, or name."}
+      </FieldDescription>
+    </Field>
   );
+
   const stockPane = (
-    <div className="flex flex-col gap-3">
-      <SearchInput value={stockQuery} onChange={setStockQuery} placeholder="SKU or name" className="sm:max-w-none" />
-      {results(
-        stock?.items.map((item) => ({
-          id: item.id,
-          code: item.sku,
-          name: item.name,
-          linked: linkedStockIds.includes(item.id),
-          onLink: () => void run({ stockItemId: item.id }),
-        })),
-        stockQuery,
-        "stock item",
-      )}
-    </div>
+    <Field>
+      <FieldLabel htmlFor="invoice-link-stock">Stock item</FieldLabel>
+      <ItemSearchPicker
+        id="invoice-link-stock"
+        kind="stock"
+        selected={null}
+        placeholder="Choose a stock item to link"
+        excludeIds={linkedStockIds}
+        disabled={busy}
+        onPick={(hit) => void run({ stockItemId: hit.id as Id<"stockItems"> })}
+      />
+      <FieldDescription>
+        {linkedStockIds.length > 0
+          ? `${linkedStockIds.length} stock ${linkedStockIds.length === 1 ? "item" : "items"} currently linked. Pick another to add it.`
+          : "Recent active stock items appear immediately. Type to search by SKU or name."}
+      </FieldDescription>
+    </Field>
   );
 
   if (showAssets && showStock) {

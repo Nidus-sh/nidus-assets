@@ -6,6 +6,7 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { PageSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
 import {
@@ -23,7 +24,7 @@ import {
 import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 
 type App = FunctionReturnType<typeof api.saas.list>["page"][number];
@@ -39,6 +40,7 @@ export function SaasDiscovery() {
   const [limit, setLimit] = useState(50);
   const [selected, setSelected] = useState<App>();
   const [saving, setSaving] = useState(false);
+  const [confirmStop, setConfirmStop] = useState(false);
   useEffect(() => {
     if (status === "CanLoadMore") loadMore(150);
   }, [status, loadMore]);
@@ -46,11 +48,6 @@ export function SaasDiscovery() {
   const apps = filterSaasApps(results, filter, search);
   const ready = state.asOf !== null && status === "Exhausted";
   async function toggle(enabled: boolean) {
-    if (
-      !enabled &&
-      !window.confirm("Stop daily sync and remove synced app activity? License links and review decisions will be kept.")
-    )
-      return;
     setSaving(true);
     try {
       await sync({ enabled });
@@ -66,18 +63,19 @@ export function SaasDiscovery() {
   return (
     <Page>
       <PageHeader
-        eyebrow={
-          <Link className="text-primary hover:underline" to="/discovery">
+        breadcrumbs={[
+          <Link key="discovery" className="hover:text-foreground hover:underline" to="/discovery">
             Discovery
-          </Link>
-        }
+          </Link>,
+          "SaaS apps",
+        ]}
         title="SaaS apps"
         description="Enterprise apps, OAuth consent and successful Entra sign-ins over the last 30 days."
         actions={
           state.canAdmin ? (
             <>
               {state.enabled ? (
-                <Button variant="outline" disabled={saving} onClick={() => void toggle(false)}>
+                <Button variant="outline" disabled={saving} onClick={() => setConfirmStop(true)}>
                   Turn off
                 </Button>
               ) : null}
@@ -198,6 +196,16 @@ export function SaasDiscovery() {
           </p>
         </>
       ) : null}
+      <ConfirmDialog
+        open={confirmStop}
+        onOpenChange={setConfirmStop}
+        destructive
+        busy={saving}
+        title="Stop SaaS discovery?"
+        description="Stop daily sync and remove synced app activity? License links and review decisions will be kept."
+        confirmLabel="Turn off"
+        onConfirm={() => toggle(false)}
+      />
       {selected ? (
         <AppReview
           app={selected}
@@ -289,9 +297,14 @@ function AppReview({
                   : "Linking requires Software licenses and permission to edit licenses."}
               </p>
             ) : null}
-            <Button onClick={() => void save()} disabled={busy || (licenses && !listed)}>
-              Save review
-            </Button>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={close}>
+                Cancel
+              </Button>
+              <Button type="button" onClick={() => void save()} disabled={busy || (licenses && !listed)}>
+                Save review
+              </Button>
+            </DialogFooter>
           </>
         ) : null}
       </DialogContent>

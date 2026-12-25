@@ -14,8 +14,7 @@ import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
 import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
 import { OptionSelect } from "~/components/option-select";
-import { PageHeader } from "~/components/page-kit";
-import { SwitchField } from "~/components/switch-field";
+import { Page } from "~/components/page-kit";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
@@ -33,7 +32,11 @@ function FeaturesPage() {
   const settings = useQuery(api.companyModules.settings, allowed ? {} : "skip");
 
   if (access === undefined || (allowed && settings === undefined)) {
-    return <PageSkeleton variant="settings" label="Loading features…" />;
+    return (
+      <Page narrow>
+        <PageSkeleton variant="settings" label="Loading features…" />
+      </Page>
+    );
   }
   if (!allowed || !settings) {
     return (
@@ -92,9 +95,10 @@ function FeaturesForm({
   const anyEntries = enabled.has("mileage") || enabled.has("timeLog");
 
   return (
-    <form
-      className="flex flex-col gap-6"
-      onSubmit={(event) => {
+    <Page narrow>
+      <form
+        className="flex flex-col gap-6"
+        onSubmit={(event) => {
         event.preventDefault();
         const money = readMoney(labor, "Hourly labor cost");
         if (!money.ok) {
@@ -114,15 +118,14 @@ function FeaturesForm({
           .finally(() => setBusy(false));
       }}
     >
-      <PageHeader
-        title="Features"
-        description="Turn on only what this company uses. A module that is off is hidden on the web and in the iOS app, the server refuses it, and its data is kept until you turn it back on."
-        actions={
-          <Button type="submit" disabled={busy}>
-            Save
-          </Button>
-        }
-      />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Turn on only what this company uses. Modules that are off stay hidden on web and mobile while keeping existing data safe.
+        </p>
+        <Button type="submit" disabled={busy} className="shrink-0 self-start sm:self-auto">
+          Save
+        </Button>
+      </div>
 
       {(
         [
@@ -197,12 +200,18 @@ function FeaturesForm({
             />
             <FieldDescription>New trips and totals use this unit. Saved trips keep the unit they were logged in.</FieldDescription>
           </Field>
-          <SwitchField
-            id="entries-need-project"
-            label="Trips and time must name a project"
-            checked={needProject}
-            disabled={!anyEntries || !enabled.has("projects")}
-            onCheckedChange={setNeedProject}
+          <SettingsRow
+            className="px-0 py-1"
+            htmlFor="entries-need-project"
+            title="Trips and time must name a project"
+            control={
+              <Switch
+                id="entries-need-project"
+                checked={needProject}
+                disabled={!anyEntries || !enabled.has("projects")}
+                onCheckedChange={setNeedProject}
+              />
+            }
           />
           <MoneyFields id="labor-rate" label="Hourly labor cost (optional)" value={labor} onChange={setLabor} placeholder="60.00" />
           <p className="-mt-2 text-sm text-muted-foreground">
@@ -210,6 +219,7 @@ function FeaturesForm({
           </p>
         </div>
       </SettingsSection>
-    </form>
+      </form>
+    </Page>
   );
 }

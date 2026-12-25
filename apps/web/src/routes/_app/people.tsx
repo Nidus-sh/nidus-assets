@@ -1,9 +1,9 @@
 import { FieldReports } from "~/components/record-fields";
 import { api } from "@itam/convex/api";
-import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { InlineLoading, PageSkeleton, TableSkeleton } from "~/components/loading";
 import { DirectoryPeopleList } from "~/components/directory-people-list";
 import { Initials } from "~/components/initials";
@@ -11,12 +11,15 @@ import {
   Page,
   PageHeader,
   SearchInput,
+  SortHeader,
   StatGrid,
   StatTile,
   TableFrame,
   TableMessage,
   Toolbar,
+  ariaSortFor,
   clickableRow,
+  type SortState,
 } from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
@@ -35,6 +38,7 @@ const LIFECYCLE_LABELS = {
   offboarded: "Offboarded",
 } as const;
 type Lifecycle = keyof typeof LIFECYCLE_LABELS;
+type PeopleSortKey = "name" | "department" | "status" | "assets";
 
 function PeoplePage() {
   const detail = useMatch({ from: "/_app/people/$userId", shouldThrow: false });
@@ -58,6 +62,7 @@ function PeopleList() {
   const stats = useQuery(api.people.stats, {});
   const [search, setSearch] = useState("");
   const [lifecycle, setLifecycle] = useState<Lifecycle | "">("");
+  const [sort, setSort] = useState<SortState<PeopleSortKey>>({ key: "name", direction: "asc" });
   const term = useDebounced(search.trim());
   const {
     results: visible,
@@ -70,6 +75,22 @@ function PeopleList() {
   );
   const plus = stats?.capped ? "+" : "";
   const pick = (value: Lifecycle | "") => setLifecycle((current) => (current === value ? "" : value));
+
+  const sorted = useMemo(() => {
+    const dir = sort.direction === "asc" ? 1 : -1;
+    return [...visible].sort((left, right) => {
+      switch (sort.key) {
+        case "name":
+          return left.displayName.localeCompare(right.displayName) * dir;
+        case "department":
+          return (left.department ?? "").localeCompare(right.department ?? "") * dir;
+        case "status":
+          return LIFECYCLE_LABELS[left.lifecycle].localeCompare(LIFECYCLE_LABELS[right.lifecycle]) * dir;
+        case "assets":
+          return (left.activeAssignmentCount - right.activeAssignmentCount) * dir;
+      }
+    });
+  }, [visible, sort]);
 
   return (
     <Page>
@@ -107,20 +128,36 @@ function PeopleList() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead className="hidden md:table-cell">Department</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Assets</TableHead>
+                <TableHead aria-sort={ariaSortFor(sort, "name")}>
+                  <SortHeader column="name" sort={sort} onSort={setSort}>
+                    Name
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="hidden md:table-cell" aria-sort={ariaSortFor(sort, "department")}>
+                  <SortHeader column="department" sort={sort} onSort={setSort}>
+                    Department
+                  </SortHeader>
+                </TableHead>
+                <TableHead aria-sort={ariaSortFor(sort, "status")}>
+                  <SortHeader column="status" sort={sort} onSort={setSort}>
+                    Status
+                  </SortHeader>
+                </TableHead>
+                <TableHead className="text-right" aria-sort={ariaSortFor(sort, "assets")}>
+                  <SortHeader column="assets" sort={sort} onSort={setSort} defaultDirection="desc" align="right">
+                    Assets
+                  </SortHeader>
+                </TableHead>
                 <TableHead className="w-8" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {pageStatus === "LoadingFirstPage" ? (
                 <TableSkeleton colSpan={5} label="Loading people…" />
-              ) : visible.length === 0 ? (
+              ) : sorted.length === 0 ? (
                 <TableMessage colSpan={5}>No people match these filters.</TableMessage>
               ) : (
-                visible.map((person) => (
+                sorted.map((person) => (
                   <TableRow
                     key={person.id}
                     {...clickableRow(() => void navigate({ to: "/people/$userId", params: { userId: person.id } }))}
@@ -129,7 +166,13 @@ function PeopleList() {
                       <div className="flex items-center gap-3">
                         <Initials name={person.displayName} />
                         <div className="min-w-0">
-                          <div className="truncate font-medium">{person.displayName}</div>
+                          <Link
+                            to="/people/$userId"
+                            params={{ userId: person.id }}
+                            className="block truncate font-medium hover:underline"
+                          >
+                            {person.displayName}
+                          </Link>
                           <div className="truncate text-xs text-muted-foreground">
                             {person.email ?? person.userPrincipalName ?? "—"}
                           </div>
@@ -168,7 +211,6 @@ function PeopleList() {
         ) : null}
       </div>
       <FieldReports kind="users" />
-      <FieldReports kind="directoryPeople" />
     </Page>
   );
 }

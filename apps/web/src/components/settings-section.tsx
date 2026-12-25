@@ -27,15 +27,20 @@ export function SettingsSection({
 } & Omit<HTMLAttributes<HTMLElement>, "title">) {
   return (
     <section className={cn("flex min-w-0 scroll-mt-6 flex-col gap-3", className)} {...rest}>
-      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-col gap-1">
           <h2 className="text-base font-semibold tracking-tight">{title}</h2>
           {description ? <div className="max-w-2xl text-sm text-muted-foreground [&_p+p]:mt-1">{description}</div> : null}
         </div>
-        {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+        {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
       {card || flush ? (
-        <div className={cn("min-w-0 rounded-xl border bg-card text-card-foreground", flush ? "flex flex-col divide-y overflow-hidden" : "flex flex-col gap-4 p-5")}>
+        <div
+          className={cn(
+            "min-w-0 rounded-xl border bg-card text-card-foreground",
+            flush ? "flex flex-col divide-y overflow-hidden" : "flex flex-col gap-4 p-5",
+          )}
+        >
           {children}
         </div>
       ) : (
@@ -43,6 +48,14 @@ export function SettingsSection({
       )}
     </section>
   );
+}
+
+/**
+ * Footer row for submit/reset buttons inside a `SettingsSection` card or
+ * `FieldGroup` so buttons stay naturally sized instead of stretching full width.
+ */
+export function SettingsActions({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return <div className={cn("flex flex-wrap items-center gap-2 pt-1", className)} {...props} />;
 }
 
 /**

@@ -8,7 +8,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useRef, useState, type ReactNode } from "react";
 import { useDebounced } from "~/lib/use-debounced";
 import { toast } from "sonner";
-import { ChevronDown, EyeOff, Link2, Plus, RefreshCw } from "lucide-react";
+import { ChevronDown, EyeOff, Link2, MoreHorizontal, Plus, RefreshCw, Sparkles } from "lucide-react";
 import { PageSkeleton } from "~/components/loading";
 import {
   FilterSelect,
@@ -47,9 +47,11 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "~/comp
 import { useIsMobile } from "~/hooks/use-mobile";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 
 export const Route = createFileRoute("/_app/discovery")({
+  head: () => ({ meta: [{ title: "Discovery · Nidus" }] }),
   validateSearch: (search: Record<string, unknown>): { view?: "saas" } =>
     search.view === "saas" ? { view: "saas" } : {},
   component: DiscoveryPage,
@@ -168,6 +170,12 @@ function DiscoveryQueue({
   const scoped = useScoped();
   // Only sources that are turned on and fully set up get a sync button and a status tile.
   const activeSources = EXTERNAL_SOURCES.filter((source) => queue.health[source].enabled && queue.health[source].configured);
+  const totalDevices = Object.values(queue.counts).reduce((sum, count) => sum + count, 0);
+  const triggerLoadSample = () => {
+    void loadSample({})
+      .then(() => toast.success("Sample devices loaded. No assets were created."))
+      .catch((error: unknown) => toast.error(readConvexError(error, "Sample sync failed.")));
+  };
   const syncButtons = canAdmin ? (
     <>
       {activeSources.map((source) => (
@@ -189,35 +197,43 @@ function DiscoveryQueue({
     </>
   ) : null;
 
+  const statCols = Math.min(4, Math.max(2, 2 + activeSources.length)) as 2 | 3 | 4;
+
   return (
     <Page>
       <PageHeader
         title="Discovery"
-        description="Devices your MDM and RMM tools report (Intune, Datto, Jamf, Kandji, Google Workspace). Nothing becomes an official asset until someone approves it."
+        description="Devices reported by your MDM and RMM tools. Nothing becomes an asset until someone approves it."
         actions={
           <>
-            {!scoped ? <Button asChild variant="outline"><Link to="/discovery" search={{ view: "saas" }}>SaaS apps</Link></Button> : null}
-            {canApprove && queue.sampleSyncAllowed ? (
-              <Tip label="Load demo devices to try the review flow. No assets are created.">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    void loadSample({})
-                      .then(() => toast.success("Sample devices loaded. No assets were created."))
-                      .catch((error: unknown) => toast.error(readConvexError(error, "Sample sync failed.")));
-                  }}
-                >
-                  Load sample devices
-                </Button>
-              </Tip>
+            {!scoped ? (
+              <Button asChild variant="outline">
+                <Link to="/discovery" search={{ view: "saas" }}>
+                  SaaS apps
+                </Link>
+              </Button>
             ) : null}
             {syncButtons}
+            {canApprove && queue.sampleSyncAllowed ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="outline" size="icon" aria-label="More actions">
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={triggerLoadSample}>
+                    <Sparkles />
+                    Load sample devices
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
           </>
         }
       />
 
-      <StatGrid>
+      <StatGrid cols={statCols}>
         <StatTile
           label="Waiting for review"
           value={queue.counts.new + queue.counts.proposed}
@@ -255,7 +271,7 @@ function DiscoveryQueue({
       ) : null}
 
       <Tabs value={bucket} onValueChange={(value) => onBucket(value as Bucket)} className="gap-4">
-        <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
+        <TabsList>
           {BUCKETS.map(([value, label]) => (
             <TabsTrigger key={value} value={value}>
               {label}
@@ -313,13 +329,22 @@ function DiscoveryQueue({
             <TableBody>
               {queue.candidates.length === 0 ? (
                 <TableMessage colSpan={5}>
-                  {filtering
-                    ? "No devices in this queue match the search and filters."
-                    : queue.sampleSyncAllowed
-                    ? "Nothing here. Load sample devices to review matches without connecting a source."
-                    : activeSources.length === 0
-                    ? "No device source is set up yet. An admin can connect one under Administration → Integrations."
-                    : "Nothing in this queue. Hourly sync fills it."}
+                  {filtering ? (
+                    "No devices in this queue match the search and filters."
+                  ) : queue.sampleSyncAllowed && canApprove && totalDevices === 0 ? (
+                    <div className="flex flex-col items-center gap-3">
+                      <span>Nothing here yet. Load sample devices to try the review flow without connecting a source.</span>
+                      <Button type="button" variant="outline" size="sm" onClick={triggerLoadSample}>
+                        Load sample devices
+                      </Button>
+                    </div>
+                  ) : queue.sampleSyncAllowed ? (
+                    "Nothing in this queue."
+                  ) : activeSources.length === 0 ? (
+                    "No device source is set up yet. An admin can connect one under Administration → Integrations."
+                  ) : (
+                    "Nothing in this queue. Hourly sync fills it."
+                  )}
                 </TableMessage>
               ) : (
                 queue.candidates.map((candidate) => (

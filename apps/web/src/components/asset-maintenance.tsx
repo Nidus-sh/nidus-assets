@@ -22,6 +22,7 @@ import { FileSignature, HandCoins, Recycle, TabletSmartphone, Wrench } from "luc
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { CheckField } from "~/components/check-field";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { costToMinor } from "~/components/license-form";
 import { TableBlockSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
@@ -158,8 +159,8 @@ export function AssetMaintenance({ assetId }: { assetId: Id<"assets"> }) {
         }
       >
         {disposal ? (
-          <div className="flex flex-col gap-3 rounded-lg border p-4">
-            <DetailList items={disposalDetailItems(disposal, receiptsEnabled)} />
+          <div className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+            <DetailList bare items={disposalDetailItems(disposal, receiptsEnabled)} />
             {canDispose ? (
               <div className="flex flex-wrap items-center gap-2">
                 {canSendSaleReceipt ? (
@@ -168,20 +169,34 @@ export function AssetMaintenance({ assetId }: { assetId: Id<"assets"> }) {
                     Send sale receipt
                   </Button>
                 ) : null}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={hasSignedSaleReceipt}
-                  title={hasSignedSaleReceipt ? "Revoke the signed sale receipt before undoing this disposal." : undefined}
-                  onClick={() =>
-                    void undo({ disposalId: disposal.id })
-                      .then(() => toast.success("Disposal removed; the asset has its earlier status again."))
-                      .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not undo the disposal.")))
+                <ConfirmDialog
+                  trigger={
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={hasSignedSaleReceipt}
+                      title={
+                        hasSignedSaleReceipt ? "Revoke the signed sale receipt before undoing this disposal." : undefined
+                      }
+                    >
+                      Undo disposal
+                    </Button>
                   }
-                >
-                  Undo disposal
-                </Button>
+                  title="Undo disposal?"
+                  description="This removes the disposal record and restores the asset to its earlier status. Audit history is kept."
+                  confirmLabel="Undo disposal"
+                  destructive
+                  onConfirm={async () => {
+                    try {
+                      await undo({ disposalId: disposal.id });
+                      toast.success("Disposal removed; the asset has its earlier status again.");
+                    } catch (caught: unknown) {
+                      toast.error(readConvexError(caught, "Could not undo the disposal."));
+                      return false;
+                    }
+                  }}
+                />
                 {hasSignedSaleReceipt ? (
                   <span className="text-xs text-muted-foreground">Revoke the signed sale receipt before undoing this disposal.</span>
                 ) : null}
@@ -625,7 +640,13 @@ function Dispose({
             <>
               <Field>
                 <FieldLabel htmlFor="dispose-buyer-person">Person</FieldLabel>
-                <PersonPicker id="dispose-buyer-person" value={buyerPerson} onChange={setBuyerPerson} placeholder="Select a person" />
+                <PersonPicker
+                  id="dispose-buyer-person"
+                  value={buyerPerson}
+                  clearable
+                  onChange={setBuyerPerson}
+                  placeholder="Select a person"
+                />
                 {lastHolderPerson && buyerPerson?.key !== lastHolderPerson.key ? (
                   <FieldDescription>
                     <button

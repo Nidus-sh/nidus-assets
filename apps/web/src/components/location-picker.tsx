@@ -1,4 +1,4 @@
-import { Check, ChevronsUpDown, Plus } from "lucide-react";
+import { Check, ChevronDown, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
@@ -110,7 +110,7 @@ export function LocationCombobox({
               <span className="truncate text-xs text-muted-foreground">{triggerDetail}</span>
             ) : null}
           </span>
-          <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
+          <ChevronDown className="size-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-(--radix-popover-trigger-width) min-w-64 p-0" align="start">

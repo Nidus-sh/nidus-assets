@@ -1,12 +1,11 @@
 import { Kits } from "~/components/kits";
 import { useFeature } from "~/lib/features";
 import { FieldReports } from "~/components/record-fields";
-import { useStockFields } from "~/components/stock-fields";
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
-import { readConvexError, stockLevel } from "@itam/shared";
+import { stockLevel } from "@itam/shared";
 import { createFileRoute, Link, Outlet, redirect, useMatch, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { ArrowLeftRight, ChevronRight, FileDown, FileUp, PackagePlus } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -14,16 +13,29 @@ import { BlockSkeleton, TableSkeleton } from "~/components/loading";
 import { ScopeNotice, useScoped } from "~/components/scope-notice";
 import { DiscrepancyReview } from "~/components/discrepancy-review";
 import { OfflineCountPanel } from "~/components/offline-count-panel";
-import { FilterSelect, PageHeader, SearchInput, StatGrid, StatTile, formatWhen } from "~/components/page-kit";
+import {
+  FilterSelect,
+  Page,
+  PageHeader,
+  SearchInput,
+  Section,
+  SortHeader,
+  StatGrid,
+  StatTile,
+  TableFrame,
+  TableMessage,
+  Toolbar,
+  ariaSortFor,
+  clickableRow,
+  formatWhen,
+  type SortState,
+} from "~/components/page-kit";
+import { CreateStockItemDialog } from "~/components/stock-create-form";
 import { LevelBadge } from "~/components/stock-level";
-import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
 import { StockTransferForm } from "~/components/stock-transfer-form";
-import { CategoryPicker } from "~/components/catalog-pickers";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
-import { Field, FieldLabel } from "~/components/ui/field";
-import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 
@@ -40,12 +52,15 @@ export const Route = createFileRoute("/_app/inventory")({
 });
 
 type StockFilter = "all" | "low" | "out";
+type StockSortKey = "sku" | "name" | "category" | "locations" | "reorder" | "onHand";
 type StockRow = {
   id: string;
   sku: string;
   name: string;
   unit: string;
+  description: string | null;
   categoryName: string | null;
+  conditionLabel: string | null;
   onHand: number;
   locationCount: number;
   reorderPoint: number | null;
@@ -97,12 +112,12 @@ function InventoryPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <Page>
       <PageHeader
         title="Inventory"
         description="Consumables and spares, counted by location."
         actions={
-          <div className="flex flex-wrap gap-2">
+          <>
             {scoped ? null : (
               <Button asChild variant="outline">
                 <Link to="/exports" search={{ kind: "stock" }}>
@@ -136,7 +151,7 @@ function InventoryPage() {
                 </Button>
               </>
             ) : null}
-          </div>
+          </>
         }
       />
       <ScopeNotice />
@@ -162,7 +177,7 @@ function InventoryPage() {
       </StatGrid>
 
       <Tabs value={tab} onValueChange={setTab} className="gap-4">
-        <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
+        <TabsList>
           <TabsTrigger value="stock">Stock</TabsTrigger>
           {showKits ? <TabsTrigger value="kits">Kits</TabsTrigger> : null}
           <TabsTrigger value="review">
@@ -177,7 +192,7 @@ function InventoryPage() {
           <TabsTrigger value="activity">Activity</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="stock">
+        <TabsContent value="stock" className="flex flex-col gap-6">
           <StockTable
             rows={rows}
             loading={items === undefined}
@@ -186,6 +201,7 @@ function InventoryPage() {
             onFilterChange={setFilter}
             onOpen={openItem}
           />
+          <FieldReports kind="stockItems" />
         </TabsContent>
 
         {showKits ? <TabsContent value="kits"><Kits /></TabsContent> : null}
@@ -205,15 +221,21 @@ function InventoryPage() {
         </TabsContent>
       </Tabs>
 
-      <Dialog open={creating} onOpenChange={setCreating}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>New stock item</DialogTitle>
-            <DialogDescription>Starts at zero. Record a receipt to add units.</DialogDescription>
-          </DialogHeader>
-          <CreateStockForm defaultReorderPoint={items?.defaultReorderPoint ?? null} onCreated={() => setCreating(false)} />
-        </DialogContent>
-      </Dialog>
+      <CreateStockItemDialog
+        open={creating}
+        onOpenChange={setCreating}
+        defaultReorderPoint={items?.defaultReorderPoint ?? null}
+        suppressToast
+        onCreated={({ stockItemId, sku }) => {
+          setCreating(false);
+          toast.success(`${sku} created`, {
+            action: {
+              label: "Open",
+              onClick: () => openItem(stockItemId),
+            },
+          });
+        }}
+      />
 
       <Dialog open={transferring} onOpenChange={setTransferring}>
         <DialogContent className="sm:max-w-2xl">
@@ -226,8 +248,7 @@ function InventoryPage() {
           {items && locations ? <StockTransferForm embedded items={items.items} locations={locations.locations} /> : null}
         </DialogContent>
       </Dialog>
-      <FieldReports kind="stockItems" />
-    </div>
+    </Page>
   );
 }
 
@@ -249,21 +270,70 @@ function StockTable({
 }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
+  const [sort, setSort] = useState<SortState<StockSortKey>>({ key: "sku", direction: "asc" });
   const categories = useMemo(
     () => [...new Set(rows.map((row) => row.categoryName).filter((name): name is string => Boolean(name)))].sort(),
     [rows],
   );
-  const term = query.trim().toLowerCase();
-  const visible = rows
-    .filter((row) => (filter === "all" ? true : stockLevel(row.onHand, row.effectiveReorderPoint) === filter))
-    .filter((row) => (category === "all" ? true : row.categoryName === category))
-    .filter((row) => !term || row.sku.toLowerCase().includes(term) || row.name.toLowerCase().includes(term))
-    .sort((left, right) => left.sku.localeCompare(right.sku));
+  const visible = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    const factor = sort.direction === "asc" ? 1 : -1;
+    const compareText = (left: string | null | undefined, right: string | null | undefined) => {
+      const a = (left ?? "").trim();
+      const b = (right ?? "").trim();
+      if (!a && !b) return 0;
+      if (!a) return 1;
+      if (!b) return -1;
+      return a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }) * factor;
+    };
+    return rows
+      .filter((row) => (filter === "all" ? true : stockLevel(row.onHand, row.effectiveReorderPoint) === filter))
+      .filter((row) => (category === "all" ? true : row.categoryName === category))
+      .filter(
+        (row) =>
+          !term ||
+          row.sku.toLowerCase().includes(term) ||
+          row.name.toLowerCase().includes(term) ||
+          (row.categoryName ?? "").toLowerCase().includes(term) ||
+          (row.description ?? "").toLowerCase().includes(term) ||
+          (row.conditionLabel ?? "").toLowerCase().includes(term),
+      )
+      .sort((left, right) => {
+        let diff = 0;
+        switch (sort.key) {
+          case "sku":
+            diff = compareText(left.sku, right.sku);
+            break;
+          case "name":
+            diff = compareText(left.name, right.name);
+            break;
+          case "category":
+            diff = compareText(left.categoryName, right.categoryName);
+            break;
+          case "locations":
+            diff = (left.locationCount - right.locationCount) * factor;
+            break;
+          case "reorder":
+            diff = (left.effectiveReorderPoint - right.effectiveReorderPoint) * factor;
+            break;
+          case "onHand":
+            diff = (left.onHand - right.onHand) * factor;
+            break;
+        }
+        if (diff !== 0) return diff;
+        return left.sku.localeCompare(right.sku, undefined, { sensitivity: "base", numeric: true });
+      });
+  }, [rows, filter, category, query, sort]);
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchInput value={query} onChange={setQuery} placeholder="Search SKU, name, or details" label="Search stock" />
+      <Toolbar>
+        <SearchInput
+          value={query}
+          onChange={setQuery}
+          placeholder="Search SKU, name, category, or description"
+          label="Search stock"
+        />
         <FilterSelect
           ariaLabel="Category"
           value={category}
@@ -280,17 +350,41 @@ function StockTable({
             { value: "out", label: "Out of stock" },
           ]}
         />
-      </div>
-      <div className="rounded-lg border">
+      </Toolbar>
+      <TableFrame>
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>SKU</TableHead>
-              <TableHead>Item</TableHead>
-              <TableHead className="hidden md:table-cell">Category</TableHead>
-              <TableHead className="hidden sm:table-cell text-right">Locations</TableHead>
-              <TableHead className="hidden lg:table-cell text-right">Reorder at</TableHead>
-              <TableHead className="text-right">On hand</TableHead>
+              <TableHead aria-sort={ariaSortFor(sort, "sku")}>
+                <SortHeader column="sku" sort={sort} onSort={setSort}>
+                  SKU
+                </SortHeader>
+              </TableHead>
+              <TableHead aria-sort={ariaSortFor(sort, "name")}>
+                <SortHeader column="name" sort={sort} onSort={setSort}>
+                  Item
+                </SortHeader>
+              </TableHead>
+              <TableHead className="hidden md:table-cell" aria-sort={ariaSortFor(sort, "category")}>
+                <SortHeader column="category" sort={sort} onSort={setSort}>
+                  Category
+                </SortHeader>
+              </TableHead>
+              <TableHead className="hidden sm:table-cell text-right" aria-sort={ariaSortFor(sort, "locations")}>
+                <SortHeader column="locations" sort={sort} onSort={setSort} align="right" defaultDirection="desc">
+                  Locations
+                </SortHeader>
+              </TableHead>
+              <TableHead className="hidden lg:table-cell text-right" aria-sort={ariaSortFor(sort, "reorder")}>
+                <SortHeader column="reorder" sort={sort} onSort={setSort} align="right" defaultDirection="desc">
+                  Reorder at
+                </SortHeader>
+              </TableHead>
+              <TableHead className="text-right" aria-sort={ariaSortFor(sort, "onHand")}>
+                <SortHeader column="onHand" sort={sort} onSort={setSort} align="right" defaultDirection="desc">
+                  On hand
+                </SortHeader>
+              </TableHead>
               <TableHead className="w-8" />
             </TableRow>
           </TableHeader>
@@ -298,27 +392,30 @@ function StockTable({
             {loading ? (
               <TableSkeleton colSpan={7} label="Loading stock…" />
             ) : visible.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
-                  {rows.length === 0 ? "No stock items yet." : "Nothing matches these filters."}
-                </TableCell>
-              </TableRow>
+              <TableMessage colSpan={7}>
+                {rows.length === 0 ? "No stock items yet." : "Nothing matches these filters."}
+              </TableMessage>
             ) : (
               visible.map((row) => (
-                <TableRow
-                  key={row.id}
-                  className="cursor-pointer"
-                  tabIndex={0}
-                  onClick={() => onOpen(row.id)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      onOpen(row.id);
-                    }
-                  }}
-                >
-                  <TableCell className="font-mono text-xs">{row.sku}</TableCell>
-                  <TableCell className="max-w-[16rem] truncate font-medium">{row.name}</TableCell>
+                <TableRow key={row.id} {...clickableRow(() => onOpen(row.id))}>
+                  <TableCell className="font-mono text-xs">
+                    <Link
+                      to="/inventory/$itemId"
+                      params={{ itemId: row.id }}
+                      className="font-mono text-xs font-medium text-foreground underline-offset-4 hover:underline"
+                    >
+                      {row.sku}
+                    </Link>
+                  </TableCell>
+                  <TableCell className="max-w-[16rem] truncate font-medium">
+                    <Link
+                      to="/inventory/$itemId"
+                      params={{ itemId: row.id }}
+                      className="underline-offset-4 hover:underline"
+                    >
+                      {row.name}
+                    </Link>
+                  </TableCell>
                   <TableCell className="hidden text-muted-foreground md:table-cell">{row.categoryName ?? "—"}</TableCell>
                   <TableCell className="hidden text-right tabular-nums text-muted-foreground sm:table-cell">
                     {row.locationCount}
@@ -345,7 +442,7 @@ function StockTable({
             )}
           </TableBody>
         </Table>
-      </div>
+      </TableFrame>
       {capped ? <p className="text-sm text-muted-foreground">Showing the first items. Search to narrow the list.</p> : null}
     </div>
   );
@@ -354,16 +451,15 @@ function StockTable({
 function CountSessions() {
   const sessions = useQuery(api.counts.list, {});
   return (
-    <section className="flex flex-col gap-3">
-      <div>
-        <h2 className="text-sm font-medium">Synced counts</h2>
-        <p className="text-sm text-muted-foreground">Counts record variances. On-hand changes only when an adjustment is approved in Review.</p>
-      </div>
-      <div className="rounded-lg border p-4">
+    <Section
+      title="Synced counts"
+      description="Counts record variances. On-hand changes only when an adjustment is approved in Review."
+    >
+      <TableFrame>
         {sessions === undefined ? (
-          <BlockSkeleton bordered={false} lines={2} label="Loading counts…" />
-        ) : sessions.sessions.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No synced counts yet.</p>
+          <div className="p-4">
+            <BlockSkeleton bordered={false} lines={2} label="Loading counts…" />
+          </div>
         ) : (
           <Table>
             <TableHeader>
@@ -375,21 +471,25 @@ function CountSessions() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {sessions.sessions.map((session) => (
-                <TableRow key={session.id}>
-                  <TableCell className="font-mono text-xs">{session.clientSessionKey}</TableCell>
-                  <TableCell className="capitalize">{session.status}</TableCell>
-                  <TableCell>{session.startedByName}</TableCell>
-                  <TableCell className="text-right text-muted-foreground">
-                    {formatWhen(session.syncedAt ?? session.openedAt)}
-                  </TableCell>
-                </TableRow>
-              ))}
+              {sessions.sessions.length === 0 ? (
+                <TableMessage colSpan={4}>No synced counts yet.</TableMessage>
+              ) : (
+                sessions.sessions.map((session) => (
+                  <TableRow key={session.id}>
+                    <TableCell className="font-mono text-xs">{session.clientSessionKey}</TableCell>
+                    <TableCell className="capitalize">{session.status}</TableCell>
+                    <TableCell>{session.startedByName}</TableCell>
+                    <TableCell className="text-right text-muted-foreground">
+                      {formatWhen(session.syncedAt ?? session.openedAt)}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
             </TableBody>
           </Table>
         )}
-      </div>
-    </section>
+      </TableFrame>
+    </Section>
   );
 }
 
@@ -433,7 +533,7 @@ function ActivityTable() {
   }
   rows.sort((left, right) => right.at - left.at);
   return (
-    <div className="rounded-lg border">
+    <TableFrame>
       <Table>
         <TableHeader>
           <TableRow>
@@ -448,11 +548,7 @@ function ActivityTable() {
           {activity === undefined ? (
             <TableSkeleton colSpan={5} label="Loading activity…" />
           ) : rows.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
-                No transfers or adjustments yet.
-              </TableCell>
-            </TableRow>
+            <TableMessage colSpan={5}>No transfers or adjustments yet.</TableMessage>
           ) : (
             rows.map((row) => (
               <TableRow key={`${row.kind}-${row.id}`}>
@@ -468,112 +564,6 @@ function ActivityTable() {
           )}
         </TableBody>
       </Table>
-    </div>
-  );
-}
-
-function CreateStockForm({
-  defaultReorderPoint,
-  onCreated,
-}: {
-  defaultReorderPoint: number | null;
-  onCreated: () => void;
-}) {
-  const create = useMutation(api.stock.create);
-  const categories = useQuery(api.categories.list, {});
-  const stockCategories = (categories?.categories ?? []).filter((row) => !row.isArchived && row.kind !== "asset");
-  const [categoryId, setCategoryId] = useState("");
-  const custom = useStockFields(categoryId);
-  const [sku, setSku] = useState("");
-  const [name, setName] = useState("");
-  const [unit, setUnit] = useState("each");
-  const [reorderPoint, setReorderPoint] = useState("");
-  const [unitCost, setUnitCost] = useState(() => moneyDraft(null, null));
-  const [busy, setBusy] = useState(false);
-  const reorderTrimmed = reorderPoint.trim();
-  const reorderInvalid = reorderTrimmed !== "" && !/^\d+$/.test(reorderTrimmed);
-  return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (reorderInvalid) return;
-        const cost = readMoney(unitCost, "Unit cost");
-        if (!cost.ok) {
-          toast.error(cost.error);
-          return;
-        }
-        const result = custom.read();
-        if (!result.ok) {
-          toast.error(result.error);
-          return;
-        }
-        setBusy(true);
-        void create({
-          customFields: result.values,
-          sku,
-          name,
-          ...(unit.trim() ? { unit: unit.trim() } : {}),
-          ...(categoryId ? { categoryId: categoryId as never } : {}),
-          ...(reorderTrimmed ? { reorderPoint: Number(reorderTrimmed) } : {}),
-          ...(cost.value ? { unitCostMinor: cost.value.minor, unitCurrency: cost.value.currency } : {}),
-        })
-          .then(() => {
-            toast.success("Stock item created");
-            onCreated();
-          })
-          .catch((error: unknown) => toast.error(readConvexError(error, "Could not create the item.")))
-          .finally(() => setBusy(false));
-      }}
-    >
-      <div className="grid gap-4 sm:grid-cols-[10rem_1fr]">
-        <Field>
-          <FieldLabel htmlFor="sku">SKU</FieldLabel>
-          <Input id="sku" value={sku} onChange={(event) => setSku(event.target.value)} placeholder="CBL-USBC-1M" required />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="stock-name">Name</FieldLabel>
-          <Input id="stock-name" value={name} onChange={(event) => setName(event.target.value)} required />
-        </Field>
-      </div>
-      <Field>
-        <FieldLabel htmlFor="stock-category">Category</FieldLabel>
-        <CategoryPicker
-          id="stock-category"
-          kind="stock"
-          value={categoryId}
-          onValueChange={setCategoryId}
-          placeholder="None"
-          noneLabel="None"
-          categories={stockCategories}
-        />
-      </Field>
-      {custom.controls}
-      <div className="grid gap-4 sm:grid-cols-[10rem_10rem]">
-        <Field>
-          <FieldLabel htmlFor="stock-unit">Unit</FieldLabel>
-          <Input id="stock-unit" value={unit} onChange={(event) => setUnit(event.target.value)} placeholder="each" />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="stock-reorder">Reorder at</FieldLabel>
-          <Input
-            id="stock-reorder"
-            inputMode="numeric"
-            value={reorderPoint}
-            aria-invalid={reorderInvalid || undefined}
-            onChange={(event) => setReorderPoint(event.target.value)}
-            placeholder={defaultReorderPoint === null ? "Default" : `Default (${defaultReorderPoint})`}
-          />
-        </Field>
-      </div>
-      <div className="sm:max-w-[20.75rem]">
-        <MoneyFields id="stock-cost" label="Unit cost (optional)" value={unitCost} onChange={setUnitCost} placeholder="12.99" />
-      </div>
-      <div className="flex justify-end">
-        <Button type="submit" disabled={busy || reorderInvalid}>
-          Create item
-        </Button>
-      </div>
-    </form>
+    </TableFrame>
   );
 }

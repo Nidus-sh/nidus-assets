@@ -1,12 +1,13 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { LIFECYCLE_KINDS, LIFECYCLE_KIND_LABELS, readConvexError, type LifecycleKind } from "@itam/shared";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { ChevronRight, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { CheckField } from "~/components/check-field";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { PageSkeleton, TableSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
 import { Page, PageHeader, Section, TableFrame, TableMessage, Toolbar, clickableRow } from "~/components/page-kit";
@@ -86,7 +87,13 @@ function Checklists() {
               listed.checklists.map((row) => (
                 <TableRow key={row.id} {...clickableRow(() => void navigate({ to: "/lifecycle/$checklistId", params: { checklistId: row.id } }))}>
                   <TableCell>
-                    <div className="font-medium">{row.personName}</div>
+                    <Link
+                      to="/lifecycle/$checklistId"
+                      params={{ checklistId: row.id }}
+                      className="block font-medium hover:underline"
+                    >
+                      {row.personName}
+                    </Link>
                     {row.personStatus && row.personStatus !== "active" ? (
                       <ToneBadge tone="muted">{row.personStatus === "departed" ? "Left the directory" : "Disabled"}</ToneBadge>
                     ) : null}
@@ -239,7 +246,7 @@ function StartChecklist({ templates, onDone }: { templates: Template[]; onDone: 
       </ToggleGroup>
       <Field>
         <FieldLabel htmlFor="lifecycle-person">Person</FieldLabel>
-        <PersonPicker id="lifecycle-person" value={person} onChange={setPerson} />
+        <PersonPicker id="lifecycle-person" directoryOnly clearable value={person} onChange={setPerson} />
       </Field>
       <Field>
         <FieldLabel htmlFor="lifecycle-template">Template</FieldLabel>
@@ -333,20 +340,27 @@ function TemplateForm({ template, onDone }: { template: Template | null; onDone:
       <CheckField id="template-auto" label="Start automatically from directory sync" checked={autoStart} onCheckedChange={setAutoStart} />
       <div className="flex justify-between gap-2">
         {template ? (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() =>
-              void archive({ templateId: template.id })
-                .then(() => {
-                  toast.success("Template removed.");
-                  onDone();
-                })
-                .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not remove the template.")))
+          <ConfirmDialog
+            trigger={
+              <Button type="button" variant="ghost" disabled={pending}>
+                Remove template
+              </Button>
             }
-          >
-            Remove template
-          </Button>
+            title={`Remove “${template.name}”?`}
+            description="Existing checklists stay intact, and this template will no longer be available for new checklists."
+            confirmLabel="Remove template"
+            destructive
+            onConfirm={async () => {
+              try {
+                await archive({ templateId: template.id });
+                toast.success("Template removed.");
+                onDone();
+              } catch (caught: unknown) {
+                toast.error(readConvexError(caught, "Could not remove the template."));
+                return false;
+              }
+            }}
+          />
         ) : (
           <span />
         )}

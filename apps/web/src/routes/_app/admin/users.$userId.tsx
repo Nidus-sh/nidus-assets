@@ -4,14 +4,15 @@ import type { Id } from "@itam/convex/dataModel";
 import { ROLE_DETAILS, ROLE_KEYS, readConvexError, type RoleKey } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ChevronRight, Pencil } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { BlockSkeleton, PageSkeleton } from "~/components/loading";
 import { EditNameDialog } from "~/components/edit-name-dialog";
 import { Initials } from "~/components/initials";
 import { OptionSelect } from "~/components/option-select";
-import { Page, PageHeader, Section } from "~/components/page-kit";
+import { Page, PageHeader } from "~/components/page-kit";
+import { SettingsActions, SettingsSection } from "~/components/settings-section";
 import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -19,6 +20,7 @@ import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
 
 export const Route = createFileRoute("/_app/admin/users/$userId")({
+  head: () => ({ meta: [{ title: "User · Nidus" }] }),
   component: UserPage,
 });
 
@@ -44,7 +46,11 @@ function UserPage() {
     );
   }
   if (data === undefined) {
-    return <PageSkeleton variant="settings" label="Loading person…" />;
+    return (
+      <Page narrow>
+        <PageSkeleton variant="settings" label="Loading person…" />
+      </Page>
+    );
   }
   const { user } = data;
   // SSO-only once the add-on is enabled and a directory is configured;
@@ -53,16 +59,14 @@ function UserPage() {
   const isAdmin = user.roles.some((row) => row.key === "admin");
 
   return (
-    <Page>
+    <Page narrow>
       <PageHeader
-        eyebrow={
-          <span className="flex items-center gap-1">
-            <Link to="/admin/users" className="hover:text-foreground hover:underline">
-              Users
-            </Link>
-            <ChevronRight className="size-3" />
-          </span>
-        }
+        breadcrumbs={[
+          <Link key="users" to="/admin/users" className="hover:text-foreground hover:underline">
+            Users
+          </Link>,
+          user.displayName,
+        ]}
         title={
           <span className="flex items-center gap-3">
             <Initials name={user.displayName} className="size-10 text-sm" />
@@ -124,29 +128,27 @@ function UserPage() {
 function RoleSection({ userId, roles, sso }: { userId: Id<"users">; roles: Array<{ key: string; source: string }>; sso: boolean }) {
   const setRole = useMutation(api.companyUsers.setUserRole);
   return (
-    <Section title="Role" description={sso ? "Set by Entra group mappings." : "What this person can see and do."}>
-      <div className="flex-1 rounded-lg border p-4">
-        {sso ? (
-          <div className="flex flex-wrap gap-1">
-            {roles.length === 0 ? <ToneBadge tone="muted">No role</ToneBadge> : null}
-            {roles.map((row) => (
-              <ToneBadge key={`${row.key}-${row.source}`}>{roleName(row.key)}</ToneBadge>
-            ))}
-          </div>
-        ) : (
-          <OptionSelect
-            ariaLabel="Role"
-            value={roles[0]?.key ?? "viewer"}
-            onValueChange={(value) => {
-              void setRole({ userId, roleKey: value as RoleKey })
-                .then(() => toast.success("Role saved"))
-                .catch((error: unknown) => toast.error(readConvexError(error, "Role failed")));
-            }}
-            options={roleOptions}
-          />
-        )}
-      </div>
-    </Section>
+    <SettingsSection card title="Role" description={sso ? "Set by Entra group mappings." : "What this person can see and do."}>
+      {sso ? (
+        <div className="flex flex-wrap gap-1">
+          {roles.length === 0 ? <ToneBadge tone="muted">No role</ToneBadge> : null}
+          {roles.map((row) => (
+            <ToneBadge key={`${row.key}-${row.source}`}>{roleName(row.key)}</ToneBadge>
+          ))}
+        </div>
+      ) : (
+        <OptionSelect
+          ariaLabel="Role"
+          value={roles[0]?.key ?? "viewer"}
+          onValueChange={(value) => {
+            void setRole({ userId, roleKey: value as RoleKey })
+              .then(() => toast.success("Role saved"))
+              .catch((error: unknown) => toast.error(readConvexError(error, "Role failed")));
+          }}
+          options={roleOptions}
+        />
+      )}
+    </SettingsSection>
   );
 }
 
@@ -172,7 +174,8 @@ function LocationScopeSection({ userId, saved, isAdmin }: { userId: Id<"users">;
       return next;
     });
   return (
-    <Section
+    <SettingsSection
+      card
       title="Locations"
       description={
         isAdmin
@@ -186,12 +189,12 @@ function LocationScopeSection({ userId, saved, isAdmin }: { userId: Id<"users">;
       }
     >
       {locations === undefined ? (
-        <BlockSkeleton lines={6} label="Loading locations…" />
+        <BlockSkeleton bordered={false} lines={6} label="Loading locations…" />
       ) : rows.length === 0 && archivedSaved.length === 0 ? (
         <p className="text-sm text-muted-foreground">No locations yet.</p>
       ) : (
         // One block per top-level location, flowed into columns on wide screens.
-        <div className="columns-1 gap-6 rounded-lg border p-3 sm:columns-2 xl:columns-3">
+        <div className="columns-1 gap-6 sm:columns-2 xl:columns-3">
           {groupByRoot([...rows, ...archivedSaved]).map((group) => (
             <div key={group[0]!.id} className="mb-3 break-inside-avoid">
               {group.map((location) => {
@@ -214,7 +217,7 @@ function LocationScopeSection({ userId, saved, isAdmin }: { userId: Id<"users">;
           ))}
         </div>
       )}
-      <div className="flex items-center gap-2">
+      <SettingsActions>
         <Button
           type="button"
           disabled={!dirty || saving}
@@ -239,8 +242,8 @@ function LocationScopeSection({ userId, saved, isAdmin }: { userId: Id<"users">;
             Clear
           </Button>
         ) : null}
-      </div>
-    </Section>
+      </SettingsActions>
+    </SettingsSection>
   );
 }
 
@@ -274,7 +277,8 @@ function SignInSection({
   const [sending, setSending] = useState(false);
   const [password, setPassword] = useState("");
   return (
-    <Section
+    <SettingsSection
+      card
       title="Sign-in"
       description={
         !hasPassword
@@ -297,36 +301,35 @@ function SignInSection({
         ) : null
       }
     >
-      <div className="flex flex-1 flex-col gap-3 rounded-lg border p-4">
-        <form
-          className="flex gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void resetPassword({ userId, password })
-              .then(() => {
-                toast.success("Password reset");
-                setPassword("");
-              })
-              .catch((error: unknown) => toast.error(readConvexError(error, "Reset failed")));
-          }}
-        >
-          <Input
-            type="password"
-            aria-label="New password"
-            placeholder="New password (12+ characters)"
-            autoComplete="new-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-          <Button type="submit" variant="outline" disabled={password.length < 12}>
-            Reset
-          </Button>
-        </form>
-        {hasPassword && emailReady ? (
+      <form
+        className="flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void resetPassword({ userId, password })
+            .then(() => {
+              toast.success("Password reset");
+              setPassword("");
+            })
+            .catch((error: unknown) => toast.error(readConvexError(error, "Reset failed")));
+        }}
+      >
+        <Input
+          type="password"
+          aria-label="New password"
+          placeholder="New password (12+ characters)"
+          autoComplete="new-password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+        <Button type="submit" variant="outline" disabled={password.length < 12}>
+          Reset
+        </Button>
+      </form>
+      {hasPassword && emailReady ? (
+        <SettingsActions className="pt-0">
           <Button
             type="button"
             variant="outline"
-            className="self-start"
             disabled={sending}
             onClick={() => {
               setSending(true);
@@ -338,8 +341,8 @@ function SignInSection({
           >
             {sending ? "Sending…" : invitePending ? "Resend invite" : "Or email them a reset link"}
           </Button>
-        ) : null}
-      </div>
-    </Section>
+        </SettingsActions>
+      ) : null}
+    </SettingsSection>
   );
 }

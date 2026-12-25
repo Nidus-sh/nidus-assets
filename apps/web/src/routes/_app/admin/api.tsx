@@ -4,23 +4,25 @@ import type { Id } from "@itam/convex/dataModel";
 import { API_READ_SCOPES, API_SCOPES, API_SCOPE_LABELS, WEBHOOK_EVENTS, readConvexError, type ApiScope } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { Copy, KeyRound, Plus, Send, Trash2, Webhook } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, Copy, KeyRound, Plus, Send, Trash2, Webhook } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { CheckField } from "~/components/check-field";
-import { PageSkeleton } from "~/components/loading";
-import { PageHeader, TableFrame, TableMessage, formatWhen } from "~/components/page-kit";
+import { ConfirmDialog } from "~/components/confirm-dialog";
+import { BlockSkeleton, PageSkeleton, TableSkeleton } from "~/components/loading";
+import { Page, TableFrame, TableMessage, formatWhen } from "~/components/page-kit";
 import { ModuleOff } from "~/components/projects-kit";
+import { SettingsSection } from "~/components/settings-section";
 import { ToneBadge } from "~/components/status-badges";
 import { SwitchField } from "~/components/switch-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { useFeature } from "~/lib/features";
-import { SettingsSection } from "~/components/settings-section";
 
 export const Route = createFileRoute("/_app/admin/api")({
   head: () => ({ meta: [{ title: "API and webhooks · Nidus" }] }),
@@ -32,7 +34,13 @@ function ApiPage() {
   const on = useFeature("api");
   const scimOn = useFeature("scim");
   const allowed = access?.permissions.includes("admin.access") ?? false;
-  if (access === undefined || on === undefined || scimOn === undefined) return <PageSkeleton variant="settings" label="Loading API settings…" />;
+  if (access === undefined || on === undefined || scimOn === undefined) {
+    return (
+      <Page narrow>
+        <PageSkeleton variant="settings" label="Loading API settings…" />
+      </Page>
+    );
+  }
   if (!allowed) {
     return (
       <Alert>
@@ -43,21 +51,51 @@ function ApiPage() {
   }
   if (!on && !scimOn) return <ModuleOff feature="api" />;
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title="API and webhooks"
-        description={
-          <>
-            Read your data from other tools with an API key at <span className="font-mono">{typeof window === "undefined" ? "" : window.location.origin}/api/v1</span>, and get a
-            signed POST when things change.
-          </>
-        }
-      />
-      {on ? <ApiKeys /> : null}
-      {on ? <McpSection /> : null}
-      {on ? <Webhooks /> : null}
-      {scimOn ? <ScimSection /> : null}
-    </div>
+    <Page narrow>
+      <p className="max-w-2xl text-sm text-muted-foreground">
+        Read data from other tools at{" "}
+        <span className="font-mono text-xs">{typeof window === "undefined" ? "" : window.location.origin}/api/v1</span>, connect AI agents over MCP, or receive signed webhooks.
+      </p>
+      <SettingsSection flush title="Developer connections" description="Expand a section to manage credentials, endpoints, or connected apps.">
+        {on ? <ApiKeys /> : null}
+        {on ? <McpSection /> : null}
+        {on ? <Webhooks /> : null}
+        {scimOn ? <ScimSection /> : null}
+      </SettingsSection>
+    </Page>
+  );
+}
+
+function ApiDisclosure({
+  title,
+  summary,
+  badge,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  summary: string;
+  badge?: ReactNode;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger className="flex w-full items-center justify-between gap-4 px-5 py-3.5 text-left transition-colors hover:bg-muted/40">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">{title}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{summary}</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2.5">
+          {badge}
+          <ChevronDown className={`size-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+        </div>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="border-t bg-muted/15 px-5 py-4">
+        {children}
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -79,11 +117,11 @@ function OnceValue({ label, value, onDone }: { label: string; value: string; onD
           Copy
         </Button>
       </div>
-      <div className="flex justify-end">
+      <DialogFooter>
         <Button type="button" onClick={onDone}>
           Done
         </Button>
-      </div>
+      </DialogFooter>
     </div>
   );
 }
@@ -96,13 +134,24 @@ function ApiKeys() {
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<ApiScope[]>(["assets.read"]);
   const [issued, setIssued] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState<{ id: Id<"apiKeys">; name: string } | null>(null);
+
+  const count = keys?.keys.length ?? 0;
 
   return (
-    <SettingsSection
+    <ApiDisclosure
       title="API keys"
-      description={<>Send a key as <span className="font-mono">Authorization: Bearer nds_…</span>. Keys read what you allow; with Create and update assets they can also <span className="font-mono">POST /assets</span> and <span className="font-mono">PATCH /assets/&#123;tag&#125;</span>, acting as you. Limited to 120 requests a minute. Endpoints: <span className="font-mono">/assets</span>, <span className="font-mono">/assets/&#123;tag&#125;</span>, <span className="font-mono">/people</span>, <span className="font-mono">/users</span>, <span className="font-mono">/stock</span>, <span className="font-mono">/licenses</span>, <span className="font-mono">/contracts</span>, <span className="font-mono">/categories</span>, <span className="font-mono">/models</span>, <span className="font-mono">/locations</span>, each with <span className="font-mono">?cursor=</span> and <span className="font-mono">?limit=</span>.</>}
+      summary="Bearer tokens for REST API (/api/v1) and MCP clients."
+      badge={keys ? <ToneBadge tone={count > 0 ? "good" : "muted"}>{count > 0 ? `${count} active` : "None"}</ToneBadge> : null}
+      defaultOpen
     >
       <div className="flex min-w-0 flex-col gap-3">
+        <p className="text-xs text-muted-foreground">
+          Send as <span className="font-mono">Authorization: Bearer nds_…</span> (120 req/min). Endpoints:{" "}
+          <span className="font-mono">/assets</span>, <span className="font-mono">/people</span>, <span className="font-mono">/stock</span>,{" "}
+          <span className="font-mono">/licenses</span>, <span className="font-mono">/contracts</span>, <span className="font-mono">/locations</span>,{" "}
+          <span className="font-mono">/categories</span>.
+        </p>
         <TableFrame>
           <Table>
             <TableHeader>
@@ -115,7 +164,9 @@ function ApiKeys() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {keys === undefined ? null : keys.keys.length === 0 ? (
+              {keys === undefined ? (
+                <TableSkeleton colSpan={5} rows={3} label="Loading API keys…" />
+              ) : keys.keys.length === 0 ? (
                 <TableMessage colSpan={5}>No keys yet.</TableMessage>
               ) : (
                 keys.keys.map((key) => (
@@ -130,11 +181,7 @@ function ApiKeys() {
                         size="icon"
                         variant="ghost"
                         aria-label={`Revoke ${key.name}`}
-                        onClick={() =>
-                          void revoke({ keyId: key.id })
-                            .then(() => toast.success("Key revoked."))
-                            .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not revoke the key.")))
-                        }
+                        onClick={() => setRevoking({ id: key.id, name: key.name })}
                       >
                         <Trash2 />
                       </Button>
@@ -152,6 +199,24 @@ function ApiKeys() {
           </Button>
         </div>
       </div>
+      <ConfirmDialog
+        destructive
+        open={revoking !== null}
+        onOpenChange={(next) => !next && setRevoking(null)}
+        title={`Revoke “${revoking?.name}”?`}
+        description="Any tool or script using this key will stop working right away. This cannot be undone."
+        confirmLabel="Revoke key"
+        onConfirm={async () => {
+          if (!revoking) return;
+          try {
+            await revoke({ keyId: revoking.id });
+            toast.success("Key revoked.");
+          } catch (caught) {
+            toast.error(readConvexError(caught, "Could not revoke the key."));
+            return false;
+          }
+        }}
+      />
       <Dialog
         open={open}
         onOpenChange={(next) => {
@@ -194,7 +259,10 @@ function ApiKeys() {
                   />
                 ))}
               </div>
-              <div className="flex justify-end">
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                  Cancel
+                </Button>
                 <Button
                   type="button"
                   disabled={!name.trim() || scopes.length === 0}
@@ -206,18 +274,19 @@ function ApiKeys() {
                 >
                   Create key
                 </Button>
-              </div>
+              </DialogFooter>
             </div>
           )}
         </DialogContent>
       </Dialog>
-    </SettingsSection>
+    </ApiDisclosure>
   );
 }
 
 function McpSection() {
   const connections = useQuery(api.mcpOAuth.listConnections, {});
   const revokeConnection = useMutation(api.mcpOAuth.revokeConnection);
+  const [revokingConn, setRevokingConn] = useState<{ id: Id<"mcpOAuthTokens">; clientName: string; userName: string } | null>(null);
   const origin = typeof window === "undefined" ? "https://your-company.nidus.sh" : window.location.origin;
   const mcpUrl = `${origin}/api/mcp`;
   const clientConfig = JSON.stringify(
@@ -234,18 +303,15 @@ function McpSection() {
     null,
     2,
   );
+  const connCount = connections?.connections.length ?? 0;
 
   return (
-    <SettingsSection
-      title="MCP for ChatGPT and AI agents"
-      description={
-        <>
-          Connect ChatGPT (Custom Connectors / Apps), Claude, Cursor, Codex, or any Model Context Protocol (MCP) client over Streamable HTTP.
-          Supports one-click <strong>Sign in with Nidus (OAuth 2.1)</strong> — using your company&apos;s existing Microsoft Entra SSO or password login with per-user roles and location scope — or a Bearer API key above.
-        </>
-      }
+    <ApiDisclosure
+      title="MCP & OAuth apps"
+      summary="Connect ChatGPT, Claude, Cursor, or Codex with Sign in with Nidus (OAuth 2.1) or an API key."
+      badge={connections ? <ToneBadge tone={connCount > 0 ? "good" : "muted"}>{connCount > 0 ? `${connCount} connected` : "No apps"}</ToneBadge> : null}
     >
-      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5 text-sm">
+      <div className="flex min-w-0 flex-col gap-4 text-sm">
         <Field>
           <FieldLabel htmlFor="mcp-url">MCP Server URL</FieldLabel>
           <div className="flex gap-2">
@@ -283,7 +349,9 @@ function McpSection() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {connections === undefined ? null : connections.connections.length === 0 ? (
+                {connections === undefined ? (
+                  <TableSkeleton colSpan={5} rows={3} label="Loading connected OAuth apps…" />
+                ) : connections.connections.length === 0 ? (
                   <TableMessage colSpan={5}>No connected OAuth apps yet.</TableMessage>
                 ) : (
                   connections.connections.map((conn) => (
@@ -305,11 +373,7 @@ function McpSection() {
                           size="icon"
                           variant="ghost"
                           aria-label={`Revoke ${conn.clientName} for ${conn.userName}`}
-                          onClick={() =>
-                            void revokeConnection({ tokenId: conn.id })
-                              .then(() => toast.success("Connection revoked."))
-                              .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not revoke connection.")))
-                          }
+                          onClick={() => setRevokingConn({ id: conn.id, clientName: conn.clientName, userName: conn.userName })}
                         >
                           <Trash2 />
                         </Button>
@@ -322,7 +386,25 @@ function McpSection() {
           </TableFrame>
         </div>
       </div>
-    </SettingsSection>
+      <ConfirmDialog
+        destructive
+        open={revokingConn !== null}
+        onOpenChange={(next) => !next && setRevokingConn(null)}
+        title={`Revoke ${revokingConn?.clientName ?? "connection"}?`}
+        description={`${revokingConn?.userName ?? "This user"} will lose access from ${revokingConn?.clientName ?? "this app"} until they authorize it again.`}
+        confirmLabel="Revoke connection"
+        onConfirm={async () => {
+          if (!revokingConn) return;
+          try {
+            await revokeConnection({ tokenId: revokingConn.id });
+            toast.success("Connection revoked.");
+          } catch (caught) {
+            toast.error(readConvexError(caught, "Could not revoke connection."));
+            return false;
+          }
+        }}
+      />
+    </ApiDisclosure>
   );
 }
 
@@ -336,18 +418,30 @@ function Webhooks() {
   const [url, setUrl] = useState("");
   const [events, setEvents] = useState<string[]>(["asset.created", "asset.updated", "asset.assigned", "asset.returned"]);
   const [issued, setIssued] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<{ id: Id<"webhookEndpoints">; url: string } | null>(null);
+  const endpointCount = data?.endpoints.length ?? 0;
+  const failing = data?.endpoints.some((e) => e.consecutiveFailures > 0) ?? false;
 
   return (
-    <SettingsSection
+    <ApiDisclosure
       title="Webhooks"
-      description={<>Nidus POSTs JSON to your https URL. Check the <span className="font-mono">Nidus-Signature</span> header: <span className="font-mono">t=…,v1=…</span> is an HMAC-SHA256 of <span className="font-mono">&lt;t&gt;.&lt;body&gt;</span> with the signing secret. Failed deliveries retry for about 7 hours.</>}
+      summary="Signed HMAC-SHA256 POST notifications when assets or custody change."
+      badge={
+        data ? (
+          <ToneBadge tone={failing ? "bad" : endpointCount > 0 ? "good" : "muted"}>
+            {failing ? "Failing" : endpointCount > 0 ? `${endpointCount} configured` : "None"}
+          </ToneBadge>
+        ) : null
+      }
     >
       <div className="flex min-w-0 flex-col gap-3">
-        {data === undefined ? null : data.endpoints.length === 0 ? (
-          <p className="rounded-lg border p-4 text-sm text-muted-foreground">No webhooks yet.</p>
+        {data === undefined ? (
+          <BlockSkeleton lines={3} label="Loading webhooks…" className="bg-card" />
+        ) : data.endpoints.length === 0 ? (
+          <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">No webhooks yet.</p>
         ) : (
           data.endpoints.map((endpoint) => (
-            <div key={endpoint.id} className="flex flex-col gap-3 rounded-lg border p-4">
+            <div key={endpoint.id} className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="min-w-0 break-all font-mono text-sm">{endpoint.url}</span>
                 <span className="flex items-center gap-2">
@@ -398,11 +492,8 @@ function Webhooks() {
                   type="button"
                   size="sm"
                   variant="ghost"
-                  onClick={() =>
-                    void remove({ endpointId: endpoint.id as Id<"webhookEndpoints"> })
-                      .then(() => toast.success("Webhook removed."))
-                      .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not remove the webhook.")))
-                  }
+                  className="text-destructive"
+                  onClick={() => setDeleting({ id: endpoint.id as Id<"webhookEndpoints">, url: endpoint.url })}
                 >
                   <Trash2 />
                   Remove
@@ -418,6 +509,24 @@ function Webhooks() {
           </Button>
         </div>
       </div>
+      <ConfirmDialog
+        destructive
+        open={deleting !== null}
+        onOpenChange={(next) => !next && setDeleting(null)}
+        title="Remove webhook?"
+        description={`Nidus will stop sending events to ${deleting?.url ?? "this endpoint"} and delete its signing secret.`}
+        confirmLabel="Remove webhook"
+        onConfirm={async () => {
+          if (!deleting) return;
+          try {
+            await remove({ endpointId: deleting.id });
+            toast.success("Webhook removed.");
+          } catch (caught) {
+            toast.error(readConvexError(caught, "Could not remove the webhook."));
+            return false;
+          }
+        }}
+      />
       <Dialog
         open={open}
         onOpenChange={(next) => {
@@ -452,7 +561,10 @@ function Webhooks() {
                   />
                 ))}
               </div>
-              <div className="flex justify-end">
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                  Cancel
+                </Button>
                 <Button
                   type="button"
                   disabled={!url.trim() || events.length === 0}
@@ -465,12 +577,12 @@ function Webhooks() {
                   <Plus />
                   Add webhook
                 </Button>
-              </div>
+              </DialogFooter>
             </div>
           )}
         </DialogContent>
       </Dialog>
-    </SettingsSection>
+    </ApiDisclosure>
   );
 }
 
@@ -480,15 +592,24 @@ function ScimSection() {
   const create = useMutation(api.scim.createToken);
   const revoke = useMutation(api.scim.revokeToken);
   const [issued, setIssued] = useState<string | null>(null);
+  const [revokingToken, setRevokingToken] = useState<{ id: Id<"scimTokens">; prefix: string } | null>(null);
   const base = typeof window === "undefined" ? "" : `${window.location.origin}/scim/v2`;
+  const tokenCount = tokens?.tokens.length ?? 0;
+
   return (
-    <SettingsSection
+    <ApiDisclosure
       title="SCIM provisioning"
-      description={<>In Okta, Entra ID or OneLogin, set the SCIM base URL to <span className="font-mono">{base}</span> and the token below. People they push appear in the directory; deactivated people are disabled and removed ones leave, which starts offboarding.</>}
+      summary="Sync directory people and trigger offboarding from Okta, Entra ID, or OneLogin."
+      badge={tokens ? <ToneBadge tone={tokenCount > 0 ? "good" : "muted"}>{tokenCount > 0 ? `${tokenCount} token${tokenCount === 1 ? "" : "s"}` : "Not set up"}</ToneBadge> : null}
     >
       <div className="flex min-w-0 flex-col gap-3">
-        {tokens?.tokens.length ? (
-          <ul className="flex flex-col divide-y rounded-lg border text-sm">
+        <p className="text-xs text-muted-foreground">
+          Base URL: <span className="font-mono">{base}</span>. Deactivated people are disabled and removed ones trigger offboarding.
+        </p>
+        {tokens === undefined ? (
+          <BlockSkeleton lines={2} label="Loading SCIM tokens…" className="bg-card" />
+        ) : tokens.tokens.length ? (
+          <ul className="flex flex-col divide-y rounded-lg border bg-card text-sm text-card-foreground">
             {tokens.tokens.map((token) => (
               <li key={token.id} className="flex items-center justify-between gap-2 px-3 py-2">
                 <span className="font-mono text-xs">{token.prefix}…</span>
@@ -497,11 +618,8 @@ function ScimSection() {
                   type="button"
                   size="sm"
                   variant="ghost"
-                  onClick={() =>
-                    void revoke({ tokenId: token.id })
-                      .then(() => toast.success("Token revoked."))
-                      .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not revoke the token.")))
-                  }
+                  className="text-destructive"
+                  onClick={() => setRevokingToken({ id: token.id, prefix: token.prefix })}
                 >
                   Revoke
                 </Button>
@@ -509,7 +627,7 @@ function ScimSection() {
             ))}
           </ul>
         ) : (
-          <p className="rounded-lg border p-4 text-sm text-muted-foreground">No SCIM token yet.</p>
+          <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">No SCIM token yet.</p>
         )}
         {groups?.groups.length ? (
           <p className="text-sm text-muted-foreground">
@@ -532,6 +650,24 @@ function ScimSection() {
           </Button>
         </div>
       </div>
+      <ConfirmDialog
+        destructive
+        open={revokingToken !== null}
+        onOpenChange={(next) => !next && setRevokingToken(null)}
+        title={`Revoke SCIM token ${revokingToken?.prefix ?? ""}…?`}
+        description="Your identity provider will stop syncing directory people until you replace it with a new token."
+        confirmLabel="Revoke token"
+        onConfirm={async () => {
+          if (!revokingToken) return;
+          try {
+            await revoke({ tokenId: revokingToken.id });
+            toast.success("Token revoked.");
+          } catch (caught) {
+            toast.error(readConvexError(caught, "Could not revoke the token."));
+            return false;
+          }
+        }}
+      />
       <Dialog open={issued !== null} onOpenChange={(open) => !open && setIssued(null)}>
         <DialogContent>
           <DialogHeader>
@@ -540,6 +676,6 @@ function ScimSection() {
           {issued ? <OnceValue label="SCIM token" value={issued} onDone={() => setIssued(null)} /> : null}
         </DialogContent>
       </Dialog>
-    </SettingsSection>
+    </ApiDisclosure>
   );
 }

@@ -3,8 +3,8 @@ import { readConvexError, type DashboardCard } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { BlockSkeleton } from "~/components/loading";
 import { SettingsRow } from "~/components/settings-section";
-import { Skeleton } from "~/components/ui/skeleton";
 import { Switch } from "~/components/ui/switch";
 
 const CARD_DETAILS: Record<DashboardCard, string> = {
@@ -26,11 +26,7 @@ export function DashboardCardsEditor() {
   const [pending, setPending] = useState(false);
 
   if (dashboard === undefined) {
-    return (
-      <div className="p-5">
-        <Skeleton className="h-28 w-full" />
-      </div>
-    );
+    return <BlockSkeleton bordered={false} lines={4} label="Loading dashboard sections…" className="p-5" />;
   }
 
   const cards = dashboard.cards.filter((card) => card.available);

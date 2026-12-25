@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import { useQuery } from "convex/react";
-import { Check, ChevronsUpDown, Plus } from "lucide-react";
+import { Check, ChevronDown, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "~/components/ui/command";
@@ -11,29 +11,11 @@ import { cn } from "~/lib/utils";
 /** An asset or stock item found by search. `code` is the asset tag or the SKU. */
 export type ItemHit = { id: string; code: string; name: string };
 
-/**
- * Searchable picker for an existing asset or stock item. Matches come from the
- * server (tag, serial, SKU, or name), so the whole catalog is reachable. When
- * `onCreate` is set, the list ends with a "Create new" choice that receives
- * whatever was typed, so a missing item is one click away.
- */
-export function ItemSearchPicker({
-  id,
-  kind,
-  selected,
-  onPick,
-  onCreate,
-  placeholder,
-  initialSearch = "",
-  excludeIds = [],
-  ariaLabel,
-  className,
-}: {
+type ItemSearchPickerBaseProps = {
   id?: string;
   kind: "asset" | "stock";
   /** The chosen item, shown on the button. Leave null for an "add" picker. */
   selected: ItemHit | null;
-  onPick: (hit: ItemHit) => void;
   onCreate?: (typed: string) => void;
   placeholder?: string;
   /** What the search box starts with when opened, e.g. the invoice line's part number. */
@@ -41,21 +23,57 @@ export function ItemSearchPicker({
   /** Items to leave out, e.g. assets already picked. */
   excludeIds?: readonly string[];
   ariaLabel?: string;
+  disabled?: boolean;
   className?: string;
-}) {
+};
+
+export type ItemSearchPickerProps =
+  | (ItemSearchPickerBaseProps & {
+      clearable?: false;
+      onPick: (hit: ItemHit) => void;
+      onClear?: () => void;
+    })
+  | (ItemSearchPickerBaseProps & {
+      clearable: true;
+      onPick: (hit: ItemHit | null) => void;
+      onClear?: () => void;
+    });
+
+/**
+ * Searchable picker for an existing asset or stock item. Shows default/recent
+ * items immediately on open and searches the full catalog on the server (tag,
+ * serial, SKU, or name). When `onCreate` is set, the list ends with a "Create
+ * new" choice that receives whatever was typed, so a missing item is one click
+ * away.
+ */
+export function ItemSearchPicker(props: ItemSearchPickerProps) {
+  const {
+    id,
+    kind,
+    selected,
+    onCreate,
+    onClear,
+    placeholder,
+    initialSearch = "",
+    excludeIds = [],
+    ariaLabel,
+    disabled,
+    clearable = false,
+    className,
+  } = props;
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const term = useDebounced(text.trim(), 200);
-  const assets = useQuery(api.assets.search, open && kind === "asset" && term ? { query: term, includeArchived: false } : "skip");
-  const stock = useQuery(api.stock.search, open && kind === "stock" && term ? { query: term, includeArchived: false } : "skip");
-  const hits: ItemHit[] | undefined = !term
-    ? []
-    : kind === "asset"
+  const assets = useQuery(api.assets.search, open && kind === "asset" ? { query: term, includeArchived: false } : "skip");
+  const stock = useQuery(api.stock.search, open && kind === "stock" ? { query: term, includeArchived: false } : "skip");
+  const hits: ItemHit[] | undefined =
+    kind === "asset"
       ? assets?.assets.map((row) => ({ id: row.id, code: row.assetTag, name: row.name }))
       : stock?.items.map((row) => ({ id: row.id, code: row.sku, name: row.name }));
   const shown = (hits ?? []).filter((hit) => !excludeIds.includes(hit.id)).slice(0, 20);
-  const loading = Boolean(term) && (hits === undefined || term !== text.trim());
+  const loading = open && (hits === undefined || term !== text.trim());
   const noun = kind === "asset" ? "asset" : "stock item";
+  const canClear = clearable && selected !== null && !disabled;
 
   return (
     <Popover
@@ -65,22 +83,42 @@ export function ItemSearchPicker({
         setText(next ? initialSearch : "");
       }}
     >
-      <PopoverTrigger asChild>
-        <Button
-          id={id}
-          type="button"
-          variant="outline"
-          role="combobox"
-          aria-expanded={open}
-          aria-label={ariaLabel}
-          className={cn("w-full justify-between font-normal", className)}
-        >
-          <span className={cn("truncate", !selected && "text-muted-foreground")}>
-            {selected ? `${selected.code} · ${selected.name}` : (placeholder ?? `Search for a ${noun}`)}
-          </span>
-          <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
-        </Button>
-      </PopoverTrigger>
+      <div className={cn("relative flex w-full items-center", className)}>
+        <PopoverTrigger asChild>
+          <Button
+            id={id}
+            type="button"
+            variant="outline"
+            role="combobox"
+            aria-expanded={open}
+            aria-label={ariaLabel}
+            disabled={disabled}
+            className={cn("w-full justify-between font-normal", canClear && "pr-14")}
+          >
+            <span className={cn("truncate", !selected && "text-muted-foreground")}>
+              {selected ? `${selected.code} · ${selected.name}` : (placeholder ?? `Search for a ${noun}`)}
+            </span>
+            <ChevronDown className="size-4 shrink-0 opacity-50" />
+          </Button>
+        </PopoverTrigger>
+        {canClear ? (
+          <button
+            type="button"
+            aria-label={`Clear ${noun}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (onClear) {
+                onClear();
+              } else if (props.clearable) {
+                props.onPick(null);
+              }
+            }}
+            className="absolute right-8 inline-flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <X className="size-3.5" aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
       <PopoverContent className="w-(--radix-popover-trigger-width) min-w-72 p-0" align="start">
         <Command shouldFilter={false}>
           <CommandInput
@@ -91,7 +129,13 @@ export function ItemSearchPicker({
           <CommandList>
             {shown.length === 0 ? (
               <p className="px-3 py-3 text-center text-sm text-muted-foreground">
-                {!term ? `Type to search ${noun}s.` : loading ? "Searching…" : `No ${noun} matches.`}
+                {loading
+                  ? term
+                    ? "Searching…"
+                    : `Loading ${noun}s…`
+                  : term
+                    ? `No ${noun} matches.`
+                    : `No ${noun}s available.`}
               </p>
             ) : null}
             {shown.length > 0 ? (
@@ -101,7 +145,7 @@ export function ItemSearchPicker({
                     key={hit.id}
                     value={hit.id}
                     onSelect={() => {
-                      onPick(hit);
+                      props.onPick(hit);
                       setOpen(false);
                     }}
                   >

@@ -8,7 +8,9 @@ import { Camera, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { CameraScanner } from "~/routes/_app/scan";
+import { ConfirmDialog } from "./confirm-dialog";
 import { ItemSearchPicker } from "./item-search-picker";
+import { BlockSkeleton } from "./loading";
 import { OptionSelect } from "./option-select";
 import { Section } from "./page-kit";
 import { PersonPicker, type PickedPerson } from "./person-picker";
@@ -39,11 +41,11 @@ export function Kits() {
       }
     >
       {!data ? (
-        <p>Loading kits…</p>
+        <BlockSkeleton lines={3} label="Loading kits…" />
       ) : !data.kits.length ? (
         <p className="text-sm text-muted-foreground">No kits yet.</p>
       ) : (
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y rounded-lg border bg-card text-card-foreground">
           {data.kits.map((kit) => (
             <li key={kit.id} className="flex flex-wrap items-center gap-2 p-3">
               <div className="mr-auto">
@@ -87,23 +89,33 @@ function KitEditor({ kit, close }: { kit: Kit | null; close: () => void }) {
     (kit?.definition?.stock ?? []).map((line) => ({ ...line, quantity: String(line.quantity), label: "" })),
   );
   const [busy, setBusy] = useState(false);
-  async function submit(remove = false) {
-    if (remove && !window.confirm("Archive this kit? It will no longer be available for checkout.")) return;
+  async function submit() {
     setBusy(true);
     try {
-      if (remove && kit) await archive({ kitId: kit.id });
-      else
-        await save({
-          kitId: kit?.id,
-          name,
-          assets: assets.map((line) => ({ ...line, quantity: Number(line.quantity) })),
-          stock: stock.map(({ stockItemId, quantity }) => ({ stockItemId, quantity: Number(quantity) })),
-        });
-      toast.success(remove ? "Kit archived." : "Kit saved.");
+      await save({
+        kitId: kit?.id,
+        name,
+        assets: assets.map((line) => ({ ...line, quantity: Number(line.quantity) })),
+        stock: stock.map(({ stockItemId, quantity }) => ({ stockItemId, quantity: Number(quantity) })),
+      });
+      toast.success("Kit saved.");
       close();
     } catch (error) {
       toast.error(readConvexError(error, "Could not update the kit."));
       setBusy(false);
+    }
+  }
+  async function archiveKit() {
+    if (!kit) return;
+    setBusy(true);
+    try {
+      await archive({ kitId: kit.id });
+      toast.success("Kit archived.");
+      close();
+    } catch (error) {
+      toast.error(readConvexError(error, "Could not archive the kit."));
+      setBusy(false);
+      return false;
     }
   }
   return (
@@ -207,9 +219,18 @@ function KitEditor({ kit, close }: { kit: Kit | null; close: () => void }) {
         </Field>
         <DialogFooter>
           {kit ? (
-            <Button className="mr-auto" variant="ghost" disabled={busy} onClick={() => void submit(true)}>
-              Archive kit
-            </Button>
+            <ConfirmDialog
+              trigger={
+                <Button type="button" className="mr-auto" variant="ghost" disabled={busy}>
+                  Archive kit
+                </Button>
+              }
+              title={`Archive “${kit.name}”?`}
+              description="It will no longer be available for checkout. Existing receipts and assignments stay intact."
+              confirmLabel="Archive kit"
+              destructive
+              onConfirm={archiveKit}
+            />
           ) : null}
           <Button variant="outline" onClick={close}>
             Cancel
@@ -302,7 +323,7 @@ function KitLines({
   const [sources, setSources] = useState<Record<string, Id<"locations">>>({});
   const [camera, setCamera] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  if (kit === undefined) return <p>Loading items…</p>;
+  if (kit === undefined) return <BlockSkeleton lines={4} bordered={false} label="Loading kit items…" />;
   if (!kit) return <p>Some items are unavailable. Check the kit and your location access.</p>;
   const cart = kitCart(kit, picks, sources);
 

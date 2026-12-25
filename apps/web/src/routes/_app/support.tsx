@@ -14,7 +14,7 @@ import {
 } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { ExternalLink, Link2 } from "lucide-react";
+import { ExternalLink, Link2, MoreHorizontal, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
@@ -35,9 +35,11 @@ import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import {
@@ -48,6 +50,7 @@ import {
 } from "~/lib/ticketing";
 
 export const Route = createFileRoute("/_app/support")({
+  head: () => ({ meta: [{ title: "Support · Nidus" }] }),
   component: SupportPage,
 });
 
@@ -63,6 +66,9 @@ function SupportPage() {
   const [classification, setClassification] = useState<TicketClassification | "">("");
   const [unmatchedOnly, setUnmatchedOnly] = useState(false);
 
+  const loadSample = useMutation(api.support.loadSample);
+  const [loadingSample, setLoadingSample] = useState(false);
+
   if (access === undefined || (allowed && overview === undefined)) {
     return <PageSkeleton variant="list" label="Loading support…" />;
   }
@@ -74,6 +80,17 @@ function SupportPage() {
       </Alert>
     );
   }
+
+  const triggerLoadSample = () => {
+    if (!canWrite || loadingSample) return;
+    setLoadingSample(true);
+    void loadSample({})
+      .then((stats) => {
+        toast.success(`Sample stored ${stats.inserted} tickets, linked ${stats.linked}, opened ${stats.reviewsOpened} reviews.`);
+      })
+      .catch((error: unknown) => toast.error(readConvexError(error, "Sample tickets were rejected.")))
+      .finally(() => setLoadingSample(false));
+  };
 
   const openReviews = overview.reviews.filter((review) => review.status === "open");
   const decided = overview.reviews.filter((review) => review.status !== "open");
@@ -99,12 +116,26 @@ function SupportPage() {
         description={`Support tickets linked to assets. ${RELIABILITY_QUALIFYING_THRESHOLD} hardware tickets in ${RELIABILITY_WINDOW_DAYS} days opens a replacement review.`}
         actions={
           <>
-            {overview.sampleAllowed ? <SampleButton tags={overview.fixtureTags} canWrite={canWrite} /> : null}
             {canWrite ? (
               <Button type="button" onClick={() => setLinking(true)}>
                 <Link2 />
                 Link ticket
               </Button>
+            ) : null}
+            {overview.sampleAllowed && canWrite ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="outline" size="icon" aria-label="More actions">
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem disabled={loadingSample} onSelect={triggerLoadSample}>
+                    <Sparkles />
+                    {loadingSample ? "Loading sample tickets…" : "Load sample tickets"}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             ) : null}
           </>
         }
@@ -148,7 +179,7 @@ function SupportPage() {
       </StatGrid>
 
       <Tabs value={tab} onValueChange={setTab} className="gap-4">
-        <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
+        <TabsList>
           <TabsTrigger value="tickets">Tickets</TabsTrigger>
           <TabsTrigger value="reviews">
             Reviews
@@ -196,9 +227,27 @@ function SupportPage() {
               <TableBody>
                 {tickets.length === 0 ? (
                   <TableMessage colSpan={4}>
-                    {overview.tickets.length === 0
-                      ? "No support tickets are stored for this company yet."
-                      : "No ticket matches these filters."}
+                    {overview.tickets.length === 0 ? (
+                      overview.sampleAllowed && canWrite ? (
+                        <div className="flex flex-col items-center gap-3">
+                          <span>No support tickets are stored for this company yet.</span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            title={`Sample tickets use tags ${overview.fixtureTags.link}, ${overview.fixtureTags.review}, and ${overview.fixtureTags.unknown}.`}
+                            disabled={loadingSample}
+                            onClick={triggerLoadSample}
+                          >
+                            {loadingSample ? "Loading…" : "Load sample tickets"}
+                          </Button>
+                        </div>
+                      ) : (
+                        "No support tickets are stored for this company yet."
+                      )
+                    ) : (
+                      "No ticket matches these filters."
+                    )}
                   </TableMessage>
                 ) : (
                   tickets.map((ticket) => {
@@ -358,30 +407,6 @@ function TicketStatus({ status }: { status: string }) {
   return <ToneBadge tone={tone}>{status}</ToneBadge>;
 }
 
-function SampleButton({ tags, canWrite }: { tags: { link: string; review: string; unknown: string }; canWrite: boolean }) {
-  const loadSample = useMutation(api.support.loadSample);
-  const [pending, setPending] = useState(false);
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      title={`Sample tickets use tags ${tags.link}, ${tags.review}, and ${tags.unknown}.`}
-      disabled={!canWrite || pending}
-      onClick={() => {
-        setPending(true);
-        void loadSample({})
-          .then((stats) => {
-            toast.success(`Sample stored ${stats.inserted} tickets, linked ${stats.linked}, opened ${stats.reviewsOpened} reviews.`);
-          })
-          .catch((error: unknown) => toast.error(readConvexError(error, "Sample tickets were rejected.")))
-          .finally(() => setPending(false));
-      }}
-    >
-      {pending ? "Loading…" : "Load sample tickets"}
-    </Button>
-  );
-}
-
 function ManualLinkForm({
   connectedProviders,
   onDone,
@@ -474,11 +499,14 @@ function ManualLinkForm({
           </FieldDescription>
         </Field>
       )}
-      <div className="flex justify-end">
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onDone}>
+          Cancel
+        </Button>
         <Button type="submit" disabled={pending || !ready}>
           {pending ? (connected ? `Checking ${providerLabel}…` : "Linking…") : "Link ticket"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }
@@ -494,23 +522,34 @@ function ClassifyControl({
 }) {
   const classify = useMutation(api.support.classify);
   if (!canWrite) {
-    return <span className="text-sm">{TICKET_CLASSIFICATION_LABELS[classification]}</span>;
+    return <ToneBadge tone="muted">{TICKET_CLASSIFICATION_LABELS[classification]}</ToneBadge>;
   }
   return (
-    <OptionSelect
-      ariaLabel="Issue classification"
-      className="h-8"
+    <Select
       value={classification}
       onValueChange={(next) => {
         void classify({ ticketId: ticketId as never, classification: next as TicketClassification })
           .then(() => toast.success("Classification saved"))
           .catch((error: unknown) => toast.error(readConvexError(error, "Classification was rejected.")));
       }}
-      options={TICKET_CLASSIFICATIONS.map((value) => ({
-        value,
-        label: TICKET_CLASSIFICATION_LABELS[value],
-      }))}
-    />
+    >
+      <SelectTrigger
+        size="sm"
+        aria-label="Issue classification"
+        className="h-7 w-auto gap-1.5 border-transparent bg-muted/60 px-2.5 text-xs font-medium text-foreground shadow-none hover:border-border hover:bg-muted focus-visible:border-ring"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectGroup>
+          {TICKET_CLASSIFICATIONS.map((value) => (
+            <SelectItem key={value} value={value}>
+              {TICKET_CLASSIFICATION_LABELS[value]}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
   );
 }
 
