@@ -1,13 +1,12 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { Picker } from "@expo/ui";
-import { usePaginatedQuery } from "convex/react";
 import { Stack } from "expo-router";
 import { useState } from "react";
 import { Alert } from "react-native";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, LoadMore, NavRow, Section } from "~/components/ui";
-import { useMutation, useRun } from "~/lib/data";
+import { useLivePage, useMutation, useRun } from "~/lib/data";
 import { relativeTime } from "~/lib/format";
 import { linkTarget } from "~/lib/routes";
 import { useTheme } from "~/lib/theme";
@@ -22,7 +21,7 @@ export default function InboxScreen() {
   const openLink = useOpenLink();
   const { run } = useRun();
   const [view, setView] = useState<"all" | "unread">("all");
-  const { results, status, loadMore } = usePaginatedQuery(api.notifications.inbox, { view }, { initialNumItems: 30 });
+  const { results, status, loadMore } = useLivePage(api.notifications.inbox, { view }, { initialNumItems: 30 });
   const markRead = useMutation(api.notifications.markRead);
   const markUnread = useMutation(api.notifications.markUnread);
   const markAllRead = useMutation(api.notifications.markAllRead);

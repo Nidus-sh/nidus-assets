@@ -16,6 +16,7 @@ import {
   type TextInputProps,
 } from "@expo/ui";
 import {
+  Box,
   Column as ComposeColumn,
   ExposedDropdownMenu,
   ExposedDropdownMenuBox,
@@ -34,6 +35,7 @@ import {
   scrollDismissesKeyboard as composeScrollDismissesKeyboard,
   semantics,
   Shapes,
+  size as composeSize,
 } from "@expo/ui/jetpack-compose/modifiers";
 import { listRowBackground, scrollDismissesKeyboard } from "@expo/ui/swift-ui/modifiers";
 import {
@@ -221,11 +223,13 @@ function AndroidPickerRow<T extends PickerItemValue>({
           ...(accessibilityLabel ? [semantics({ contentDescription: accessibilityLabel })] : []),
         ]}
         trailing={
-          <Icon
-            name={icons.chevronDown}
-            size={20}
-            color={enabled ? theme.secondaryText : theme.tertiaryText}
-          />
+          <Box contentAlignment="center" modifiers={[composeSize(20, 20)]}>
+            <Icon
+              name={icons.chevronDown}
+              size={20}
+              color={enabled ? theme.secondaryText : theme.tertiaryText}
+            />
+          </Box>
         }
       >
         <Text
@@ -435,7 +439,17 @@ export function NavRow({
       onPress={androidRow ? undefined : onPress}
       colors={androidRow?.colors}
       modifiers={androidRow ? androidRow.modifiers : selectedRowModifiers(selected, theme.tint)}
-      leading={icon ? <Icon name={icons[icon]} size={20} color={iconColor ?? theme.tint} style={{ width: 28 }} /> : undefined}
+      leading={
+        icon ? (
+          ios ? (
+            <Icon name={icons[icon]} size={20} color={iconColor ?? theme.tint} style={{ width: 28 }} />
+          ) : (
+            <Box contentAlignment="center" modifiers={[composeSize(28, 20)]}>
+              <Icon name={icons[icon]} size={20} color={iconColor ?? theme.tint} />
+            </Box>
+          )
+        ) : undefined
+      }
       trailing={trailing}
       supportingText={subtitle}
     >
@@ -535,7 +549,17 @@ export function ActionRow({
       onPress={androidRow ? undefined : disabled ? undefined : onPress}
       colors={androidRow?.colors}
       modifiers={androidRow?.modifiers}
-      leading={icon ? <Icon name={icons[icon]} size={20} color={destructive ? theme.danger : theme.tint} style={{ width: 28 }} /> : undefined}
+      leading={
+        icon ? (
+          ios ? (
+            <Icon name={icons[icon]} size={20} color={destructive ? theme.danger : theme.tint} style={{ width: 28 }} />
+          ) : (
+            <Box contentAlignment="center" modifiers={[composeSize(28, 20)]}>
+              <Icon name={icons[icon]} size={20} color={destructive ? theme.danger : theme.tint} />
+            </Box>
+          )
+        ) : undefined
+      }
     >
       <Text textStyle={{ color: disabled ? theme.tertiaryText : destructive ? theme.danger : theme.tint }}>{label}</Text>
     </ListItem>

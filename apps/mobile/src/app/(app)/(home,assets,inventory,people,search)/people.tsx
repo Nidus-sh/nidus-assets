@@ -37,7 +37,7 @@ export default function PeopleScreen() {
           <Stack.Toolbar.Button onPress={() => router.push(routes.receipts)}>Receipts</Stack.Toolbar.Button>
         </Stack.Toolbar>
       ) : null}
-      {people.status === "loading" && !people.data ? (
+      {(people.status === "loading" && !people.data) || (stats.status === "loading" && !stats.data) ? (
         <Loading />
       ) : people.status === "error" ? (
         <Message icon="warning" title="Couldn't load" message={people.error} />

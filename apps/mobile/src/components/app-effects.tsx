@@ -12,7 +12,7 @@ import { useSession } from "~/lib/session";
 import { listenForTripButtons } from "~/lib/trip-activity";
 import { onTripShortcut, takeTripShortcut } from "~/lib/trip-shortcuts";
 import { restore, trips, useTrips } from "~/lib/trips";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 
 /**
  * Signed-in background work: GPS trip wiring, offline drafts sync, push
@@ -77,11 +77,19 @@ export function AppEffects() {
   useEffect(() => {
     if (access?.status !== "allowed" || isDemo) return;
     void registerPushDevice(convex, pushToken);
-    return listenForPushTaps((tap) => {
+    // Re-check when returning from OS Settings in case the person just enabled notifications.
+    const appStateSub = AppState.addEventListener("change", (state) => {
+      if (state === "active" && !pushToken.current) void registerPushDevice(convex, pushToken);
+    });
+    const tapUnsub = listenForPushTaps((tap) => {
       const target = linkTarget(tap.href);
       if (target) openLink(target);
       else router.push(routes.inbox);
     });
+    return () => {
+      appStateSub.remove();
+      tapUnsub();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [convex, access?.user?.id, access?.status, isDemo]);
 

@@ -2,8 +2,7 @@ import { type Href, Stack, usePathname, useRouter } from "expo-router";
 import { createContext, type ComponentProps, type ReactNode, useContext, useMemo } from "react";
 import { Platform, Pressable, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Host } from "@expo/ui";
-import { Glyph } from "~/components/ui";
+import { RNIcon } from "~/components/rn-icon";
 import { GlassButton, GlassGroup } from "~/components/native-sidebar";
 import { Image } from "@expo/ui/swift-ui";
 import { useTheme } from "./theme";
@@ -127,21 +126,37 @@ function ColumnHeader({ options }: { options: StackOptions }) {
   const showSidebarButton = wide && !wide.sidebarPinned;
   const topInset = Math.max(insets.top, Platform.OS === "android" ? (StatusBar.currentHeight ?? 24) : 0);
   return (
-    <View style={[styles.header, { paddingTop: topInset + (Platform.OS === "android" ? 10 : 6), backgroundColor: theme.groupedBackground }]}>
-      {showSidebarButton || right ? (
-        <View style={styles.toolbar}>
+    <View style={[styles.header, { paddingTop: Platform.OS === "android" ? topInset + 12 : topInset + 6, backgroundColor: theme.groupedBackground }]}>
+      {Platform.OS === "android" ? (
+        <View style={styles.androidTitleRow}>
           {showSidebarButton ? (
             <GlassButton label="Show sidebar" onPress={wide.openSidebar}>
               <SidebarGlyph />
             </GlassButton>
           ) : null}
-          <View style={{ flex: 1 }} />
+          <Text style={[styles.androidTitle, { color: theme.text }]} numberOfLines={1} accessibilityRole="header">
+            {title}
+          </Text>
           {right ? <GlassGroup>{right}</GlassGroup> : null}
         </View>
-      ) : null}
-      <Text style={[styles.title, { color: theme.text }]} numberOfLines={1} accessibilityRole="header">
-        {title}
-      </Text>
+      ) : (
+        <>
+          {showSidebarButton || right ? (
+            <View style={styles.toolbar}>
+              {showSidebarButton ? (
+                <GlassButton label="Show sidebar" onPress={wide.openSidebar}>
+                  <SidebarGlyph />
+                </GlassButton>
+              ) : null}
+              <View style={{ flex: 1 }} />
+              {right ? <GlassGroup>{right}</GlassGroup> : null}
+            </View>
+          ) : null}
+          <Text style={[styles.title, { color: theme.text }]} numberOfLines={1} accessibilityRole="header">
+            {title}
+          </Text>
+        </>
+      )}
       {search ? (
         <TextInput
           placeholder={search.placeholder ?? "Search"}
@@ -163,9 +178,7 @@ function SidebarGlyph() {
   return Platform.OS === "ios" ? (
     <Image systemName="sidebar.left" size={20} color={theme.tint} />
   ) : (
-    <Host matchContents>
-      <Glyph name="sidebar" color={theme.tint} size={22} />
-    </Host>
+    <RNIcon name="sidebar" color={theme.tint} size={22} />
   );
 }
 
@@ -179,12 +192,10 @@ export function SidebarButton() {
       accessibilityRole="button"
       accessibilityLabel="Show sidebar"
       hitSlop={10}
-      style={Platform.OS === "android" ? { marginRight: 16 } : undefined}
+      style={Platform.OS === "android" ? { width: 24, height: 24, alignItems: "center", justifyContent: "center", marginRight: 16 } : undefined}
       onPress={wide.openSidebar}
     >
-      <Host matchContents>
-        <Glyph name="sidebar" color={theme.tint} size={22} />
-      </Host>
+      <RNIcon name="sidebar" color={theme.tint} size={22} />
     </Pressable>
   );
 }
@@ -206,6 +217,8 @@ export function NothingSelected({ section, children }: { section: WideSection; c
 const styles = StyleSheet.create({
   header: { paddingHorizontal: 16, paddingBottom: 8, gap: 10 },
   toolbar: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48 },
+  androidTitleRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
+  androidTitle: { flex: 1, fontSize: 28, fontWeight: "700" },
   title: { fontSize: 34, fontWeight: "700" },
   search: {
     height: 38,

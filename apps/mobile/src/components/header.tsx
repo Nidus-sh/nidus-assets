@@ -4,8 +4,8 @@ import { Platform, Pressable, Text, View } from "react-native";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { foregroundOn, parseHex, toHex, useTheme } from "~/lib/theme";
-import { Glyph } from "./ui";
-import { Host } from "@expo/ui";
+import type { IconKey } from "./icons";
+import { RNIcon } from "./rn-icon";
 import { SidebarButton, useWide } from "~/lib/wide";
 
 /** Header buttons are plain React Native views: the native header hosts them directly. */
@@ -14,21 +14,29 @@ export function HeaderScanButton() {
   const router = useRouter();
   const theme = useTheme();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel="Scan" hitSlop={10} onPress={() => router.push(routes.scan)}>
-      <Host matchContents>
-        <Glyph name="scan" color={theme.tint} size={22} />
-      </Host>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Scan"
+      hitSlop={10}
+      style={Platform.OS === "android" ? { width: 24, height: 24, alignItems: "center", justifyContent: "center" } : undefined}
+      onPress={() => router.push(routes.scan)}
+    >
+      <RNIcon name="scan" color={theme.tint} size={22} />
     </Pressable>
   );
 }
 
-export function HeaderButton({ icon, label, onPress }: { icon: Parameters<typeof Glyph>[0]["name"]; label: string; onPress: () => void }) {
+export function HeaderButton({ icon, label, onPress }: { icon: IconKey; label: string; onPress: () => void }) {
   const theme = useTheme();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={10} onPress={onPress}>
-      <Host matchContents>
-        <Glyph name={icon} color={theme.tint} size={22} />
-      </Host>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={10}
+      style={Platform.OS === "android" ? { width: 24, height: 24, alignItems: "center", justifyContent: "center" } : undefined}
+      onPress={onPress}
+    >
+      <RNIcon name={icon} color={theme.tint} size={22} />
     </Pressable>
   );
 }

@@ -1,10 +1,39 @@
-import { useMutation, useAction, useQueries } from "convex/react";
+import {
+  type PaginatedQueryArgs,
+  type PaginatedQueryItem,
+  type PaginatedQueryReference,
+  type UsePaginatedQueryReturnType,
+  useAction,
+  useMutation,
+  usePaginatedQuery,
+  useQueries,
+} from "convex/react";
 import { type FunctionArgs, type FunctionReference, type FunctionReturnType, getFunctionName } from "convex/server";
 import { useCallback, useMemo, useState } from "react";
 import { Alert } from "react-native";
 import { isCancelled } from "./safety";
 
 type AnyQuery = FunctionReference<"query">;
+
+/** Bounded in-memory cache so switching tabs renders last-known data immediately while Convex re-subscribes. */
+const MAX_CACHE = 80;
+const liveCache = new Map<string, unknown>();
+const pageCache = new Map<string, { results: unknown[]; status: "CanLoadMore" | "Exhausted" }>();
+
+function remember<V>(map: Map<string, V>, key: string, value: V) {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  if (map.size > MAX_CACHE) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+}
+
+/** Drop cached query snapshots when the signed-in session or backend changes. */
+export function clearQueryCache() {
+  liveCache.clear();
+  pageCache.clear();
+}
 
 export type Live<T> =
   | { status: "loading"; data: undefined; error: null }
@@ -38,15 +67,51 @@ export function useLive<Q extends AnyQuery>(query: Q, args: FunctionArgs<Q> | "s
   // `api.x.y` is a new proxy on every access, so key the memo by the function's name.
   const name = getFunctionName(query);
   const key = args === "skip" ? "skip" : JSON.stringify(args);
+  const cacheKey = `${name}:${key}`;
   const queries = useMemo(
     () => (args === "skip" ? {} : { value: { query, args } }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [name, key],
   );
   const result = useQueries(queries as Parameters<typeof useQueries>[0]).value as unknown;
-  if (result === undefined) return { status: "loading", data: undefined, error: null };
+  if (result === undefined) {
+    if (args !== "skip" && liveCache.has(cacheKey)) {
+      return { status: "ready", data: liveCache.get(cacheKey) as FunctionReturnType<Q>, error: null };
+    }
+    return { status: "loading", data: undefined, error: null };
+  }
   if (result instanceof Error) return { status: "error", data: undefined, error: errorMessage(result) };
+  if (args !== "skip") remember(liveCache, cacheKey, result);
   return { status: "ready", data: result as FunctionReturnType<Q>, error: null };
+}
+
+/** Paginated live query that keeps the last-loaded page visible while re-subscribing after tab switches. */
+export function useLivePage<Query extends PaginatedQueryReference>(
+  query: Query,
+  args: PaginatedQueryArgs<Query> | "skip",
+  options: { initialNumItems: number },
+): UsePaginatedQueryReturnType<Query> {
+  const name = getFunctionName(query);
+  const cacheKey = args === "skip" ? null : `${name}:${JSON.stringify(args)}:${options.initialNumItems}`;
+  const page = usePaginatedQuery(query, args, options);
+  if (cacheKey && page.status !== "LoadingFirstPage") {
+    remember(pageCache, cacheKey, {
+      results: page.results,
+      status: page.status === "Exhausted" ? "Exhausted" : "CanLoadMore",
+    });
+  }
+  if (cacheKey && page.status === "LoadingFirstPage") {
+    const cached = pageCache.get(cacheKey);
+    if (cached) {
+      return {
+        results: cached.results as PaginatedQueryItem<Query>[],
+        status: cached.status,
+        isLoading: false,
+        loadMore: page.loadMore,
+      };
+    }
+  }
+  return page;
 }
 
 /** Wraps a mutation or action: tracks `busy` and shows failures in a native alert. */
