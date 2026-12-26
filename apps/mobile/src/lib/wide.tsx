@@ -1,6 +1,6 @@
 import { type Href, Stack, usePathname, useRouter } from "expo-router";
 import { createContext, type ComponentProps, type ReactNode, useContext, useMemo } from "react";
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, StatusBar, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Host } from "@expo/ui";
 import { Glyph } from "~/components/ui";
@@ -125,8 +125,9 @@ function ColumnHeader({ options }: { options: StackOptions }) {
   const search = options.headerSearchBarOptions;
   const right = typeof options.headerRight === "function" ? options.headerRight({ tintColor: theme.tint, canGoBack: false }) : null;
   const showSidebarButton = wide && !wide.sidebarPinned;
+  const topInset = Math.max(insets.top, Platform.OS === "android" ? (StatusBar.currentHeight ?? 24) : 0);
   return (
-    <View style={[styles.header, { paddingTop: insets.top + 6, backgroundColor: theme.groupedBackground }]}>
+    <View style={[styles.header, { paddingTop: topInset + (Platform.OS === "android" ? 10 : 6), backgroundColor: theme.groupedBackground }]}>
       {showSidebarButton || right ? (
         <View style={styles.toolbar}>
           {showSidebarButton ? (
@@ -174,7 +175,13 @@ export function SidebarButton() {
   const wide = useWide();
   if (!wide || wide.sidebarPinned) return null;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel="Show sidebar" hitSlop={10} onPress={wide.openSidebar}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Show sidebar"
+      hitSlop={10}
+      style={Platform.OS === "android" ? { marginRight: 16 } : undefined}
+      onPress={wide.openSidebar}
+    >
       <Host matchContents>
         <Glyph name="sidebar" color={theme.tint} size={22} />
       </Host>

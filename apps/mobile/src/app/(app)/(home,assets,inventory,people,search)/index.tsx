@@ -55,6 +55,7 @@ export default function HomeScreen() {
       <Stack.Screen
         options={{
           title: access?.company?.brandName ?? "Nidus",
+          headerBackVisible: false,
           // With the wide layout's sidebar showing, the account and Scan buttons live there.
           headerLeft: sidebarShown ? undefined : () => <HeaderAccountButton />,
           headerRight: sidebarShown ? undefined : () => <HeaderScanButton />,

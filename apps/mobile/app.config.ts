@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { ExpoConfig } from "expo/config";
 
 /**
@@ -10,13 +12,14 @@ import type { ExpoConfig } from "expo/config";
  * only prod Convex exists in the bundle (same rule as the Swift app).
  */
 const devBuild = process.env.NIDUS_DEV_BACKENDS === "1";
+const hasGoogleServices = !devBuild && fs.existsSync(path.join(__dirname, "google-services.json"));
 
 const config: ExpoConfig = {
   name: "Nidus",
   slug: "nidus",
   owner: "nidus-it",
   scheme: "nidus",
-  version: "2.12.0",
+  version: "2.12.1",
   // Every orientation is allowed here; modules/nidus-native locks phones (not tablets or foldables) to portrait at run time.
   orientation: "default",
   // Dev builds get a terminal badge (scripts/make-dev-icon.swift) so they stand out on the Home Screen.
@@ -25,7 +28,7 @@ const config: ExpoConfig = {
   backgroundColor: "#18181b",
   ios: {
     bundleIdentifier: devBuild ? "sh.nidus.app.devbuild" : "sh.nidus.app.prod",
-    buildNumber: "65",
+    buildNumber: "66",
     supportsTablet: true,
     ...(process.env.APPLE_TEAM_ID ? { appleTeamId: process.env.APPLE_TEAM_ID } : {}),
     associatedDomains: ["webcredentials:nidus.sh", "applinks:nidus.sh"],
@@ -43,7 +46,8 @@ const config: ExpoConfig = {
   },
   android: {
     package: devBuild ? "sh.nidus.app.devbuild" : "sh.nidus.app",
-    versionCode: 65,
+    versionCode: 66,
+    ...(hasGoogleServices ? { googleServicesFile: "./google-services.json" } : {}),
     adaptiveIcon: { foregroundImage: devBuild ? "./assets/icon-dev.png" : "./assets/icon.png", backgroundColor: "#18181b" },
     permissions: [
       "CAMERA",

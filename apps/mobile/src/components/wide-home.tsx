@@ -17,8 +17,8 @@ export function WideDashboard({ kpis, children }: { kpis?: ReactNode; children: 
   const insets = useSafeAreaInsets();
   const [width, setWidth] = useState(0);
   const gap = 16;
-  const columns = Math.max(1, Math.floor((width + gap) / (340 + gap)));
   const cards = (Array.isArray(children) ? children.flat() : [children]).filter(Boolean);
+  const columns = Math.max(1, Math.min(cards.length || 1, Math.floor((width + gap) / (340 + gap))));
   const perColumn: ReactNode[][] = Array.from({ length: columns }, () => []);
   cards.forEach((card, index) => perColumn[index % columns].push(card));
   return (
@@ -164,10 +164,10 @@ export function DashboardRow({
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 24, paddingTop: 8, paddingBottom: 32, gap: 20 },
-  kpis: { flexDirection: "row", gap: 16 },
+  kpis: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
   grid: { flexDirection: "row", alignItems: "flex-start" },
   column: { flex: 1 },
-  tile: { flex: 1, borderRadius: 16, padding: 12, gap: 6 },
+  tile: { flexGrow: 1, flexBasis: 150, borderRadius: 16, padding: 12, gap: 6 },
   tileTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", height: 22 },
   tileValue: { fontSize: 22, fontWeight: "700", fontVariant: ["tabular-nums"] },
   tileTitle: { fontSize: 12 },
