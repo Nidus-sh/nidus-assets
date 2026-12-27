@@ -6,6 +6,9 @@ import {
   Icon,
   List,
   ListItem,
+  Picker,
+  type PickerItemValue,
+  type PickerProps,
   Row,
   Spacer,
   Text,
@@ -13,10 +16,13 @@ import {
   type TextInputProps,
 } from "@expo/ui";
 import {
+  Box,
   Column as ComposeColumn,
+  ExposedDropdownMenu,
+  ExposedDropdownMenuBox,
   LazyColumn,
+  SelectableDropdownMenuItem,
   Text as ComposeText,
-  useMaterialColors,
 } from "@expo/ui/jetpack-compose";
 import {
   background,
@@ -24,9 +30,12 @@ import {
   clip,
   fillMaxSize,
   fillMaxWidth,
+  menuAnchor,
   padding,
   scrollDismissesKeyboard as composeScrollDismissesKeyboard,
+  semantics,
   Shapes,
+  size as composeSize,
 } from "@expo/ui/jetpack-compose/modifiers";
 import { listRowBackground, scrollDismissesKeyboard } from "@expo/ui/swift-ui/modifiers";
 import {
@@ -38,6 +47,7 @@ import {
   isValidElement,
   type ReactNode,
   useContext,
+  useState,
 } from "react";
 import { ActivityIndicator, Platform, View } from "react-native";
 import { useTheme, withAlpha } from "~/lib/theme";
@@ -95,12 +105,12 @@ function cornerRadii(position: RowPosition) {
 }
 
 function AndroidFormBody({ children }: { children: ReactNode }) {
-  const colors = useMaterialColors();
+  const theme = useTheme();
   return (
     <LazyColumn
       verticalArrangement={{ spacedBy: 20 }}
       contentPadding={{ start: 16, end: 16, top: 16, bottom: 24 }}
-      modifiers={[fillMaxSize(), background(colors.surface), composeScrollDismissesKeyboard()]}
+      modifiers={[fillMaxSize(), background(theme.groupedBackground), composeScrollDismissesKeyboard()]}
     >
       {children}
     </LazyColumn>
@@ -164,15 +174,118 @@ function isStandaloneButton(node: ReactNode) {
   return isValidElement(node) && (node.type === PrimaryButton || node.type === Button);
 }
 
+function extractPickerOptions(children: ReactNode): { label: string; value: PickerItemValue }[] {
+  const options: { label: string; value: PickerItemValue }[] = [];
+  const walk = (node: ReactNode) => {
+    Children.forEach(node, (child) => {
+      if (child == null || typeof child === "boolean") return;
+      if (isValidElement<{ label?: string; value?: PickerItemValue; children?: ReactNode }>(child)) {
+        if (child.type === Fragment) {
+          walk(child.props.children);
+          return;
+        }
+        if (child.type === Picker.Item && typeof child.props.label === "string" && child.props.value !== undefined) {
+          options.push({ label: child.props.label, value: child.props.value });
+        }
+      }
+    });
+  };
+  walk(children);
+  return options;
+}
+
+/** Full-width rounded dropdown row on Android, matching the rest of our Material grouped list. */
+function AndroidPickerRow<T extends PickerItemValue>({
+  selectedValue,
+  onValueChange,
+  enabled = true,
+  accessibilityLabel,
+  children,
+}: PickerProps<T>) {
+  const theme = useTheme();
+  const position = useContext(AndroidRowPositionContext) ?? "only";
+  const [expanded, setExpanded] = useState(false);
+  const items = extractPickerOptions(children);
+  const selectedLabel = items.find((item) => item.value === selectedValue)?.label ?? "";
+
+  return (
+    <ExposedDropdownMenuBox
+      expanded={expanded}
+      onExpandedChange={enabled ? setExpanded : undefined}
+      modifiers={[fillMaxWidth()]}
+    >
+      <ListItem
+        colors={{ containerColor: theme.card }}
+        modifiers={[
+          fillMaxWidth(),
+          clip(Shapes.RoundedCorner(cornerRadii(position))),
+          menuAnchor("primaryNotEditable", enabled),
+          ...(accessibilityLabel ? [semantics({ contentDescription: accessibilityLabel })] : []),
+        ]}
+        trailing={
+          <Box contentAlignment="center" modifiers={[composeSize(20, 20)]}>
+            <Icon
+              name={icons.chevronDown}
+              size={20}
+              color={enabled ? theme.secondaryText : theme.tertiaryText}
+            />
+          </Box>
+        }
+      >
+        <Text
+          textStyle={{ color: enabled ? theme.text : theme.tertiaryText }}
+          numberOfLines={1}
+        >
+          {selectedLabel}
+        </Text>
+      </ListItem>
+      <ExposedDropdownMenu
+        expanded={expanded}
+        onDismissRequest={() => setExpanded(false)}
+        containerColor={theme.elevated}
+      >
+        {items.map((item) => (
+          <SelectableDropdownMenuItem
+            key={String(item.value)}
+            selected={item.value === selectedValue}
+            colors={{ containerColor: "transparent" }}
+            onClick={
+              enabled
+                ? () => {
+                    onValueChange(item.value as T);
+                    setExpanded(false);
+                  }
+                : undefined
+            }
+          >
+            <SelectableDropdownMenuItem.Text>
+              <ComposeText color={theme.text}>{item.label}</ComposeText>
+            </SelectableDropdownMenuItem.Text>
+            <SelectableDropdownMenuItem.SelectedLeadingIcon>
+              <Icon name={icons.check} size={20} color={theme.tint} />
+            </SelectableDropdownMenuItem.SelectedLeadingIcon>
+          </SelectableDropdownMenuItem>
+        ))}
+      </ExposedDropdownMenu>
+    </ExposedDropdownMenuBox>
+  );
+}
+
+/** Cross-platform single-select row: native Picker on iOS, full-width Material menu row on Android. */
+export function SelectPicker<T extends PickerItemValue>(props: PickerProps<T>) {
+  return ios ? <Picker {...props} /> : <AndroidPickerRow {...props} />;
+}
+(SelectPicker as { __selfStyledRow?: boolean }).__selfStyledRow = true;
+
 function isSelfStyledRow(node: ReactNode) {
   if (!isValidElement(node)) return false;
-  if (node.type === NavRow || node.type === InfoRow || node.type === ActionRow) return true;
+  if (node.type === NavRow || node.type === InfoRow || node.type === ActionRow || node.type === SelectPicker) return true;
   const fn = node.type as { __selfStyledRow?: boolean; name?: string; displayName?: string };
   return Boolean(fn.__selfStyledRow || fn.name === "AssetRow" || fn.displayName === "AssetRow");
 }
 
 function AndroidSection({ children, title, hidden }: ComponentProps<typeof FieldGroup.Section>) {
-  const colors = useMaterialColors();
+  const theme = useTheme();
   if (hidden) return null;
   const { header, footer, rows } = extractSectionSlots(children);
 
@@ -194,7 +307,7 @@ function AndroidSection({ children, title, hidden }: ComponentProps<typeof Field
         <ComposeColumn modifiers={[fillMaxWidth(), padding(4, 0, 4, 4)]}>{header}</ComposeColumn>
       ) : title ? (
         <ComposeColumn modifiers={[fillMaxWidth(), padding(12, 0, 12, 2)]}>
-          <ComposeText color={colors.onSurfaceVariant} style={{ typography: "titleSmall" }}>
+          <ComposeText color={theme.secondaryText} style={{ typography: "titleSmall" }}>
             {title}
           </ComposeText>
         </ComposeColumn>
@@ -213,7 +326,7 @@ function AndroidSection({ children, title, hidden }: ComponentProps<typeof Field
                 return cloneElement(child, {
                   key: index,
                   onPress: undefined,
-                  colors: { containerColor: colors.surfaceContainer, ...itemColors },
+                  colors: { containerColor: theme.card, ...itemColors },
                   modifiers: [
                     fillMaxWidth(),
                     clip(Shapes.RoundedCorner(cornerRadii(pos))),
@@ -221,6 +334,13 @@ function AndroidSection({ children, title, hidden }: ComponentProps<typeof Field
                     ...(modifiers ?? []),
                   ],
                 });
+              }
+              if (isValidElement<PickerProps<PickerItemValue>>(child) && child.type === Picker) {
+                return (
+                  <AndroidRowPositionContext.Provider key={index} value={pos}>
+                    <AndroidPickerRow {...child.props} />
+                  </AndroidRowPositionContext.Provider>
+                );
               }
               if (isSelfStyledRow(child)) {
                 return (
@@ -235,7 +355,7 @@ function AndroidSection({ children, title, hidden }: ComponentProps<typeof Field
                   modifiers={[
                     fillMaxWidth(),
                     clip(Shapes.RoundedCorner(cornerRadii(pos))),
-                    background(colors.surfaceContainer),
+                    background(theme.card),
                     padding(16, 6, 16, 6),
                   ]}
                 >
@@ -264,12 +384,14 @@ export function selectedRowModifiers(selected: boolean | undefined, tint: string
   return [listRowBackground(`${tint}38`)];
 }
 
-export function useAndroidRowProps(onPress?: () => void) {
+export function useAndroidRowProps(onPress?: () => void, selected?: boolean) {
   const position = useContext(AndroidRowPositionContext);
-  const colors = useMaterialColors();
+  const theme = useTheme();
   if (ios || !position) return null;
   return {
-    colors: { containerColor: colors.surfaceContainer },
+    colors: {
+      containerColor: selected ? withAlpha(theme.tint, theme.dark ? 0.3 : 0.16) : theme.card,
+    },
     modifiers: [
       fillMaxWidth(),
       clip(Shapes.RoundedCorner(cornerRadii(position))),
@@ -300,7 +422,7 @@ export function NavRow({
   selected?: boolean;
 }) {
   const theme = useTheme();
-  const androidRow = useAndroidRowProps(onPress);
+  const androidRow = useAndroidRowProps(onPress, selected);
   const trailing =
     value || (onPress && ios) ? (
       <Row spacing={6} alignment="center">
@@ -317,7 +439,17 @@ export function NavRow({
       onPress={androidRow ? undefined : onPress}
       colors={androidRow?.colors}
       modifiers={androidRow ? androidRow.modifiers : selectedRowModifiers(selected, theme.tint)}
-      leading={icon ? <Icon name={icons[icon]} size={20} color={iconColor ?? theme.tint} style={{ width: 28 }} /> : undefined}
+      leading={
+        icon ? (
+          ios ? (
+            <Icon name={icons[icon]} size={20} color={iconColor ?? theme.tint} style={{ width: 28 }} />
+          ) : (
+            <Box contentAlignment="center" modifiers={[composeSize(28, 20)]}>
+              <Icon name={icons[icon]} size={20} color={iconColor ?? theme.tint} />
+            </Box>
+          )
+        ) : undefined
+      }
       trailing={trailing}
       supportingText={subtitle}
     >
@@ -332,15 +464,27 @@ export function NavRow({
 export function InfoRow({ label, value, onPress }: { label: string; value?: string | null; onPress?: () => void }) {
   const theme = useTheme();
   const androidRow = useAndroidRowProps(onPress);
+  const displayValue = value?.trim() ? value : "—";
+  // Material 3 ListItem gives trailingContent its full intrinsic width first, squeezing long values into narrow labels.
+  const stackValue = !ios && displayValue.length > 22;
   return (
     <ListItem
       onPress={androidRow ? undefined : onPress}
       colors={androidRow?.colors}
       modifiers={androidRow?.modifiers}
+      supportingText={
+        stackValue ? (
+          <Text textStyle={{ color: onPress ? theme.tint : theme.secondaryText }} numberOfLines={3}>
+            {displayValue}
+          </Text>
+        ) : undefined
+      }
       trailing={
-        <Text textStyle={{ color: onPress ? theme.tint : theme.secondaryText, textAlign: "right" }} numberOfLines={2}>
-          {value?.trim() ? value : "—"}
-        </Text>
+        stackValue ? undefined : (
+          <Text textStyle={{ color: onPress ? theme.tint : theme.secondaryText, textAlign: "right" }} numberOfLines={2}>
+            {displayValue}
+          </Text>
+        )
       }
     >
       <Text textStyle={{ color: theme.text }}>{label}</Text>
@@ -405,7 +549,17 @@ export function ActionRow({
       onPress={androidRow ? undefined : disabled ? undefined : onPress}
       colors={androidRow?.colors}
       modifiers={androidRow?.modifiers}
-      leading={icon ? <Icon name={icons[icon]} size={20} color={destructive ? theme.danger : theme.tint} style={{ width: 28 }} /> : undefined}
+      leading={
+        icon ? (
+          ios ? (
+            <Icon name={icons[icon]} size={20} color={destructive ? theme.danger : theme.tint} style={{ width: 28 }} />
+          ) : (
+            <Box contentAlignment="center" modifiers={[composeSize(28, 20)]}>
+              <Icon name={icons[icon]} size={20} color={destructive ? theme.danger : theme.tint} />
+            </Box>
+          )
+        ) : undefined
+      }
     >
       <Text textStyle={{ color: disabled ? theme.tertiaryText : destructive ? theme.danger : theme.tint }}>{label}</Text>
     </ListItem>

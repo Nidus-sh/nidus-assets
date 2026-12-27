@@ -15,6 +15,7 @@ export const icons = {
   qr: UIIcon.select({ ios: "qrcode", android: import("@expo/material-symbols/qr_code.xml") }),
   chevronRight: UIIcon.select({ ios: "chevron.right", android: import("@expo/material-symbols/chevron_right.xml") }),
   chevronLeft: UIIcon.select({ ios: "chevron.backward", android: import("@expo/material-symbols/chevron_left.xml") }),
+  chevronDown: UIIcon.select({ ios: "chevron.down", android: import("@expo/material-symbols/keyboard_arrow_down.xml") }),
   close: UIIcon.select({ ios: "xmark", android: import("@expo/material-symbols/close.xml") }),
   check: UIIcon.select({ ios: "checkmark", android: import("@expo/material-symbols/check.xml") }),
   checkCircle: UIIcon.select({ ios: "checkmark.circle.fill", android: import("@expo/material-symbols/check_circle.xml") }),

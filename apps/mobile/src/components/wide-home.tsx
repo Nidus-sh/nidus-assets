@@ -1,11 +1,11 @@
-import { Host } from "@expo/ui";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type IconKey } from "./icons";
-import { Glyph } from "./ui";
+import { RNIcon } from "./rn-icon";
 import { useTheme } from "~/lib/theme";
+import { SIDEBAR_WIDTH, useWide } from "~/lib/wide";
 
 /**
  * The wide layout's Home: a dashboard that uses the whole width, like the Swift app's
@@ -15,10 +15,17 @@ import { useTheme } from "~/lib/theme";
 export function WideDashboard({ kpis, children }: { kpis?: ReactNode; children: ReactNode }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const [width, setWidth] = useState(0);
+  const wide = useWide();
+  const { width: windowWidth } = useWindowDimensions();
+  const estimatedWidth = Math.max(
+    0,
+    windowWidth - (wide?.sidebarPinned ? SIDEBAR_WIDTH : 0) - 48 - insets.left - insets.right,
+  );
+  const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
+  const width = measuredWidth ?? estimatedWidth;
   const gap = 16;
-  const columns = Math.max(1, Math.floor((width + gap) / (340 + gap)));
   const cards = (Array.isArray(children) ? children.flat() : [children]).filter(Boolean);
+  const columns = Math.max(1, Math.min(cards.length || 1, Math.floor((width + gap) / (340 + gap))));
   const perColumn: ReactNode[][] = Array.from({ length: columns }, () => []);
   cards.forEach((card, index) => perColumn[index % columns].push(card));
   return (
@@ -28,7 +35,7 @@ export function WideDashboard({ kpis, children }: { kpis?: ReactNode; children: 
       contentContainerStyle={[styles.content, { paddingLeft: 24 + insets.left, paddingRight: 24 + insets.right }]}
     >
       {kpis ? <View style={styles.kpis}>{kpis}</View> : null}
-      <View style={[styles.grid, { gap }]} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      <View style={[styles.grid, { gap }]} onLayout={(event) => setMeasuredWidth(event.nativeEvent.layout.width)}>
         {width > 0
           ? perColumn.map((column, index) => (
               <View key={index} style={[styles.column, { gap }]}>
@@ -64,12 +71,8 @@ export function KpiTile({
       style={({ pressed }) => [styles.tile, { backgroundColor: theme.card, opacity: pressed ? 0.7 : 1 }]}
     >
       <View style={styles.tileTop}>
-        <Host matchContents>
-          <Glyph name={icon} color={tint} size={22} />
-        </Host>
-        <Host matchContents>
-          <Glyph name="chevronRight" color={theme.tertiaryText} size={12} />
-        </Host>
+        <RNIcon name={icon} color={tint} size={22} />
+        <RNIcon name="chevronRight" color={theme.tertiaryText} size={14} />
       </View>
       <Text style={[styles.tileValue, { color: theme.text }]}>{value}</Text>
       <Text style={[styles.tileTitle, { color: theme.secondaryText }]} numberOfLines={1}>
@@ -97,9 +100,7 @@ export function DashboardCard({
   return (
     <View style={[styles.card, { backgroundColor: theme.card }]}>
       <View style={styles.cardHeader}>
-        <Host matchContents>
-          <Glyph name={icon} color={tint ?? theme.text} size={18} />
-        </Host>
+        <RNIcon name={icon} color={tint ?? theme.text} size={18} />
         <Text style={[styles.cardTitle, { color: tint ?? theme.text }]} numberOfLines={1} accessibilityRole="header">
           {title}
         </Text>
@@ -136,9 +137,7 @@ export function DashboardRow({
     >
       {icon ? (
         <View style={styles.rowIcon}>
-          <Host matchContents>
-            <Glyph name={icon} color={theme.tint} size={18} />
-          </Host>
+          <RNIcon name={icon} color={theme.tint} size={18} />
         </View>
       ) : null}
       <View style={styles.rowText}>
@@ -155,19 +154,17 @@ export function DashboardRow({
         ) : null}
       </View>
       {value ? <Text style={[styles.rowValue, { color: theme.secondaryText }]}>{value}</Text> : null}
-      <Host matchContents>
-        <Glyph name="chevronRight" color={theme.tertiaryText} size={12} />
-      </Host>
+      <RNIcon name="chevronRight" color={theme.tertiaryText} size={14} />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 24, paddingTop: 8, paddingBottom: 32, gap: 20 },
-  kpis: { flexDirection: "row", gap: 16 },
+  kpis: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
   grid: { flexDirection: "row", alignItems: "flex-start" },
   column: { flex: 1 },
-  tile: { flex: 1, borderRadius: 16, padding: 12, gap: 6 },
+  tile: { flexGrow: 1, flexBasis: 150, borderRadius: 16, padding: 12, gap: 6 },
   tileTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", height: 22 },
   tileValue: { fontSize: 22, fontWeight: "700", fontVariant: ["tabular-nums"] },
   tileTitle: { fontSize: 12 },

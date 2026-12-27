@@ -1,14 +1,13 @@
 import { api } from "@itam/convex/api";
 import { ASSET_STATUS_LABELS, ASSET_STATUSES, type AssetStatus } from "@itam/shared";
 import { Picker, Switch } from "@expo/ui";
-import { usePaginatedQuery } from "convex/react";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Platform, View } from "react-native";
 import { AssetRow } from "~/components/rows";
 import { HeaderButton, HeaderScanButton } from "~/components/header";
 import { EmptyState, FormScreen, LoadMore, Section } from "~/components/ui";
-import { useLive } from "~/lib/data";
+import { useLive, useLivePage } from "~/lib/data";
 import { whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
@@ -31,7 +30,7 @@ export default function AssetsScreen() {
   }, [params.status]);
 
   const counts = useLive(api.assets.statusCounts, {});
-  const { results, status: pageStatus, loadMore } = usePaginatedQuery(
+  const { results, status: pageStatus, loadMore } = useLivePage(
     api.assets.listPage,
     { query: query.trim() || undefined, status: status || undefined, includeArchived },
     { initialNumItems: 40 },

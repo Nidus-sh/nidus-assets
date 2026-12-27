@@ -15,6 +15,7 @@ import {
 } from "react";
 import * as Auth from "./auth";
 import { type Backend, saveBackend, savedBackend } from "./backend";
+import { clearQueryCache } from "./data";
 import { clearAccountDrafts } from "./drafts";
 import { countDraftKey, endsSession, singleFlight } from "./safety";
 import { trips } from "./trips";
@@ -163,6 +164,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     jwt.current = null;
     setAuthed(null);
+    clearQueryCache();
     if (!client || !backend) return;
     if (!token) {
       client.clearAuth();

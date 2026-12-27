@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useLive } from "~/lib/data";
 import { pickCode } from "~/lib/scan-bus";
 import { useSession } from "~/lib/session";
-import { ActionRow, Field, NavRow, Note, SectionFooter } from "./ui";
+import { ActionRow, Field, NavRow, Note, SectionFooter, SelectPicker } from "./ui";
 
 /** A location from the company's list (menu picker). */
 export function LocationPicker({
@@ -23,14 +23,15 @@ export function LocationPicker({
   const locations = useLive(api.locations.list, {});
   const rows = (locations.data?.locations ?? []).filter((row) => row.id !== exclude);
   return (
-    <Picker selectedValue={value ?? ""} onValueChange={(next) => onChange(next ? String(next) : null)}>
+    <SelectPicker selectedValue={value ?? ""} onValueChange={(next) => onChange(next ? String(next) : null)}>
       <Picker.Item label={noneLabel} value="" />
       {rows.map((row) => (
         <Picker.Item key={row.id} label={row.path ?? row.name} value={row.id} />
       ))}
-    </Picker>
+    </SelectPicker>
   );
 }
+(LocationPicker as { __selfStyledRow?: boolean }).__selfStyledRow = true;
 
 /** "Scan location label": opens the scanner and resolves the label to a location id. */
 export function ScanLocationRow({ onLocation, onError }: { onLocation: (id: string) => void; onError: (message: string) => void }) {
@@ -59,14 +60,15 @@ export function ProjectPicker({ value, onChange }: { value: string | null; onCha
   const { has } = useSession();
   const options = useLive(api.projects.options, has("projects") ? {} : "skip");
   return (
-    <Picker selectedValue={value ?? ""} onValueChange={(next) => onChange(next ? String(next) : null)}>
+    <SelectPicker selectedValue={value ?? ""} onValueChange={(next) => onChange(next ? String(next) : null)}>
       <Picker.Item label="No project" value="" />
       {(options.data?.options ?? []).map((row) => (
         <Picker.Item key={row.id} label={row.code ? `${row.name} (${row.code})` : row.name} value={row.id} />
       ))}
-    </Picker>
+    </SelectPicker>
   );
 }
+(ProjectPicker as { __selfStyledRow?: boolean }).__selfStyledRow = true;
 
 export type Recipient = {
   key: string;

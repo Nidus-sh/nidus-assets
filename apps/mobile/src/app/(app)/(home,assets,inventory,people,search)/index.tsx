@@ -3,7 +3,7 @@ import { Text } from "@expo/ui";
 import { Stack, useRouter } from "expo-router";
 import { BillingBanner } from "~/components/billing-banner";
 import { HeaderAccountButton, HeaderScanButton } from "~/components/header";
-import { FormScreen, NavRow, Note, Section, SectionFooter } from "~/components/ui";
+import { FormScreen, Loading, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { useLive } from "~/lib/data";
 import { formatMoney, relativeTime, whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
@@ -55,12 +55,16 @@ export default function HomeScreen() {
       <Stack.Screen
         options={{
           title: access?.company?.brandName ?? "Nidus",
+          headerBackVisible: false,
           // With the wide layout's sidebar showing, the account and Scan buttons live there.
           headerLeft: sidebarShown ? undefined : () => <HeaderAccountButton />,
           headerRight: sidebarShown ? undefined : () => <HeaderScanButton />,
         }}
       />
       {wide ? (
+        allowed && board.status === "loading" ? (
+          <Loading />
+        ) : (
         <WideDashboard
           kpis={
             kpis ? (
@@ -173,6 +177,7 @@ export default function HomeScreen() {
             ) : null}
           </DashboardCard>
         </WideDashboard>
+        )
       ) : (
       <FormScreen>
         <BillingBanner />

@@ -53,8 +53,68 @@ export function ListColumn({ section }: { section: WideSection }) {
   );
 }
 
+/** Full-width sidebar root routes that have no list column. */
+const FULL_WIDTH_ROOTS = new Set([
+  "index",
+  "my-equipment",
+  "counts",
+  "time",
+  "reports",
+  "exports",
+  "imports",
+]);
+
+/** Pathnames (without route groups) of every sidebar section root. */
+const SIDEBAR_ROOT_PATHS = new Set([
+  "/",
+  "/index",
+  "/my-equipment",
+  "/search",
+  "/inbox",
+  "/assets",
+  "/inventory",
+  "/people",
+  "/receipts",
+  "/counts",
+  "/discovery",
+  "/support",
+  "/projects",
+  "/mileage",
+  "/time",
+  "/locations",
+  "/categories",
+  "/invoices",
+  "/inventory-activity",
+  "/reports",
+  "/exports",
+  "/imports",
+  "/admin",
+]);
+
+/** Default native header titles for full-width sidebar roots so raw slugs never flash before mount. */
+export const SIDEBAR_ROOT_TITLES: Record<string, string> = {
+  "my-equipment": "My equipment",
+  counts: "Count stock",
+  time: "Time",
+  reports: "Reports",
+  exports: "Exports",
+  imports: "Import CSV",
+};
+
 export function hasListColumn(section: WideSection | null) {
   return Boolean(section?.listRoute && LISTS[section.listRoute]);
+}
+
+export function isListRoute(routeName: string) {
+  return routeName in LISTS;
+}
+
+export function isSidebarRootRoute(routeName: string) {
+  return routeName in LISTS || FULL_WIDTH_ROOTS.has(routeName);
+}
+
+export function isSidebarRootPath(pathname: string) {
+  return SIDEBAR_ROOT_PATHS.has(pathname);
 }
 
 const styles = StyleSheet.create({

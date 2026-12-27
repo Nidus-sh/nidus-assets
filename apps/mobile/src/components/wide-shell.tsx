@@ -1,16 +1,15 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Host } from "@expo/ui";
 import { type Href, usePathname, useRouter } from "expo-router";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BrandMark } from "./header";
 import { type IconKey } from "./icons";
+import { RNIcon } from "./rn-icon";
 import { TripAccessory } from "./trip-accessory";
-import { Glyph } from "./ui";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
-import { useTheme } from "~/lib/theme";
+import { useTheme, withAlpha } from "~/lib/theme";
 import { useTrips } from "~/lib/trips";
 import { AUTO_COLLAPSE_WIDTH, SIDEBAR_WIDTH, type WideSection, WideProvider, wideColumns } from "~/lib/wide";
 import { hasNativeSidebar, NativeSidebar } from "./native-sidebar";
@@ -79,7 +78,6 @@ export function WideShell({ badge, children }: { badge?: string; children: React
         },
         {
           id: "my-equipment",
-          listRoute: "my-equipment",
           title: "My equipment",
           icon: "personSquare",
           href: routes.myEquipment,
@@ -91,7 +89,7 @@ export function WideShell({ badge, children }: { badge?: string; children: React
           listRoute: "search",
           title: "Search",
           icon: "search",
-          href: "/(app)/(search)/search" as Href,
+          href: "/(app)/(home)/search" as Href,
           match: (p) => p.endsWith("/search"),
           visible: true,
         },
@@ -115,7 +113,7 @@ export function WideShell({ badge, children }: { badge?: string; children: React
           listRoute: "assets",
           title: "Assets",
           icon: "assets",
-          href: "/(app)/(assets)/assets" as Href,
+          href: "/(app)/(home)/assets" as Href,
           match: (p) => p.includes("/asset"),
           visible: can("assets.read"),
         },
@@ -124,7 +122,7 @@ export function WideShell({ badge, children }: { badge?: string; children: React
           listRoute: "inventory",
           title: "Inventory",
           icon: "inventory",
-          href: "/(app)/(inventory)/inventory" as Href,
+          href: "/(app)/(home)/inventory" as Href,
           match: (p) => p.endsWith("/inventory") || p.includes("/stock/"),
           visible: can("inventory.read"),
         },
@@ -133,7 +131,7 @@ export function WideShell({ badge, children }: { badge?: string; children: React
           listRoute: "people",
           title: "People",
           icon: "people",
-          href: "/(app)/(people)/people" as Href,
+          href: "/(app)/(home)/people" as Href,
           match: (p) => p.includes("/people") || p.includes("/person/") || p.includes("/directory/"),
           visible: can("people.read"),
         },
@@ -328,6 +326,10 @@ export function WideShell({ badge, children }: { badge?: string; children: React
   function choose(item: SidebarEntry) {
     setSectionId(item.id);
     setOverlayOpen(false);
+    // Avoid remounting when already at the root of the chosen section.
+    if (item.id === sectionId && sectionPath(item.href) === pathname && !router.canDismiss()) return;
+    // Clear any pushed screens before switching sections so the new root has no stale back stack.
+    if (router.canDismiss()) router.dismissAll();
     router.replace(item.href);
   }
 
@@ -379,6 +381,11 @@ export function WideShell({ badge, children }: { badge?: string; children: React
     </View>
   ) : null;
 
+  const topInset = Math.max(insets.top, Platform.OS === "android" ? (StatusBar.currentHeight ?? 24) : 0);
+  const activeBg = withAlpha(theme.tint, theme.dark ? 0.26 : 0.16);
+  const activeText = theme.dark ? theme.text : theme.tint;
+  const activeIcon = theme.dark ? theme.highlight : theme.tint;
+
   const sidebar = nativeSidebar ?? (
       <View
         style={[
@@ -386,7 +393,7 @@ export function WideShell({ badge, children }: { badge?: string; children: React
           {
             backgroundColor: theme.card,
             borderRightColor: theme.separator,
-            paddingTop: Math.max(insets.top, 12),
+            paddingTop: Platform.OS === "android" ? topInset + 12 : Math.max(topInset, 12),
             paddingBottom: Math.max(insets.bottom, 12),
             paddingLeft: Math.max(insets.left, 0),
           },
@@ -410,9 +417,7 @@ export function WideShell({ badge, children }: { badge?: string; children: React
             hitSlop={10}
             onPress={() => router.push(routes.scan)}
           >
-            <Host matchContents>
-              <Glyph name="scan" color={theme.tint} size={22} />
-            </Host>
+            <RNIcon name="scan" color={theme.tint} size={22} />
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -420,9 +425,7 @@ export function WideShell({ badge, children }: { badge?: string; children: React
             hitSlop={10}
             onPress={hideSidebar}
           >
-            <Host matchContents>
-              <Glyph name="sidebar" color={theme.tint} size={22} />
-            </Host>
+            <RNIcon name="sidebar" color={theme.tint} size={22} />
           </Pressable>
         </View>
 
@@ -445,16 +448,14 @@ export function WideShell({ badge, children }: { badge?: string; children: React
                       onPress={() => choose(item)}
                       style={[
                         styles.row,
-                        active ? { backgroundColor: `${theme.tint}22` } : undefined,
+                        active ? { backgroundColor: activeBg } : undefined,
                       ]}
                     >
-                      <Host matchContents>
-                        <Glyph name={item.icon} color={active ? theme.tint : theme.secondaryText} size={18} />
-                      </Host>
+                      <RNIcon name={item.icon} color={active ? activeIcon : theme.secondaryText} size={18} />
                       <Text
                         style={[
                           styles.rowLabel,
-                          { color: active ? theme.tint : theme.text, fontWeight: active ? "600" : "400" },
+                          { color: active ? activeText : theme.text, fontWeight: active ? "600" : "400" },
                         ]}
                         numberOfLines={1}
                       >
@@ -517,6 +518,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    minHeight: 44,
     paddingHorizontal: 14,
     paddingBottom: 10,
     gap: 8,

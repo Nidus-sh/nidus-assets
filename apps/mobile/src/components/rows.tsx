@@ -23,7 +23,7 @@ export function AssetRow({
   selected?: boolean;
 }) {
   const theme = useTheme();
-  const androidRow = useAndroidRowProps(onPress);
+  const androidRow = useAndroidRowProps(onPress, selected);
   const detail = [asset.assetTag, asset.categoryName, asset.isArchived ? "Archived" : null].filter(Boolean).join(" · ");
   const holder = asset.assigneeName ?? asset.locationName;
   return (

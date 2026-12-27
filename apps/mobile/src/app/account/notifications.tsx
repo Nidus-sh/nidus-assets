@@ -1,12 +1,17 @@
 import { api } from "@itam/convex/api";
 import { Switch } from "@expo/ui";
+import { useConvex } from "convex/react";
 import { Stack } from "expo-router";
 import { useState } from "react";
 import { ActionRow, FormScreen, Loading, Message, Note, Section, SectionFooter } from "~/components/ui";
 import { errorMessage, useAction, useLive, useMutation, useRun } from "~/lib/data";
+import { registerPushDevice } from "~/lib/push";
+import { useSession } from "~/lib/session";
 
 /** How alerts reach this person, and which company alerts they get. */
 export default function NotificationSettingsScreen() {
+  const convex = useConvex();
+  const { isDemo, pushToken } = useSession();
   const prefs = useLive(api.notifications.myPreferences, {});
   const update = useMutation(api.notifications.updateMyPreferences);
   const sendTest = useAction(api.pushNode.sendTest);
@@ -76,6 +81,9 @@ export default function NotificationSettingsScreen() {
                 setTesting(true);
                 setTestNote(null);
                 try {
+                  if (!isDemo && !pushToken.current) {
+                    await registerPushDevice(convex, pushToken);
+                  }
                   const res = await sendTest({});
                   setTestNote(
                     res.status === "sent"
