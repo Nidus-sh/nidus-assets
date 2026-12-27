@@ -1,7 +1,7 @@
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
-import { RECEIPT_KIND_LABELS, readConvexError } from "@itam/shared";
+import { buildPrintableReceiptHtml, RECEIPT_KIND_LABELS, readConvexError } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -9,6 +9,7 @@ import {
   Ban,
   Mail,
   MoreHorizontal,
+  Printer,
   RefreshCw,
   Send,
   ShieldAlert,
@@ -43,6 +44,7 @@ import {
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Textarea } from "~/components/ui/textarea";
 import { useFeature } from "~/lib/features";
+import { printHtmlDocument } from "~/lib/print-html";
 import { ModuleOff } from "~/components/projects-kit";
 
 export const Route = createFileRoute("/_app/receipts/$receiptId")({
@@ -76,7 +78,13 @@ function ReceiptPageGated() {
     invoices: permissions.includes("assets.read") || permissions.includes("inventory.read"),
   };
   const pendingForMe = receipt.viewerIsRecipient && receipt.status === "pending";
-  const hasActions = receipt.canManage || receipt.canSignInPerson || receipt.canDownload || receipt.canSendCopy;
+  const companyBrand = access?.company
+    ? {
+        name: access.company.brandName?.trim() || access.company.name,
+        primaryColor: access.company.primaryColor,
+        logoUrl: access.company.logoUrl,
+      }
+    : null;
 
   return (
     <Page>
@@ -102,7 +110,7 @@ function ReceiptPageGated() {
             </span>
           </span>
         }
-        actions={hasActions ? <ReceiptHeaderActions receipt={receipt} /> : null}
+        actions={<ReceiptHeaderActions receipt={receipt} company={companyBrand} />}
       />
 
       {!receipt.verification.intact ? (
@@ -137,12 +145,19 @@ function ReceiptPageGated() {
       ) : null}
 
       <Section title={receipt.kind === "sale" ? "Device sold" : "Items"}>
+        {receipt.printable.intro ? <p className="text-sm text-muted-foreground">{receipt.printable.intro}</p> : null}
         {receipt.note ? <p className="text-sm">{receipt.note}</p> : null}
         <ReceiptLinesTable lines={receipt.lines} changes={receipt.changes} linkItems={linkItems} />
       </Section>
 
       {receipt.canSign ? (
-        <ReceiptSigner receiptId={receipt.id} kind={receipt.kind} defaultName={receipt.recipientName} />
+        <ReceiptSigner
+          receiptId={receipt.id}
+          kind={receipt.kind}
+          defaultName={receipt.recipientName}
+          statement={receipt.printable.statement}
+          footer={receipt.printable.footer}
+        />
       ) : null}
 
       {receipt.signedAt ? (
@@ -229,7 +244,7 @@ function ReceiptPageGated() {
                 )}
               </span>,
             ],
-            ["Wording", receipt.textVersion],
+            ["Wording", receipt.printable.hasCustomWording ? "Custom company template" : receipt.textVersion],
           ]}
         />
         <details className="text-xs text-muted-foreground">
@@ -246,13 +261,59 @@ function ReceiptPageGated() {
 
 type ManagedReceipt = NonNullable<FunctionReturnType<typeof api.receipts.get>>;
 
-function ReceiptHeaderActions({ receipt }: { receipt: ManagedReceipt }) {
+function ReceiptHeaderActions({
+  receipt,
+  company,
+}: {
+  receipt: ManagedReceipt;
+  company: { name: string; primaryColor: string; logoUrl: string | null } | null;
+}) {
   const reissue = useMutation(api.receipts.reissue);
   const revoke = useMutation(api.receipts.revoke);
   const resend = useMutation(api.receipts.resendEmail);
   const resendCopy = useMutation(api.receipts.resendSignedCopy);
   const remove = useMutation(api.receipts.remove);
   const navigate = useNavigate();
+
+  function doPrint() {
+    const howSigned =
+      receipt.signedVia === "in_person"
+        ? `In person, on a device handed to them and witnessed by ${receipt.witnessedByName ?? "IT"}`
+        : receipt.signedVia === "email_link"
+          ? `From the private link emailed to ${receipt.signedEmail ?? receipt.email.to ?? "them"}, without a sign-in`
+          : `Signed in to their own account as ${receipt.recipientName}`;
+    const html = buildPrintableReceiptHtml({
+      kind: receipt.kind,
+      companyName: company?.name ?? "Nidus",
+      primaryColor: company?.primaryColor ?? null,
+      logoUrl: company?.logoUrl ?? null,
+      title: receipt.printable.title,
+      intro: receipt.printable.intro,
+      reference: receipt.reference,
+      status: receipt.status,
+      recipientName: receipt.recipientName,
+      recipientEmail: receipt.recipientEmail,
+      requestedByName: receipt.requestedByName,
+      requestedAtText: new Date(receipt.requestedAt).toLocaleString(),
+      note: receipt.note,
+      lines: receipt.lines,
+      statement: receipt.signedVia === "in_person" ? receipt.inPersonStatement : receipt.printable.statement,
+      footer: receipt.printable.footer,
+      contentHash: receipt.contentHash,
+      signed:
+        receipt.signedAt && receipt.signatureHash
+          ? {
+              signerName: receipt.signerName ?? receipt.recipientName,
+              signedAtText: new Date(receipt.signedAt).toLocaleString(),
+              howSigned,
+              strokes: receipt.signatureStrokes,
+              contentHash: receipt.contentHash,
+              signatureHash: receipt.signatureHash,
+            }
+          : null,
+    });
+    printHtmlDocument(html);
+  }
 
   const [sendCopyOpen, setSendCopyOpen] = useState(false);
   const [revoking, setRevoking] = useState(false);
@@ -350,6 +411,10 @@ function ReceiptHeaderActions({ receipt }: { receipt: ManagedReceipt }) {
 
   return (
     <>
+      <Button type="button" variant="outline" onClick={doPrint}>
+        <Printer />
+        Print
+      </Button>
       {receipt.canDownload ? <DownloadReceiptPdfButton receiptId={receipt.id} /> : null}
       {receipt.canSendCopy ? (
         <Button type="button" variant="outline" onClick={() => setSendCopyOpen(true)}>

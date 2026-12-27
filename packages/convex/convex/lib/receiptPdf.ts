@@ -22,6 +22,10 @@ export type SignedReceiptPdfInput = {
   strokes: Array<{ points: Array<{ x: number; y: number }> }> | null;
   howSigned: string;
   statement: string;
+  /** Optional custom title, intro, and footer note from the company's printable receipt template (#155). */
+  title?: string | null;
+  intro?: string | null;
+  footer?: string | null;
   contentHash: string;
   signatureHash: string;
   timeZone: string | null;
@@ -290,7 +294,7 @@ function drawSignature(writer: Writer, strokes: NonNullable<SignedReceiptPdfInpu
 
 export async function buildSignedReceiptPdf(input: SignedReceiptPdfInput): Promise<Uint8Array> {
   const isSale = input.kind === "sale";
-  const title = isSale ? `Signed sale receipt ${input.reference}` : `Signed receipt ${input.reference}`;
+  const title = input.title?.trim() || (isSale ? `Signed sale receipt ${input.reference}` : `Signed receipt ${input.reference}`);
   const doc = await PDFDocument.create();
   doc.setTitle(pdfSafe(title));
   doc.setAuthor(pdfSafe(input.companyName));
@@ -308,6 +312,9 @@ export async function buildSignedReceiptPdf(input: SignedReceiptPdfInput): Promi
 
   writer.text(input.companyName, { size: 11, font: writer.bold, color: MUTED, gap: 2 });
   writer.text(title, { size: 20, font: writer.bold, gap: 6 });
+  if (input.intro?.trim()) {
+    writer.text(input.intro.trim(), { size: 10, color: INK, gap: 6 });
+  }
   writer.fact(isSale ? "Buyer" : "Recipient", input.recipientEmail ? `${input.recipientName} (${input.recipientEmail})` : input.recipientName);
   writer.fact(
     "Requested",
@@ -332,7 +339,10 @@ export async function buildSignedReceiptPdf(input: SignedReceiptPdfInput): Promi
   writer.text("Fingerprints (SHA-256). IT can check these against the receipt in Nidus.", { size: 8.5, color: MUTED, gap: 2 });
   writer.text(`Content: ${input.contentHash}`, { size: 7.5, font: writer.mono, color: MUTED });
   writer.text(`Signature: ${input.signatureHash}`, { size: 7.5, font: writer.mono, color: MUTED, gap: 6 });
-  writer.text(RECEIPT_LEGAL_NOTE, { size: 8.5, color: MUTED });
+  const footerNote = input.footer === undefined ? RECEIPT_LEGAL_NOTE : input.footer?.trim() || null;
+  if (footerNote) {
+    writer.text(footerNote, { size: 8.5, color: MUTED });
+  }
 
   return await doc.save();
 }

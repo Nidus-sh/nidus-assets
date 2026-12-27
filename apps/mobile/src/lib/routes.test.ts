@@ -34,6 +34,7 @@ describe("linkTarget", () => {
   it("maps known admin pages, user detail, and falls back to /admin for unknown admin paths", () => {
     expect(linkTarget("/admin")).toEqual({ kind: "route", href: routes.admin });
     expect(linkTarget("/admin/alerts")).toEqual({ kind: "route", href: routes.adminPage("alerts") });
+    expect(linkTarget("/admin/templates")).toEqual({ kind: "route", href: routes.adminPage("templates") });
     expect(linkTarget("/admin/users/u42")).toEqual({ kind: "route", href: routes.user("u42") });
     expect(linkTarget("/admin/unknown-subpage")).toEqual({ kind: "route", href: routes.admin });
   });

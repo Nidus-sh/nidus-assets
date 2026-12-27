@@ -30,6 +30,7 @@ export default function AdminScreen() {
         </Section>
         <Section title="Company">
           <NavRow icon="palette" title="Branding" onPress={() => router.push(routes.adminPage("branding"))} selected={isSelected(routes.adminPage("branding"))} />
+          <NavRow icon="mail" title="Templates" onPress={() => router.push(routes.adminPage("templates"))} selected={isSelected(routes.adminPage("templates"))} />
           <NavRow icon="bell" title="Alerts" onPress={() => router.push(routes.adminPage("alerts"))} selected={isSelected(routes.adminPage("alerts"))} />
           <NavRow icon="history" title="Audit log" onPress={() => router.push(routes.adminPage("audit"))} selected={isSelected(routes.adminPage("audit"))} />
         </Section>

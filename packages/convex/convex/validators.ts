@@ -8,6 +8,8 @@ import {
   RECEIPT_KINDS,
   RECEIPT_STATUSES,
   RECEIPT_SIGNED_VIA,
+  HANDOFF_TEMPLATE_KINDS,
+  type HandoffTemplateKind,
   EMAIL_DELIVERY_STATUSES,
   ASSET_CONDITIONS,
   ASSET_OWNERSHIP,
@@ -146,6 +148,7 @@ export const acknowledgmentStatus = literals(ACKNOWLEDGMENT_STATUSES);
 export const receiptKind = literals(RECEIPT_KINDS);
 export const receiptStatus = literals(RECEIPT_STATUSES);
 export const receiptSignedVia = literals(RECEIPT_SIGNED_VIA);
+export const handoffTemplateKind = literals(HANDOFF_TEMPLATE_KINDS);
 export const emailDeliveryStatus = literals(EMAIL_DELIVERY_STATUSES);
 export const discoveryStatus = literals(DISCOVERY_STATUSES);
 export const discoveryDecision = literals(DISCOVERY_DECISIONS);
@@ -226,6 +229,7 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof receiptKind>, ReceiptKind>>,
   Expect<Equal<Infer<typeof receiptStatus>, ReceiptStatus>>,
   Expect<Equal<Infer<typeof receiptSignedVia>, ReceiptSignedVia>>,
+  Expect<Equal<Infer<typeof handoffTemplateKind>, HandoffTemplateKind>>,
   Expect<Equal<Infer<typeof emailDeliveryStatus>, EmailDeliveryStatus>>,
   Expect<Equal<Infer<typeof discoveryStatus>, DiscoveryStatus>>,
   Expect<Equal<Infer<typeof discoveryDecision>, DiscoveryDecision>>,

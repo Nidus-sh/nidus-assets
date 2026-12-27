@@ -1,4 +1,15 @@
-import { DEFAULT_ACCENT_COLOR, DEFAULT_PRIMARY_COLOR, normalizeHexColor, PRODUCT_NAME } from "@itam/shared";
+import {
+  DEFAULT_ACCENT_COLOR,
+  DEFAULT_HANDOFF_TEMPLATES,
+  DEFAULT_PRIMARY_COLOR,
+  formatHandoffDate,
+  normalizeHexColor,
+  PRODUCT_NAME,
+  renderHandoffText,
+  splitHandoffParagraphs,
+  type EmailHandoffTemplateFields,
+  type HandoffTemplateValues,
+} from "@itam/shared";
 
 /** Who the message is from: a company (white-label) or Nidus itself (operators, apex). */
 export type EmailBrand = {
@@ -375,16 +386,67 @@ export function temporaryPasswordEmail(brand: EmailBrand, input: { signInUrl: st
   });
 }
 
-export function acknowledgmentEmail(brand: EmailBrand, input: { assetTag: string; assetName: string; signInUrl: string | null }) {
+function paragraphBlocks(text: string, fallback: string): Block[] {
+  const parts = splitHandoffParagraphs(text);
+  const effective = parts.length > 0 ? parts : [fallback];
+  return effective.map((part) => ({ kind: "p" as const, text: part }));
+}
+
+function renderEmailFields(
+  template: EmailHandoffTemplateFields,
+  values: HandoffTemplateValues,
+  fallbackSubject: string,
+  fallbackHeading: string,
+) {
+  const subject = renderHandoffText(template.subject, values).trim() || fallbackSubject;
+  const heading = renderHandoffText(template.heading, values).trim() || fallbackHeading;
+  const body = renderHandoffText(template.body, values).trim();
+  const footer = renderHandoffText(template.footer, values).trim();
+  return { subject, heading, body, footer };
+}
+
+export function acknowledgmentEmail(
+  brand: EmailBrand,
+  input: {
+    assetTag: string;
+    assetName: string;
+    signInUrl: string | null;
+    personName?: string | null;
+    assignedAt?: number | null;
+    issuedByName?: string | null;
+    note?: string | null;
+    timeZone?: string | null;
+    template?: EmailHandoffTemplateFields | null;
+  },
+) {
+  const assets = `${input.assetTag} ${input.assetName}`.trim();
+  const values: HandoffTemplateValues = {
+    company: brand.name,
+    person: input.personName ?? "",
+    asset_tag: input.assetTag,
+    asset_name: input.assetName,
+    assets,
+    date: formatHandoffDate(input.assignedAt ?? Date.now(), input.timeZone),
+    issued_by: input.issuedByName ?? brand.name,
+    note: input.note ?? "",
+  };
+  const rendered = renderEmailFields(
+    input.template ?? DEFAULT_HANDOFF_TEMPLATES.checkout_email,
+    values,
+    `Acknowledge ${input.assetTag}`,
+    `Please acknowledge ${input.assetTag}`,
+  );
+  const fallbackBody = `${brand.name} assigned ${assets} to you. Sign in to ${PRODUCT_NAME} and acknowledge it.`;
+  const blocks: Block[] = [
+    ...paragraphBlocks(rendered.body, fallbackBody),
+    ...(input.signInUrl ? [{ kind: "button" as const, label: "Open Nidus", href: input.signInUrl }] : []),
+    ...(rendered.footer ? [{ kind: "note" as const, text: rendered.footer }] : []),
+  ];
   return layout(brand, {
-    subject: `Acknowledge ${input.assetTag}`,
-    preheader: `${brand.name} assigned ${input.assetTag} to you.`,
-    heading: `Please acknowledge ${input.assetTag}`,
-    blocks: [
-      { kind: "p", text: `${brand.name} assigned ${input.assetTag} ${input.assetName} to you. Sign in to ${PRODUCT_NAME} and acknowledge it.` },
-      ...(input.signInUrl ? [{ kind: "button" as const, label: "Open Nidus", href: input.signInUrl }] : []),
-      { kind: "note", text: "This email does not complete the handoff." },
-    ],
+    subject: rendered.subject,
+    preheader: (rendered.body || fallbackBody).slice(0, 140),
+    heading: rendered.heading,
+    blocks,
     footer: { reason: `You got this because ${brand.name} assigned equipment to you.` },
   });
 }
@@ -403,51 +465,83 @@ export function receiptEmail(
     itemNames: string[];
     requestedByName: string | null;
     expiresAt: number;
+    requestedAt?: number | null;
+    note?: string | null;
+    timeZone?: string | null;
+    template?: EmailHandoffTemplateFields | null;
   },
 ) {
   const isSale = input.kind === "sale";
   const shown = input.itemNames.slice(0, 8);
   const more = input.itemNames.length - shown.length;
-  const expires = new Date(input.expiresAt).toLocaleDateString("en-US", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+  const expires = formatHandoffDate(input.expiresAt, input.timeZone ?? "UTC");
   const count = input.itemNames.length;
-  return layout(brand, {
-    subject: isSale
-      ? `Please sign your sale receipt from ${brand.name}`
-      : `Please sign for your ${count === 1 ? "item" : "items"} from ${brand.name}`,
-    preheader: isSale
-      ? `Your sale receipt ${input.reference} is waiting for your signature.`
-      : `${count} ${count === 1 ? "item is" : "items are"} waiting for your signature (receipt ${input.reference}).`,
-    heading: isSale ? "Please sign your sale receipt" : "Please confirm what you received",
-    blocks: [
-      {
-        kind: "p",
-        text: isSale
-          ? `Hi ${input.recipientName}, ${input.requestedByName ?? brand.name} recorded the sale of the device below to you. Review the details and sign the sale receipt. You do not need to sign in.`
-          : `Hi ${input.recipientName}, ${input.requestedByName ?? brand.name} recorded handing you the ${count === 1 ? "item" : "items"} below. Check ${count === 1 ? "it" : "them"} and sign the receipt. You do not need to sign in.`,
+  if (isSale) {
+    return layout(brand, {
+      subject: `Please sign your sale receipt from ${brand.name}`,
+      preheader: `Your sale receipt ${input.reference} is waiting for your signature.`,
+      heading: "Please sign your sale receipt",
+      blocks: [
+        {
+          kind: "p",
+          text: `Hi ${input.recipientName}, ${input.requestedByName ?? brand.name} recorded the sale of the device below to you. Review the details and sign the sale receipt. You do not need to sign in.`,
+        },
+        {
+          kind: "facts",
+          rows: [
+            ...shown.map((name): [string, string] => ["Device", name]),
+            ...(more > 0 ? ([["More", `${more} more on the receipt`]] as Array<[string, string]>) : []),
+            ["Receipt", input.reference],
+          ],
+        },
+        { kind: "button", label: "Review and sign", href: input.link },
+        {
+          kind: "note",
+          text: `This link is for you only and works until ${expires}. Do not forward this email. If something is wrong, open the link and choose "Something is wrong".`,
+        },
+      ],
+      footer: {
+        reason: `You got this because ${brand.name} recorded an equipment sale to you.`,
       },
+    });
+  }
+
+  const values: HandoffTemplateValues = {
+    company: brand.name,
+    person: input.recipientName,
+    assets: input.itemNames.join(", "),
+    date: formatHandoffDate(input.requestedAt ?? Date.now(), input.timeZone),
+    reference: input.reference,
+    issued_by: input.requestedByName ?? brand.name,
+    expires,
+    note: input.note ?? "",
+  };
+  const rendered = renderEmailFields(
+    input.template ?? DEFAULT_HANDOFF_TEMPLATES.receipt_email,
+    values,
+    `Please sign for your ${count === 1 ? "item" : "items"} from ${brand.name}`,
+    "Please confirm what you received",
+  );
+  const fallbackBody = `Hi ${input.recipientName}, ${input.requestedByName ?? brand.name} recorded handing you the ${count === 1 ? "item" : "items"} below. Check ${count === 1 ? "it" : "them"} and sign the receipt. You do not need to sign in.`;
+  return layout(brand, {
+    subject: rendered.subject,
+    preheader: `${count} ${count === 1 ? "item is" : "items are"} waiting for your signature (receipt ${input.reference}).`,
+    heading: rendered.heading,
+    blocks: [
+      ...paragraphBlocks(rendered.body, fallbackBody),
       {
         kind: "facts",
         rows: [
-          ...shown.map((name): [string, string] => [isSale ? "Device" : "Item", name]),
+          ...shown.map((name): [string, string] => ["Item", name]),
           ...(more > 0 ? ([["More", `${more} more on the receipt`]] as Array<[string, string]>) : []),
           ["Receipt", input.reference],
         ],
       },
       { kind: "button", label: "Review and sign", href: input.link },
-      {
-        kind: "note",
-        text: `This link is for you only and works until ${expires}. Do not forward this email. If something is wrong, open the link and choose "Something is wrong".`,
-      },
+      ...(rendered.footer ? [{ kind: "note" as const, text: rendered.footer }] : []),
     ],
     footer: {
-      reason: isSale
-        ? `You got this because ${brand.name} recorded an equipment sale to you.`
-        : `You got this because ${brand.name} recorded handing you equipment.`,
+      reason: `You got this because ${brand.name} recorded handing you equipment.`,
     },
   });
 }
@@ -465,6 +559,11 @@ export function signedReceiptEmail(
     viewLink: string | null;
     /** Set when someone sent this copy to an address other than the recipient's. */
     sentBy?: string | null;
+    signedAt?: number | null;
+    requestedByName?: string | null;
+    note?: string | null;
+    timeZone?: string | null;
+    template?: EmailHandoffTemplateFields | null;
   },
 ) {
   const isSale = input.kind === "sale";
@@ -472,47 +571,78 @@ export function signedReceiptEmail(
   const more = input.itemNames.length - shown.length;
   const count = input.itemNames.length;
   const kindWord = isSale ? "sale receipt" : "receipt";
+  const factsBlock: Block = {
+    kind: "facts",
+    rows: [
+      ...shown.map((name): [string, string] => [isSale ? "Device" : "Item", name]),
+      ...(more > 0 ? ([["More", `${more} more in the PDF`]] as Array<[string, string]>) : []),
+      ["Receipt", input.reference],
+      ["Signed", input.signedAtText],
+      ["How", input.howSigned],
+    ],
+  };
+
+  if (isSale || input.sentBy) {
+    return layout(brand, {
+      subject: input.sentBy
+        ? `Signed ${kindWord} ${input.reference} for ${input.recipientName}`
+        : `Your signed ${kindWord} ${input.reference} from ${brand.name}`,
+      preheader: input.sentBy
+        ? `${input.sentBy} sent you a copy of the ${kindWord} ${input.recipientName} signed.`
+        : `A copy of the sale receipt you signed with ${brand.name}.`,
+      heading: input.sentBy ? `A signed ${kindWord}` : `Your signed ${kindWord}`,
+      blocks: [
+        {
+          kind: "p",
+          text: input.sentBy
+            ? `${input.sentBy} at ${brand.name} sent you a copy of the ${kindWord} ${input.recipientName} signed. The signed PDF is attached.`
+            : `Hi ${input.recipientName}, here is a copy of the ${kindWord} you signed. The signed PDF is attached; keep it for your records.`,
+        },
+        factsBlock,
+        ...(input.viewLink ? [{ kind: "button" as const, label: "Open the receipt", href: input.viewLink }] : []),
+        {
+          kind: "note",
+          text: input.sentBy
+            ? `It is a record kept by ${brand.name}. If you were not expecting it, you can delete this email.`
+            : `If you did not sign this, or something on it is wrong, reply to IT at ${brand.name} right away.`,
+        },
+      ],
+      footer: {
+        reason: input.sentBy
+          ? `You got this because ${input.sentBy} sent it to this address.`
+          : `You got this because you signed a sale receipt with ${brand.name}.`,
+      },
+    });
+  }
+
+  const values: HandoffTemplateValues = {
+    company: brand.name,
+    person: input.recipientName,
+    assets: input.itemNames.join(", "),
+    date: input.signedAt ? formatHandoffDate(input.signedAt, input.timeZone) : input.signedAtText,
+    reference: input.reference,
+    issued_by: input.requestedByName ?? brand.name,
+    note: input.note ?? "",
+  };
+  const rendered = renderEmailFields(
+    input.template ?? DEFAULT_HANDOFF_TEMPLATES.signed_receipt_email,
+    values,
+    `Your signed receipt ${input.reference} from ${brand.name}`,
+    "Your signed receipt",
+  );
+  const fallbackBody = `Hi ${input.recipientName}, here is a copy of the receipt you signed. The signed PDF is attached; keep it for your records.`;
   return layout(brand, {
-    subject: input.sentBy
-      ? `Signed ${kindWord} ${input.reference} for ${input.recipientName}`
-      : `Your signed ${kindWord} ${input.reference} from ${brand.name}`,
-    preheader: input.sentBy
-      ? `${input.sentBy} sent you a copy of the ${kindWord} ${input.recipientName} signed.`
-      : isSale
-        ? `A copy of the sale receipt you signed with ${brand.name}.`
-        : `A copy of the receipt you signed for ${count} ${count === 1 ? "item" : "items"}.`,
-    heading: input.sentBy ? `A signed ${kindWord}` : `Your signed ${kindWord}`,
+    subject: rendered.subject,
+    preheader: `A copy of the receipt you signed for ${count} ${count === 1 ? "item" : "items"}.`,
+    heading: rendered.heading,
     blocks: [
-      {
-        kind: "p",
-        text: input.sentBy
-          ? `${input.sentBy} at ${brand.name} sent you a copy of the ${kindWord} ${input.recipientName} signed. The signed PDF is attached.`
-          : `Hi ${input.recipientName}, here is a copy of the ${kindWord} you signed. The signed PDF is attached; keep it for your records.`,
-      },
-      {
-        kind: "facts",
-        rows: [
-          ...shown.map((name): [string, string] => [isSale ? "Device" : "Item", name]),
-          ...(more > 0 ? ([["More", `${more} more in the PDF`]] as Array<[string, string]>) : []),
-          ["Receipt", input.reference],
-          ["Signed", input.signedAtText],
-          ["How", input.howSigned],
-        ],
-      },
+      ...paragraphBlocks(rendered.body, fallbackBody),
+      factsBlock,
       ...(input.viewLink ? [{ kind: "button" as const, label: "Open the receipt", href: input.viewLink }] : []),
-      {
-        kind: "note",
-        text: input.sentBy
-          ? `It is a record kept by ${brand.name}. If you were not expecting it, you can delete this email.`
-          : `If you did not sign this, or something on it is wrong, reply to IT at ${brand.name} right away.`,
-      },
+      ...(rendered.footer ? [{ kind: "note" as const, text: rendered.footer }] : []),
     ],
     footer: {
-      reason: input.sentBy
-        ? `You got this because ${input.sentBy} sent it to this address.`
-        : isSale
-          ? `You got this because you signed a sale receipt with ${brand.name}.`
-          : `You got this because you signed a receipt for equipment from ${brand.name}.`,
+      reason: `You got this because you signed a receipt for equipment from ${brand.name}.`,
     },
   });
 }
@@ -565,22 +695,92 @@ export function trialEndingEmail(brand: EmailBrand, input: { plan: string; endsO
   });
 }
 
+/** Check-in confirmation email (direct return to stock or offboarding return receipt). */
+export function checkinEmail(
+  brand: EmailBrand,
+  input: {
+    personName: string;
+    issuedByName: string;
+    returnedAt: number;
+    items: Array<{ assetTag: string; name: string; returnedAt?: number }>;
+    reference?: string | null;
+    condition?: string | null;
+    note?: string | null;
+    timeZone?: string | null;
+    template?: EmailHandoffTemplateFields | null;
+  },
+) {
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const dateText = formatHandoffDate(input.returnedAt, input.timeZone);
+  const assets = input.items.map((item) => `${item.assetTag} ${item.name}`).join(", ");
+  const values: HandoffTemplateValues = {
+    company: brand.name,
+    person: input.personName,
+    assets,
+    asset_tag: input.items[0]?.assetTag ?? "",
+    asset_name: input.items[0]?.name ?? "",
+    date: dateText,
+    reference: input.reference ?? "",
+    issued_by: input.issuedByName,
+    condition: input.condition ?? "",
+    note: input.note ?? "",
+  };
+  const rendered = renderEmailFields(
+    input.template ?? DEFAULT_HANDOFF_TEMPLATES.checkin_email,
+    values,
+    input.reference ? `Return receipt ${input.reference}` : `Equipment returned to ${brand.name}`,
+    "Your return receipt",
+  );
+  const fallbackBody = `${input.personName}, ${brand.name} IT confirms it received these items back from you.`;
+  const detailRows: Array<[string, string]> = [];
+  if (input.reference) detailRows.push(["Receipt", input.reference]);
+  detailRows.push([input.reference ? "Issued by" : "Checked in by", input.issuedByName]);
+  detailRows.push([input.reference ? "Issued" : "Returned", dateText]);
+  if (input.condition) detailRows.push(["Condition", input.condition]);
+  if (input.note) detailRows.push(["Note", input.note]);
+  return layout(brand, {
+    subject: rendered.subject,
+    preheader: `${brand.name} received ${input.items.length} item${input.items.length === 1 ? "" : "s"} back from you.`,
+    heading: rendered.heading,
+    blocks: [
+      ...paragraphBlocks(rendered.body, fallbackBody),
+      {
+        kind: "facts",
+        rows: input.items.map(
+          (item) =>
+            [
+              item.assetTag,
+              item.returnedAt ? `${item.name} · returned ${day(item.returnedAt)}` : item.name,
+            ] as [string, string],
+        ),
+      },
+      { kind: "facts", rows: detailRows },
+      ...(rendered.footer ? [{ kind: "note" as const, text: rendered.footer }] : []),
+    ],
+    footer: { reason: `You got this because you returned equipment to ${brand.name}.` },
+  });
+}
+
 /** IT's receipt to a leaver for the assets they handed back (offboarding). */
 export function returnReceiptEmail(
   brand: EmailBrand,
-  input: { number: string; personName: string; issuedByName: string; issuedAt: number; items: Array<{ assetTag: string; name: string; returnedAt: number }> },
+  input: {
+    number: string;
+    personName: string;
+    issuedByName: string;
+    issuedAt: number;
+    items: Array<{ assetTag: string; name: string; returnedAt: number }>;
+    timeZone?: string | null;
+    template?: EmailHandoffTemplateFields | null;
+  },
 ) {
-  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  return layout(brand, {
-    subject: `Return receipt ${input.number}`,
-    preheader: `${brand.name} received ${input.items.length} item${input.items.length === 1 ? "" : "s"} back from you.`,
-    heading: "Your return receipt",
-    blocks: [
-      { kind: "p", text: `${input.personName}, ${brand.name} IT confirms it received these items back from you.` },
-      { kind: "facts", rows: input.items.map((item) => [item.assetTag, `${item.name} · returned ${day(item.returnedAt)}`] as [string, string]) },
-      { kind: "facts", rows: [["Receipt", input.number], ["Issued by", input.issuedByName], ["Issued", day(input.issuedAt)]] },
-      { kind: "note", text: "Keep this email as your record. Reply to your IT team if anything is missing or wrong." },
-    ],
-    footer: { reason: `You got this because you returned equipment to ${brand.name}.` },
+  return checkinEmail(brand, {
+    personName: input.personName,
+    issuedByName: input.issuedByName,
+    returnedAt: input.issuedAt,
+    items: input.items,
+    reference: input.number,
+    timeZone: input.timeZone,
+    template: input.template,
   });
 }

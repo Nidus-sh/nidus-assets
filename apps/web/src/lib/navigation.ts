@@ -25,6 +25,7 @@ import {
   LayoutDashboard,
   Laptop,
   LifeBuoy,
+  Mail,
   MapPin,
   Palette,
   Plug,
@@ -98,6 +99,7 @@ export type NavPath =
   | "/admin/api"
   | "/admin/audit"
   | "/admin/branding"
+  | "/admin/templates"
   | "/admin/owner-recovery"
   | "/admin/feature-requests";
 
@@ -199,6 +201,13 @@ export const ADMIN_SECTIONS = [
     icon: Palette,
   },
   {
+    to: "/admin/templates",
+    label: "Templates",
+    sectionLabel: "Templates",
+    description: "Checkout, check-in, receipt email, and printable form wording",
+    icon: Mail,
+  },
+  {
     to: "/admin/owner-recovery",
     label: "Owner recovery",
     sectionLabel: "Owner recovery",
@@ -253,10 +262,11 @@ export const ADMIN_HUBS: readonly AdminHub[] = [
     id: "general",
     group: "workspace",
     label: "General",
-    description: "Company branding, optional modules, and financial defaults.",
+    description: "Company branding, handoff templates, optional modules, and financial defaults.",
     icon: SlidersHorizontal,
     tabs: [
       { to: "/admin/branding", label: "Branding" },
+      { to: "/admin/templates", label: "Templates" },
       { to: "/admin/features", label: "Modules" },
       { to: "/admin/finance", label: "Finance" },
     ],

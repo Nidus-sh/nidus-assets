@@ -15,6 +15,7 @@ export const RECEIPT_KIND_LABELS: Record<ReceiptKind, string> = {
 };
 
 export const RECEIPT_TEXT_VERSION = "staff-receipt-v1";
+export const RECEIPT_CUSTOM_TEXT_VERSION = "staff-receipt-custom-v1";
 export const SALE_RECEIPT_TEXT_VERSION = "sale-receipt-v1";
 
 export const RECEIPT_TEXT =

@@ -1,7 +1,6 @@
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
-import { receiptStatement } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { CheckCircle2, ChevronRight, Mail, TabletSmartphone, XCircle } from "lucide-react";
@@ -137,6 +136,7 @@ function SignInPersonGated() {
       ) : null}
 
       <Section title={receipt.kind === "sale" ? "Device sold" : `Items (${receipt.lineCount})`}>
+        {receipt.printable.intro ? <p className="text-sm text-muted-foreground">{receipt.printable.intro}</p> : null}
         {receipt.note ? <p className="text-sm">{receipt.note}</p> : null}
         {/* No links: the person holding the device should stay on this page. */}
         <ReceiptLinesTable lines={receipt.lines} changes={receipt.changes} linkItems={{ assets: false, stock: false, invoices: false }} />
@@ -149,7 +149,8 @@ function SignInPersonGated() {
           <ReceiptSignForm
             kind={receipt.kind}
             defaultName={receipt.recipientName}
-            statement={receiptStatement(receipt.kind, true)}
+            statement={receipt.inPersonStatement}
+            footer={receipt.printable.footer}
             declineDescription={`Tell ${witnessName} what does not match. Nothing is signed.`}
             onSign={async (input) => {
               const result = await sign({ receiptId: id, confirmed: true, ...input });

@@ -1,5 +1,5 @@
 import { api } from "@itam/convex/api";
-import { RECEIPT_STATUS_LABELS, WIPE_METHOD_LABELS, formatMinor, receiptStatement } from "@itam/shared";
+import { RECEIPT_STATUS_LABELS, WIPE_METHOD_LABELS, formatMinor } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -95,13 +95,15 @@ function SignReceiptPage() {
 
       <StatusNotice receipt={receipt} token={token} />
 
+      {receipt.printable.intro ? <p className="text-sm text-muted-foreground">{receipt.printable.intro}</p> : null}
       {receipt.note ? <p className="text-sm">{receipt.note}</p> : null}
       <PublicLines lines={receipt.lines} />
 
       {receipt.canSign ? (
         <ReceiptSignForm
           kind={receipt.kind}
-          statement={receiptStatement(receipt.kind, false)}
+          statement={receipt.printable.statement}
+          footer={receipt.printable.footer}
           defaultName={receipt.recipientName}
           onSign={(input) => sign({ token, confirmed: true, ...input })}
           onDecline={(reason) => decline({ token, ...(reason ? { reason } : {}) })}

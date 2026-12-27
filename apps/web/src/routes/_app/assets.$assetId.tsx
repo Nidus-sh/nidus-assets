@@ -177,6 +177,7 @@ function AssetDetailPage() {
   const [requestReceipt, setRequestReceipt] = useState(false);
   const [receiptHere, setReceiptHere] = useState(false);
   const [returnCondition, setReturnCondition] = useState<(typeof ASSET_CONDITIONS)[number]>("good");
+  const [sendCheckinEmail, setSendCheckinEmail] = useState(false);
   const canAssign = access?.permissions.includes("assets.assign") ?? false;
   const canTransfer = access?.permissions.includes("assets.write") ?? false;
   const canRecordPhotos = (access?.permissions ?? []).some((permission) =>
@@ -643,8 +644,24 @@ function AssetDetailPage() {
                       className="flex flex-col gap-3"
                       onSubmit={(event) => {
                         event.preventDefault();
-                        void returnToStock({ assetId: asset.id, returnCondition })
-                          .then(() => toast.success("Returned to stock"))
+                        const shouldEmail = sendCheckinEmail && active.assigneeKind !== "location";
+                        void returnToStock({
+                          assetId: asset.id,
+                          returnCondition,
+                          ...(shouldEmail ? { sendEmail: true } : {}),
+                        })
+                          .then((result) => {
+                            setSendCheckinEmail(false);
+                            if (shouldEmail) {
+                              toast.success(
+                                result.checkinEmailQueued
+                                  ? "Returned to stock and emailed check-in confirmation"
+                                  : "Returned to stock (no email address on file)",
+                              );
+                            } else {
+                              toast.success("Returned to stock");
+                            }
+                          })
                           .catch((error: unknown) => toast.error(readConvexError(error, "Return failed.")));
                       }}
                     >
@@ -680,6 +697,14 @@ function AssetDetailPage() {
                           }))}
                         />
                       </Field>
+                      {active.assigneeKind !== "location" ? (
+                        <CheckField
+                          id="send-checkin-email"
+                          checked={sendCheckinEmail}
+                          onCheckedChange={setSendCheckinEmail}
+                          label="Email check-in confirmation"
+                        />
+                      ) : null}
                       <Button type="submit" variant="outline" disabled={!canAssign}>
                         Return to stock
                       </Button>
