@@ -288,10 +288,16 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Get the apps",
         blocks: [
           p(
-            "Open the [Download page](/download) on nidus.sh, or open the user menu inside Nidus and choose **Get apps**. On iPhone or iPad, choose **Download on the App Store**. Android (APK), Mac, Windows (x64 and ARM64), and Linux Flatpak (x64 and ARM64) downloads are on the same page, with the version and a SHA-256 checksum for each file.",
+            "Open the [Download page](/download) on nidus.sh, or open the user menu inside Nidus and choose **Get apps**. On iPhone or iPad, choose **Download on the App Store**. Mac, Windows (x64 and ARM64), and Linux Flatpak (x64 and ARM64) downloads are on the same page, with the version and a SHA-256 checksum for each file.",
+          ),
+          p("To install the Android app through Google Play closed beta:"),
+          steps(
+            "Select **1. Join beta group** on the Download or Get apps page and join the **Nidus Android Beta** Google Group with the same Google account you use in Google Play.",
+            "Select **2. Opt in on Google Play** and choose **Become a tester**.",
+            "Follow the Google Play download link on that page to install **Nidus** and receive automatic updates.",
           ),
           p(
-            "To check a download, compare its checksum with the one on the page. On a Mac, run `shasum -a 256 <file>` in Terminal. On Windows, run `certutil -hashfile <file> SHA256` in PowerShell. On Linux, run `sha256sum <file>`.",
+            "To check a desktop or direct APK download, compare its checksum with the one on the page. On a Mac, run `shasum -a 256 <file>` in Terminal. On Windows, run `certutil -hashfile <file> SHA256` in PowerShell. On Linux, run `sha256sum <file>`.",
           ),
         ],
       },

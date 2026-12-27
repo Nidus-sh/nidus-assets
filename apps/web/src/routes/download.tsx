@@ -1,6 +1,11 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { api } from "@itam/convex/api";
-import { GITHUB_DESKTOP_RELEASES_URL, GITHUB_DESKTOP_REPO } from "@itam/shared";
+import {
+  ANDROID_BETA_GROUP_URL,
+  ANDROID_PLAY_TESTING_URL,
+  GITHUB_DESKTOP_RELEASES_URL,
+  GITHUB_DESKTOP_REPO,
+} from "@itam/shared";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ExternalLink } from "lucide-react";
@@ -45,7 +50,7 @@ function DownloadPage() {
             <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
               <p className="font-medium text-foreground">Direct release info could not be loaded right now.</p>
               <p className="mt-1">
-                Download the latest Android, Mac, Windows, and Linux builds directly from{" "}
+                Download the latest Mac, Windows, Linux, and Android builds from{" "}
                 <a
                   href={GITHUB_DESKTOP_RELEASES_URL}
                   target="_blank"
@@ -55,7 +60,27 @@ function DownloadPage() {
                   GitHub Releases
                   <ExternalLink className="size-3.5" aria-hidden />
                 </a>
-                , or sign in to your company workspace and open <strong>Get apps</strong>.
+                , or join the Android Google Play beta by joining the{" "}
+                <a
+                  href={ANDROID_BETA_GROUP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+                >
+                  beta Google Group
+                  <ExternalLink className="size-3.5" aria-hidden />
+                </a>{" "}
+                and then{" "}
+                <a
+                  href={ANDROID_PLAY_TESTING_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+                >
+                  opting in on Google Play
+                  <ExternalLink className="size-3.5" aria-hidden />
+                </a>
+                .
               </p>
             </div>
           ) : (
@@ -68,7 +93,8 @@ function DownloadPage() {
             <h2 className="text-base font-medium">Phone and tablet</h2>
             <p className="text-sm leading-6 text-muted-foreground">
               Scan asset tags, SKUs, and location labels, run counts offline, assign devices, take photos, and log mileage
-              trips on iPhone, iPad, and Android.
+              trips on iPhone, iPad, and Android. On Android, join the Nidus Android Beta Google Group first, then opt in
+              on Google Play with the same Google account to install and receive automatic updates.
             </p>
           </div>
           <div className="space-y-2">

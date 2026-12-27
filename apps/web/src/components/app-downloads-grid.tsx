@@ -1,5 +1,7 @@
 import { api } from "@itam/convex/api";
 import {
+  ANDROID_BETA_GROUP_URL,
+  ANDROID_PLAY_TESTING_URL,
   DOWNLOAD_ARCH_LABELS,
   DOWNLOAD_ARCHES,
   DOWNLOAD_PLATFORM_LABELS,
@@ -9,10 +11,11 @@ import {
   type DownloadPlatform,
 } from "@itam/shared";
 import { useMutation } from "convex/react";
-import { Download, Laptop, Monitor, Smartphone, Terminal } from "lucide-react";
+import { Download, ExternalLink, Laptop, Monitor, Smartphone, Terminal, Users } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AppStoreBadge, AppStoreCredit } from "~/components/app-store-badge";
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "~/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
@@ -96,12 +99,7 @@ export function AppDownloadsGrid({
         </CardContent>
       </Card>
       {view.androidEnabled ? (
-        <InstallerCard
-          platform="android"
-          icon={<Smartphone className="size-5" aria-hidden />}
-          release={view.android}
-          isPublic={isPublic}
-        />
+        <AndroidCard release={view.android} isPublic={isPublic} />
       ) : null}
       {view.downloadsEnabled ? (
         <>
@@ -143,6 +141,112 @@ export function AppDownloadsGrid({
         </Card>
       )}
     </div>
+  );
+}
+
+function AndroidCard({
+  release,
+  isPublic,
+}: {
+  release: AppReleaseSummary;
+  isPublic: boolean;
+}) {
+  const link = useMutation(isPublic ? api.appDownloads.publicDownloadLink : api.appDownloads.downloadLink);
+  const [pending, setPending] = useState(false);
+
+  const downloadApk = () => {
+    setPending(true);
+    void link({ platform: "android" })
+      .then(({ url }) => {
+        window.location.assign(url);
+      })
+      .catch((caught: unknown) => toast.error(readConvexError(caught, "The download could not start.")))
+      .finally(() => setPending(false));
+  };
+
+  return (
+    <Card className="flex min-w-0 flex-col">
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          <Smartphone className="size-5 shrink-0" aria-hidden />
+          <span>Android app</span>
+          <Badge variant="secondary">Google Play beta</Badge>
+        </CardTitle>
+        <CardDescription>Scan, assign, and count on Android phones and tablets.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col gap-3 text-sm">
+        <div className="space-y-2">
+          <p className="font-medium text-foreground">How to join and install</p>
+          <ol className="list-decimal space-y-1.5 pl-4 text-muted-foreground">
+            <li>
+              Open the <strong className="font-medium text-foreground">Nidus Android Beta</strong> Google Group and select{" "}
+              <strong className="font-medium text-foreground">Join group</strong> using the same Google account you use in
+              Google Play.
+            </li>
+            <li>
+              Open the <strong className="font-medium text-foreground">Google Play testing</strong> link and tap{" "}
+              <strong className="font-medium text-foreground">Become a tester</strong>.
+            </li>
+            <li>
+              Tap the Google Play download link on that page to install{" "}
+              <strong className="font-medium text-foreground">Nidus</strong> with automatic updates.
+            </li>
+          </ol>
+        </div>
+        {!isPublic && release?.notes ? (
+          <p className="break-words text-muted-foreground [overflow-wrap:anywhere]">{release.notes}</p>
+        ) : null}
+        {!isPublic && release?.sha256 ? (
+          <p className="break-all font-mono text-xs text-muted-foreground" title="Compare this with the file you downloaded">
+            APK SHA-256 {release.sha256}
+          </p>
+        ) : null}
+      </CardContent>
+      <CardFooter className="flex flex-col items-stretch gap-2">
+        <Button asChild>
+          <a href={ANDROID_BETA_GROUP_URL} target="_blank" rel="noopener noreferrer">
+            <Users aria-hidden /> 1. Join beta group
+            <ExternalLink className="size-3.5" aria-hidden />
+          </a>
+        </Button>
+        <Button variant="outline" asChild>
+          <a href={ANDROID_PLAY_TESTING_URL} target="_blank" rel="noopener noreferrer">
+            <Download aria-hidden /> 2. Opt in on Google Play
+            <ExternalLink className="size-3.5" aria-hidden />
+          </a>
+        </Button>
+        <p className="text-xs text-muted-foreground">
+          Use the same Google account for both steps. Keep your device signed in to that account in Google Play.
+        </p>
+        {release ? (
+          <div className="mt-1 flex flex-col gap-1.5 border-t pt-2.5">
+            {release.externalUrl ? (
+              <Button variant="ghost" size="sm" className="h-auto justify-start px-0 text-xs" asChild>
+                <a href={release.externalUrl} target="_blank" rel="noopener noreferrer">
+                  <Download aria-hidden /> Direct APK ({release.version}
+                  {release.size == null ? "" : ` · ${formatInstallerSize(release.size)}`})
+                </a>
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-auto justify-start px-0 text-xs"
+                disabled={pending}
+                onClick={downloadApk}
+              >
+                <Download aria-hidden />{" "}
+                {pending
+                  ? "Starting APK download…"
+                  : `Direct APK (${release.version}${release.size == null ? "" : ` · ${formatInstallerSize(release.size)}`})`}
+              </Button>
+            )}
+            <p className="break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">{release.fileName}</p>
+          </div>
+        ) : null}
+      </CardFooter>
+    </Card>
   );
 }
 
