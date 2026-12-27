@@ -108,6 +108,7 @@ import { Route as AppAdminFinanceRouteImport } from './routes/_app/admin/finance
 import { Route as AppAdminGroupsRouteImport } from './routes/_app/admin/groups'
 import { Route as AppAdminIntegrationsRouteImport } from './routes/_app/admin/integrations'
 import { Route as AppAdminOwnerRecoveryRouteImport } from './routes/_app/admin/owner-recovery'
+import { Route as AppAdminTemplatesRouteImport } from './routes/_app/admin/templates'
 import { Route as AppAdminUsersRouteImport } from './routes/_app/admin/users'
 import { Route as AppAssetsAssetIdRouteImport } from './routes/_app/assets.$assetId'
 import { Route as AppAssetsNewRouteImport } from './routes/_app/assets.new'
@@ -649,6 +650,11 @@ const AppAdminOwnerRecoveryRoute = AppAdminOwnerRecoveryRouteImport.update({
   path: '/owner-recovery',
   getParentRoute: () => AppAdminRouteRoute,
 } as any)
+const AppAdminTemplatesRoute = AppAdminTemplatesRouteImport.update({
+  id: '/templates',
+  path: '/templates',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
 const AppAdminUsersRoute = AppAdminUsersRouteImport.update({
   id: '/users',
   path: '/users',
@@ -954,6 +960,7 @@ export interface FileRoutesByFullPath {
   '/admin/groups': typeof AppAdminGroupsRoute
   '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/admin/owner-recovery': typeof AppAdminOwnerRecoveryRoute
+  '/admin/templates': typeof AppAdminTemplatesRoute
   '/admin/users': typeof AppAdminUsersRouteWithChildren
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/assets/new': typeof AppAssetsNewRoute
@@ -1092,6 +1099,7 @@ export interface FileRoutesByTo {
   '/admin/groups': typeof AppAdminGroupsRoute
   '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/admin/owner-recovery': typeof AppAdminOwnerRecoveryRoute
+  '/admin/templates': typeof AppAdminTemplatesRoute
   '/admin/users': typeof AppAdminUsersRouteWithChildren
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/assets/new': typeof AppAssetsNewRoute
@@ -1233,6 +1241,7 @@ export interface FileRoutesById {
   '/_app/admin/groups': typeof AppAdminGroupsRoute
   '/_app/admin/integrations': typeof AppAdminIntegrationsRoute
   '/_app/admin/owner-recovery': typeof AppAdminOwnerRecoveryRoute
+  '/_app/admin/templates': typeof AppAdminTemplatesRoute
   '/_app/admin/users': typeof AppAdminUsersRouteWithChildren
   '/_app/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/_app/assets/new': typeof AppAssetsNewRoute
@@ -1374,6 +1383,7 @@ export interface FileRouteTypes {
     | '/admin/groups'
     | '/admin/integrations'
     | '/admin/owner-recovery'
+    | '/admin/templates'
     | '/admin/users'
     | '/assets/$assetId'
     | '/assets/new'
@@ -1512,6 +1522,7 @@ export interface FileRouteTypes {
     | '/admin/groups'
     | '/admin/integrations'
     | '/admin/owner-recovery'
+    | '/admin/templates'
     | '/admin/users'
     | '/assets/$assetId'
     | '/assets/new'
@@ -1652,6 +1663,7 @@ export interface FileRouteTypes {
     | '/_app/admin/groups'
     | '/_app/admin/integrations'
     | '/_app/admin/owner-recovery'
+    | '/_app/admin/templates'
     | '/_app/admin/users'
     | '/_app/assets/$assetId'
     | '/_app/assets/new'
@@ -2448,6 +2460,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminOwnerRecoveryRouteImport
       parentRoute: typeof AppAdminRouteRoute
     }
+    '/_app/admin/templates': {
+      id: '/_app/admin/templates'
+      path: '/templates'
+      fullPath: '/admin/templates'
+      preLoaderRoute: typeof AppAdminTemplatesRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
     '/_app/admin/users': {
       id: '/_app/admin/users'
       path: '/users'
@@ -2750,6 +2769,7 @@ interface AppAdminRouteRouteChildren {
   AppAdminGroupsRoute: typeof AppAdminGroupsRoute
   AppAdminIntegrationsRoute: typeof AppAdminIntegrationsRoute
   AppAdminOwnerRecoveryRoute: typeof AppAdminOwnerRecoveryRoute
+  AppAdminTemplatesRoute: typeof AppAdminTemplatesRoute
   AppAdminUsersRoute: typeof AppAdminUsersRouteWithChildren
 }
 
@@ -2767,6 +2787,7 @@ const AppAdminRouteRouteChildren: AppAdminRouteRouteChildren = {
   AppAdminGroupsRoute: AppAdminGroupsRoute,
   AppAdminIntegrationsRoute: AppAdminIntegrationsRoute,
   AppAdminOwnerRecoveryRoute: AppAdminOwnerRecoveryRoute,
+  AppAdminTemplatesRoute: AppAdminTemplatesRoute,
   AppAdminUsersRoute: AppAdminUsersRouteWithChildren,
 }
 

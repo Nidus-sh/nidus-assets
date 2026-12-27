@@ -183,6 +183,7 @@ export function ReceiptSignForm({
   onDecline,
   kind = "handoff",
   statement,
+  footer,
   declineDescription = "Tell IT what does not match. They can send you a corrected receipt.",
 }: {
   defaultName: string;
@@ -191,6 +192,8 @@ export function ReceiptSignForm({
   kind?: ReceiptKind;
   /** The statement the person agrees to. In person it names the witness and the emailed copy. */
   statement?: string;
+  /** Optional small print below the confirmation checkbox. `undefined` uses the default legal note; `null` hides it. */
+  footer?: string | null;
   declineDescription?: string;
 }) {
   const [signerName, setSignerName] = useState(defaultName);
@@ -201,6 +204,7 @@ export function ReceiptSignForm({
   const [busy, setBusy] = useState(false);
   const ready = confirmed && signerName.trim().length >= 2 && !busy;
   const resolvedStatement = statement ?? receiptStatement(kind, false);
+  const resolvedFooter = footer === undefined ? RECEIPT_LEGAL_NOTE : footer;
 
   async function submit() {
     setBusy(true);
@@ -250,7 +254,7 @@ export function ReceiptSignForm({
           onCheckedChange={setConfirmed}
           label={receiptConfirmText(kind)}
         />
-        <p className="text-xs text-muted-foreground">{RECEIPT_LEGAL_NOTE}</p>
+        {resolvedFooter ? <p className="text-xs text-muted-foreground">{resolvedFooter}</p> : null}
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" disabled={busy} onClick={() => setDeclining(true)}>
             Something is wrong
@@ -295,10 +299,14 @@ export function ReceiptSigner({
   receiptId,
   defaultName,
   kind = "handoff",
+  statement,
+  footer,
 }: {
   receiptId: Id<"staffReceipts">;
   defaultName: string;
   kind?: ReceiptKind;
+  statement?: string;
+  footer?: string | null;
 }) {
   const sign = useMutation(api.receipts.sign);
   const decline = useMutation(api.receipts.decline);
@@ -306,6 +314,8 @@ export function ReceiptSigner({
     <ReceiptSignForm
       kind={kind}
       defaultName={defaultName}
+      statement={statement}
+      footer={footer}
       onSign={(input) => sign({ receiptId, confirmed: true, ...input })}
       onDecline={(reason) => decline({ receiptId, ...(reason ? { reason } : {}) })}
     />

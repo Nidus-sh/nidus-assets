@@ -71,6 +71,7 @@ const ADMIN_PAGES = new Set([
   "owner-recovery",
   "groups",
   "branding",
+  "templates",
   "alerts",
   "audit",
   "entra",

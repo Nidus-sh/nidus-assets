@@ -1,9 +1,12 @@
 import {
   canonicalJson,
+  formatHandoffDate,
+  RECEIPT_CUSTOM_TEXT_VERSION,
   RECEIPT_MAX_LINES,
   RECEIPT_TEXT_VERSION,
   SALE_RECEIPT_TEXT_VERSION,
   receiptReference,
+  renderHandoffText,
   type BuyerKind,
   type ReceiptInvoiceRef,
   type ReceiptKind,
@@ -16,6 +19,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { writeAudit } from "./audit";
 import { personForUser } from "./assignees";
 import { itamError } from "./errors";
+import { loadHandoffTemplate } from "./handoffTemplates";
 import { inScope, type LocationScope } from "./locationScope";
 
 /**
@@ -260,6 +264,10 @@ type ContentFields = Pick<
   | "requestedByUserId"
   | "requestedAt"
   | "supersedesReceiptId"
+  | "customTitle"
+  | "customIntro"
+  | "customStatement"
+  | "customFooter"
 >;
 
 export async function receiptContentHash(row: ContentFields): Promise<string> {
@@ -282,6 +290,11 @@ export async function receiptContentHash(row: ContentFields): Promise<string> {
       }),
     );
   }
+  const hasCustom =
+    row.customTitle !== undefined ||
+    row.customIntro !== undefined ||
+    row.customStatement !== undefined ||
+    row.customFooter !== undefined;
   return await sha256Hex(
     canonicalJson({
       kind: "nidus.staff_receipt",
@@ -296,6 +309,14 @@ export async function receiptContentHash(row: ContentFields): Promise<string> {
       requestedByUserId: row.requestedByUserId,
       requestedAt: row.requestedAt,
       supersedesReceiptId: row.supersedesReceiptId ?? null,
+      ...(hasCustom
+        ? {
+            customTitle: row.customTitle ?? null,
+            customIntro: row.customIntro ?? null,
+            customStatement: row.customStatement ?? null,
+            customFooter: row.customFooter ?? null,
+          }
+        : {}),
     }),
   );
 }
@@ -673,6 +694,40 @@ export async function insertReceipt(
   }
   const now = Date.now();
   const note = input.note?.trim().slice(0, 400) || undefined;
+  let customWording:
+    | { customTitle: string; customIntro: string; customStatement: string; customFooter: string }
+    | null = null;
+  if (kind === "handoff") {
+    const printable = await loadHandoffTemplate(ctx, input.tenantId, "printable_receipt");
+    if (printable.isCustom) {
+      const [company, actor] = await Promise.all([ctx.db.get(input.tenantId), ctx.db.get(input.actorUserId)]);
+      const companyName = company?.brandName?.trim() || company?.name || "";
+      const assetsText = input.lines
+        .map((line) =>
+          line.kind === "asset"
+            ? `${line.assetTag} ${line.name}`
+            : line.kind === "stock"
+              ? `${line.quantity} ${line.unit} ${line.name}`
+              : `${line.assetTag} ${line.name}`,
+        )
+        .join(", ");
+      const values = {
+        company: companyName,
+        person: recipient.name,
+        assets: assetsText,
+        date: formatHandoffDate(now, company?.timeZone ?? null),
+        issued_by: actor && actor.tenantId === input.tenantId ? actor.displayName : companyName,
+        note: note ?? "",
+      };
+      const preserve = { preserveKeys: ["reference"] as const };
+      customWording = {
+        customTitle: renderHandoffText(printable.fields.title, values, preserve),
+        customIntro: renderHandoffText(printable.fields.intro, values, preserve),
+        customStatement: renderHandoffText(printable.fields.statement, values, preserve),
+        customFooter: renderHandoffText(printable.fields.footer, values, preserve),
+      };
+    }
+  }
   const fields = {
     tenantId: input.tenantId,
     kind: kind === "sale" ? ("sale" as const) : undefined,
@@ -682,11 +737,17 @@ export async function insertReceipt(
     recipientName: recipient.name,
     recipientEmail: recipient.email ?? undefined,
     linesJson: canonicalJson(input.lines),
-    textVersion: kind === "sale" ? SALE_RECEIPT_TEXT_VERSION : RECEIPT_TEXT_VERSION,
+    textVersion:
+      kind === "sale"
+        ? SALE_RECEIPT_TEXT_VERSION
+        : customWording
+          ? RECEIPT_CUSTOM_TEXT_VERSION
+          : RECEIPT_TEXT_VERSION,
     note,
     requestedByUserId: input.actorUserId,
     requestedAt: now,
     supersedesReceiptId: input.supersedesReceiptId,
+    ...customWording,
   };
   const contentHash = await receiptContentHash(fields);
   const receiptId = await ctx.db.insert("staffReceipts", {
@@ -708,6 +769,7 @@ export async function insertReceipt(
     ...(fields.recipientEmail ? { recipientEmail: fields.recipientEmail } : {}),
     ...(note ? { note } : {}),
     ...(input.supersedesReceiptId ? { supersedesReceiptId: input.supersedesReceiptId } : {}),
+    ...customWording,
   });
   if (kind === "sale" && input.disposalId) {
     await ctx.db.patch(input.disposalId, { saleReceiptId: receiptId });

@@ -463,7 +463,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Returning an asset",
         blocks: [
           p(
-            "Choose **Return to stock** on the asset page and pick where it is going. The assignment stays in the asset's history. When someone leaves the company, offboarding them asks for their assets back without changing anything until they are returned.",
+            "Choose **Return to stock** on the asset page and pick where it is going. Optionally tick **Email check-in confirmation** to send the person a return email using your company's check-in template. The assignment stays in the asset's history. When someone leaves the company, offboarding them asks for their assets back without changing anything until they are returned.",
           ),
         ],
       },
@@ -535,8 +535,12 @@ export const DOC_PAGES: readonly DocPage[] = [
             "However they sign, Nidus emails them a signed copy as a PDF: the items, the statement, their signature, how and when they signed, and the receipt's fingerprints. The receipt page shows whether it was sent; **Resend their copy** sends it again.",
           ),
           list(
+            "**Print** on any receipt prints a clean copy: pending receipts print as a blank paper acceptance form with signature and date lines; signed receipts print with the signature drawing, timestamp, and SHA-256 fingerprints.",
             "**Download PDF** on a signed receipt saves the signed PDF. In the app it opens in Quick Look, where you can share, print, or save it to Files. The person can also download it from their emailed link while the link works. An expired link shows nothing from the receipt; ask IT to send it again.",
             "**Send a copy** emails the PDF to anyone: search your people and directory (their address on file is used) or type an address. IT and the person who signed can send copies. The receipt lists every copy sent, to whom, and by whom.",
+          ),
+          p(
+            "Company admins can customize the wording of checkout, check-in, receipt request, signed receipt emails, and the printable acceptance form under **Administration → General → Templates** (or **Admin → Templates** on mobile). Receipts already created keep the wording they were issued with.",
           ),
           note("Do not forward the email: whoever holds the link can sign. This is a basic audit record, not a certified e-signature."),
         ],
@@ -1471,6 +1475,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "**Finance** sets depreciation, the fiscal year start and hardware refresh policies.",
             "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for GUS and invoice reading. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
             "**Branding**: company name, logo, colors, and favicon, used on your address and installed app.",
+            "**Templates**: customize the wording of checkout, check-in, receipt request, and signed receipt emails plus the printable receipt and acceptance form, using placeholders such as `{{person}}`, `{{assets}}`, `{{date}}`, and `{{company}}`, with live preview and reset to default.",
             "**Audit**: every change, who made it, and when, plus a recovery check.",
             "**Owner recovery**: a way back in for the company owner if sign-in breaks.",
             "**Feature requests**: ask for features and upvote other companies' requests.",

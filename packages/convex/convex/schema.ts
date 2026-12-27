@@ -22,6 +22,7 @@ import {
   receiptKind,
   receiptStatus,
   receiptSignedVia,
+  handoffTemplateKind,
   emailDeliveryStatus,
   assetCondition,
   assetOwnership,
@@ -981,6 +982,16 @@ export default defineSchema({
     revokeReason: v.optional(v.string()),
     supersedesReceiptId: v.optional(v.id("staffReceipts")),
     supersededByReceiptId: v.optional(v.id("staffReceipts")),
+    /**
+     * Frozen custom printable receipt wording captured at request time (#155).
+     * Unset when the company used default wording so existing receipts keep
+     * identical content hashes. `{{reference}}` is resolved from `contentHash`
+     * at display/print/PDF time.
+     */
+    customTitle: v.optional(v.string()),
+    customIntro: v.optional(v.string()),
+    customStatement: v.optional(v.string()),
+    customFooter: v.optional(v.string()),
   })
     .index("by_company_and_requested", ["tenantId", "requestedAt"])
     .index("by_company_status_requested", ["tenantId", "status", "requestedAt"])
@@ -990,6 +1001,23 @@ export default defineSchema({
     .index("by_company_person_status", ["tenantId", "recipientPersonId", "status"])
     .index("by_company_and_disposal", ["tenantId", "disposalId"])
     .index("by_link_token_hash", ["linkTokenHash"]),
+
+  /** Per-company editable email and printable receipt templates (#155). */
+  handoffTemplates: defineTable({
+    tenantId: v.id("tenants"),
+    kind: handoffTemplateKind,
+    subject: v.optional(v.string()),
+    heading: v.optional(v.string()),
+    body: v.optional(v.string()),
+    title: v.optional(v.string()),
+    intro: v.optional(v.string()),
+    statement: v.optional(v.string()),
+    footer: v.optional(v.string()),
+    updatedAt: v.number(),
+    updatedByUserId: v.optional(v.id("users")),
+  })
+    .index("by_company", ["tenantId"])
+    .index("by_company_and_kind", ["tenantId", "kind"]),
 
   // Publish all three Graph feeds together by swapping the current snapshot ID.
   saasSettings: defineTable({
@@ -2461,6 +2489,10 @@ export default defineSchema({
     issuedByName: v.string(),
     email: v.optional(v.string()),
     emailStatus: v.union(v.literal("not_sent"), v.literal("sent"), v.literal("failed"), v.literal("not_configured")),
+    /** Frozen custom check-in wording captured when the return receipt was issued (#155). */
+    customHeading: v.optional(v.string()),
+    customBody: v.optional(v.string()),
+    customFooter: v.optional(v.string()),
   }).index("by_checklist", ["checklistId"])
     .index("by_tenant", ["tenantId"]),
 

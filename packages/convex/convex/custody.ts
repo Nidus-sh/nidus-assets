@@ -1,4 +1,4 @@
-import { ASSIGNMENT_ACK_TEXT_VERSION, LIST_CAP, type EmailDeliveryStatus } from "@itam/shared";
+import { ASSET_CONDITION_LABELS, ASSIGNMENT_ACK_TEXT_VERSION, LIST_CAP, type EmailDeliveryStatus } from "@itam/shared";
 import { v, type ObjectType } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -9,15 +9,16 @@ import { assertInScope, denialFor, inScope, requireScoped } from "./lib/location
 import { loadTenets, publicCompanyUrl, signupPolicy } from "./lib/tenets";
 import { emailOutbound } from "./lib/notifyMode";
 import { sendEmail } from "./lib/email/send";
-import { acknowledgmentEmail } from "./lib/email/templates";
+import { acknowledgmentEmail, checkinEmail } from "./lib/email/templates";
 import { writeAudit } from "./lib/audit";
 import { companyEmailBrand } from "./lib/email/brand";
-import { holderLabel, resolveHolder } from "./lib/assignees";
+import { holderLabel, personForUser, resolveHolder } from "./lib/assignees";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
+import { loadHandoffTemplate } from "./lib/handoffTemplates";
 import { readIntunePrimaryUser, samePrincipal } from "./lib/intunePrimaryUser";
 import { buildSignature } from "./lib/signatureEvidence";
-import { buildLines, insertReceipt, resolveRecipient } from "./lib/receipts";
+import { buildLines, insertReceipt, resolveRecipient, usableEmail } from "./lib/receipts";
 import { assetCondition, emailDeliveryStatus } from "./validators";
 
 const DIRECTORY_MATCH_CAP = 500;
@@ -489,11 +490,16 @@ const returnArgs = {
   returnCondition: v.optional(assetCondition),
   locationId: v.optional(v.id("locations")),
   notes: v.optional(v.string()),
+  /** Optionally email the person a check-in confirmation using the company's check-in template (#155). */
+  sendEmail: v.optional(v.boolean()),
 };
 
 export const returnToStock = mutation({
   args: returnArgs,
-  returns: v.object({ assignmentId: v.id("custodyAssignments") }),
+  returns: v.object({
+    assignmentId: v.id("custodyAssignments"),
+    checkinEmailQueued: v.optional(v.boolean()),
+  }),
   handler: (ctx, args) => checkInAsset(ctx, args),
 });
 
@@ -565,6 +571,48 @@ export async function checkInAsset(ctx: MutationCtx, args: ObjectType<typeof ret
       note: "Returned with the asset",
     });
   }
+  let checkinEmailQueued: boolean | undefined;
+  if (args.sendEmail === true && !assignment.assigneeLocationId) {
+    let recipientName: string | null = null;
+    let recipientEmail: string | null = null;
+    if (assignment.assigneeId) {
+      const holderUser = await ctx.db.get(assignment.assigneeId);
+      if (holderUser && holderUser.tenantId === access.company._id) {
+        const linkedPerson = await personForUser(ctx, access.company._id, holderUser._id);
+        recipientName = holderUser.displayName;
+        recipientEmail = usableEmail(
+          holderUser.email,
+          holderUser.userPrincipalName,
+          linkedPerson?.mail,
+          linkedPerson?.userPrincipalName,
+        );
+      }
+    }
+    if (!recipientEmail && assignment.assigneePersonId) {
+      const holderPerson = await ctx.db.get(assignment.assigneePersonId);
+      if (holderPerson && holderPerson.tenantId === access.company._id) {
+        recipientName = recipientName ?? holderPerson.displayName;
+        recipientEmail = usableEmail(holderPerson.mail, holderPerson.userPrincipalName);
+      }
+    }
+    if (recipientEmail && recipientName) {
+      checkinEmailQueued = true;
+      await ctx.scheduler.runAfter(0, internal.custody.dispatchCheckinEmail, {
+        tenantId: access.company._id,
+        assignmentId: assignment._id,
+        recipientName,
+        recipientEmail,
+        assetTag: asset.assetTag,
+        assetName: asset.name,
+        returnedAt: now,
+        issuedByName: access.user.displayName,
+        ...(args.returnCondition ? { conditionLabel: ASSET_CONDITION_LABELS[args.returnCondition] } : {}),
+        ...(args.notes?.trim() ? { note: args.notes.trim().slice(0, 400) } : {}),
+      });
+    } else {
+      checkinEmailQueued = false;
+    }
+  }
   await writeAudit(ctx, {
     tenantId: access.company._id,
     actorUserId: access.user._id,
@@ -584,9 +632,13 @@ export async function checkInAsset(ctx: MutationCtx, args: ObjectType<typeof ret
       assignmentId: assignment._id,
       isArchived: asset.isArchived,
       preserved: true,
+      ...(checkinEmailQueued !== undefined ? { checkinEmailQueued } : {}),
     }),
   });
-  return { assignmentId: assignment._id };
+  return {
+    assignmentId: assignment._id,
+    ...(checkinEmailQueued !== undefined ? { checkinEmailQueued } : {}),
+  };
 }
 
 export const signAcknowledgment = mutation({
@@ -663,10 +715,18 @@ export const emailTarget = internalQuery({
       return null;
     }
     const policy = await signupPolicy(ctx);
+    const assignedBy = await ctx.db.get(assignment.assignedByUserId);
+    const template = (await loadHandoffTemplate(ctx, ack.tenantId, "checkout_email")).fields;
     return {
       email: user.email,
+      personName: user.displayName,
       assetTag: asset.assetTag,
       assetName: asset.name,
+      assignedAt: assignment.assignedAt,
+      issuedByName: assignedBy && assignedBy.tenantId === ack.tenantId ? assignedBy.displayName : null,
+      note: assignment.notes ?? null,
+      timeZone: company.timeZone ?? null,
+      template,
       brand: await companyEmailBrand(ctx, company),
       signInUrl: publicCompanyUrl(company.slug, policy.apexDomain),
     };
@@ -724,10 +784,17 @@ export const dispatchAcknowledgmentEmail = internalAction({
       await record("skipped");
       return { sent: false as const, reason: "skipped" as const };
     }
-    const rendered = acknowledgmentEmail(
-      target.brand,
-      { assetTag: target.assetTag, assetName: target.assetName, signInUrl: target.signInUrl },
-    );
+    const rendered = acknowledgmentEmail(target.brand, {
+      assetTag: target.assetTag,
+      assetName: target.assetName,
+      signInUrl: target.signInUrl,
+      personName: target.personName,
+      assignedAt: target.assignedAt,
+      issuedByName: target.issuedByName,
+      note: target.note,
+      timeZone: target.timeZone,
+      template: target.template,
+    });
     const result = await sendEmail({
       to: target.email,
       ...rendered,
@@ -744,6 +811,63 @@ export const dispatchAcknowledgmentEmail = internalAction({
     }
     await record("failed");
     return { sent: false as const, reason: "failed" as const };
+  },
+});
+
+export const checkinEmailContext = internalQuery({
+  args: { tenantId: v.id("tenants") },
+  handler: async (ctx, args) => {
+    const company = await ctx.db.get(args.tenantId);
+    if (!company || company.status !== "active") return null;
+    const template = (await loadHandoffTemplate(ctx, company._id, "checkin_email")).fields;
+    return {
+      brand: await companyEmailBrand(ctx, company),
+      timeZone: company.timeZone ?? null,
+      template,
+    };
+  },
+});
+
+/** Sends a check-in confirmation email after an asset is returned to stock (#155). */
+export const dispatchCheckinEmail = internalAction({
+  args: {
+    tenantId: v.id("tenants"),
+    assignmentId: v.id("custodyAssignments"),
+    recipientName: v.string(),
+    recipientEmail: v.string(),
+    assetTag: v.string(),
+    assetName: v.string(),
+    returnedAt: v.number(),
+    issuedByName: v.string(),
+    conditionLabel: v.optional(v.string()),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const context = await ctx.runQuery(internal.custody.checkinEmailContext, { tenantId: args.tenantId });
+    if (!context) return { status: "skipped" as const };
+    const rendered = checkinEmail(context.brand, {
+      personName: args.recipientName,
+      issuedByName: args.issuedByName,
+      returnedAt: args.returnedAt,
+      items: [{ assetTag: args.assetTag, name: args.assetName, returnedAt: args.returnedAt }],
+      condition: args.conditionLabel ?? null,
+      note: args.note ?? null,
+      timeZone: context.timeZone,
+      template: context.template,
+    });
+    const result = await sendEmail({
+      to: args.recipientEmail,
+      ...rendered,
+      category: "custody_checkin",
+      idempotencyKey: `checkin:${args.assignmentId}:${args.returnedAt}`,
+    });
+    await ctx.runMutation(internal.emails.logEmail, {
+      category: "custody_checkin",
+      to: args.recipientEmail,
+      tenantId: args.tenantId,
+      result,
+    });
+    return { status: result.status };
   },
 });
 

@@ -8,8 +8,10 @@
  * Read needs `people.read`; changes need `people.write`.
  */
 import {
+  formatHandoffDate,
   LIFECYCLE_STEP_MAX,
   LIFECYCLE_TITLE_MAX,
+  renderHandoffText,
   RETURN_RECEIPT_LOOKBACK_MS,
   checklistProgress,
   isDay,
@@ -24,6 +26,7 @@ import { returnReceiptEmail } from "./lib/email/templates";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { hasFeature, requireFeature } from "./lib/features";
+import { loadHandoffTemplate } from "./lib/handoffTemplates";
 import { heldAssets, heldSeats, holdsAnyAsset, holdsAnySeat, openChecklistFor, returnedAssetsSince, startChecklist } from "./lib/lifecycle";
 import { cancelRemoteReturns, shipmentsFor } from "./remoteReturns";
 import { inScope, type LocationScope } from "./lib/locationScope";
@@ -316,6 +319,9 @@ export const get = query({
         issuedByName: row.issuedByName,
         email: row.email ?? null,
         emailStatus: row.emailStatus,
+        customHeading: row.customHeading ?? null,
+        customBody: row.customBody ?? null,
+        customFooter: row.customFooter ?? null,
       })),
       returnable: own
         ? (await returnedAssetsSince(ctx, own, checklist.startedAt - RETURN_RECEIPT_LOOKBACK_MS)).length
@@ -493,6 +499,27 @@ export const issueReturnReceipt = mutation({
     crypto.getRandomValues(bytes);
     const number = `RR-${[...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
     const email = args.sendEmail ? (person.mail ?? person.userPrincipalName ?? undefined) : undefined;
+    const issuedAt = Date.now();
+    const checkinTemplate = await loadHandoffTemplate(ctx, tenantId, "checkin_email");
+    let customCopy: { customHeading: string; customBody: string; customFooter: string } | null = null;
+    if (checkinTemplate.isCustom) {
+      const companyName = access.company.brandName?.trim() || access.company.name;
+      const values = {
+        company: companyName,
+        person: person.displayName,
+        assets: items.map((item) => `${item.assetTag} ${item.name}`).join(", "),
+        asset_tag: items[0]?.assetTag ?? "",
+        asset_name: items[0]?.name ?? "",
+        date: formatHandoffDate(issuedAt, access.company.timeZone ?? null),
+        reference: number,
+        issued_by: access.user.displayName,
+      };
+      customCopy = {
+        customHeading: renderHandoffText(checkinTemplate.fields.heading, values),
+        customBody: renderHandoffText(checkinTemplate.fields.body, values),
+        customFooter: renderHandoffText(checkinTemplate.fields.footer, values),
+      };
+    }
     const receiptId = await ctx.db.insert("returnReceipts", {
       tenantId,
       checklistId: checklist._id,
@@ -500,11 +527,12 @@ export const issueReturnReceipt = mutation({
       personName: person.displayName,
       number,
       items,
-      issuedAt: Date.now(),
+      issuedAt,
       issuedByUserId: access.user._id,
       issuedByName: access.user.displayName,
       ...(email ? { email } : {}),
       emailStatus: "not_sent",
+      ...customCopy,
     });
     if (email) await ctx.scheduler.runAfter(0, internal.lifecycle.sendReturnReceipt, { receiptId });
     await writeAudit(ctx, {
@@ -526,7 +554,22 @@ export const receiptForEmail = internalQuery({
     if (!receipt || !receipt.email) return null;
     const company = await ctx.db.get(receipt.tenantId);
     if (!company) return null;
-    return { receipt, brand: await companyEmailBrand(ctx, company) };
+    const loadedTemplate = (await loadHandoffTemplate(ctx, receipt.tenantId, "checkin_email")).fields;
+    const template =
+      receipt.customHeading !== undefined || receipt.customBody !== undefined || receipt.customFooter !== undefined
+        ? {
+            subject: loadedTemplate.subject,
+            heading: receipt.customHeading ?? loadedTemplate.heading,
+            body: receipt.customBody ?? loadedTemplate.body,
+            footer: receipt.customFooter ?? loadedTemplate.footer,
+          }
+        : loadedTemplate;
+    return {
+      receipt,
+      brand: await companyEmailBrand(ctx, company),
+      timeZone: company.timeZone ?? null,
+      template,
+    };
   },
 });
 
@@ -543,13 +586,15 @@ export const sendReturnReceipt = internalAction({
   handler: async (ctx, args) => {
     const loaded = await ctx.runQuery(internal.lifecycle.receiptForEmail, args);
     if (!loaded) return null;
-    const { receipt, brand } = loaded;
+    const { receipt, brand, timeZone, template } = loaded;
     const rendered = returnReceiptEmail(brand, {
       number: receipt.number,
       personName: receipt.personName,
       issuedByName: receipt.issuedByName,
       issuedAt: receipt.issuedAt,
       items: receipt.items,
+      timeZone,
+      template,
     });
     const result = await sendEmail({ to: receipt.email!, ...rendered, category: "return_receipt", idempotencyKey: `return-receipt:${receipt._id}` });
     await ctx.runMutation(internal.lifecycle.recordReceiptEmail, {

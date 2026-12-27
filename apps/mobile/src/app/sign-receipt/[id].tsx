@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { RECEIPT_KIND_LABELS, WIPE_METHOD_LABELS, receiptStatement, type ReceiptKind, type WipeMethod } from "@itam/shared";
+import { RECEIPT_KIND_LABELS, RECEIPT_LEGAL_NOTE, WIPE_METHOD_LABELS, type ReceiptKind, type WipeMethod } from "@itam/shared";
 import { Host } from "@expo/ui";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
@@ -227,6 +227,7 @@ export default function SignReceiptScreen() {
               title={isSale ? "Device being sold" : "What you're receiving"}
               trailing={isSale ? undefined : `${lines.length} ${lines.length === 1 ? "item" : "items"}`}
             >
+              {r.printable.intro ? <Text style={[styles.note, { color: theme.secondaryText, borderColor: theme.separator }]}>{r.printable.intro}</Text> : null}
               {r.note ? <Text style={[styles.note, { color: theme.secondaryText, borderColor: theme.separator }]}>{r.note}</Text> : null}
               {lines.map((line, index) => {
                 const change = r.changes.find((row) => Math.round(row.index) === index);
@@ -335,7 +336,9 @@ export default function SignReceiptScreen() {
                     ? "I confirm this purchase and receipt of the device listed above."
                     : "I received every item listed above, and I am signing for myself."}
                 </Text>
-                <Text style={[styles.legal, { color: theme.secondaryText }]}>{receiptStatement(kind, inPerson)}</Text>
+                <Text style={[styles.legal, { color: theme.secondaryText }]}>
+                  {inPerson ? r.inPersonStatement : r.printable.statement}
+                </Text>
               </View>
             </Pressable>
 
@@ -344,9 +347,11 @@ export default function SignReceiptScreen() {
                 <Text style={{ color: theme.danger, fontSize: 15 }}>{error}</Text>
               </View>
             ) : null}
-            <Text style={[styles.disclaimer, { color: theme.tertiaryText }]}>
-              An internal record of receipt kept by your company, not a certified electronic signature service.
-            </Text>
+            {(r.printable.footer ?? (r.printable.hasCustomWording ? null : RECEIPT_LEGAL_NOTE)) ? (
+              <Text style={[styles.disclaimer, { color: theme.tertiaryText }]}>
+                {r.printable.footer ?? RECEIPT_LEGAL_NOTE}
+              </Text>
+            ) : null}
           </View>
         </KeyboardAwareScrollView>
 

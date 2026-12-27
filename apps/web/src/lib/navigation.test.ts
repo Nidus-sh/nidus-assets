@@ -29,6 +29,7 @@ const ALWAYS_VISIBLE = [
   "/admin/api",
   "/admin/audit",
   "/admin/branding",
+  "/admin/templates",
   "/admin/owner-recovery",
   "/admin/feature-requests",
 ];
@@ -65,7 +66,7 @@ test("admin landing opens Workspace General (Branding)", () => {
   assert.equal(adminLandingPath(undefined), "/admin/branding");
 });
 
-test("admin hubs group all 14 admin routes into 3 categories plus feedback", () => {
+test("admin hubs group all 15 admin routes into 3 categories plus feedback", () => {
   const sso = adminGroupsForSso(true);
   assert.deepEqual(
     sso.groups.map((g) => g.label),
@@ -119,6 +120,7 @@ test("sidebar Administration children are filtered by SSO state", () => {
       "/admin/api",
       "/admin/audit",
       "/admin/branding",
+      "/admin/templates",
       "/admin/owner-recovery",
       "/admin/feature-requests",
     ],

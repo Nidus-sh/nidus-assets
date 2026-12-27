@@ -3,7 +3,6 @@ import {
   RECEIPT_LINK_TTL_MS,
   RECEIPT_MAX_LINES,
   receiptReference,
-  receiptStatement,
   type ReceiptKind,
   type ReceiptLine,
   type ReceiptSignedVia,
@@ -23,6 +22,7 @@ import { receiptEmail, signedReceiptEmail } from "./lib/email/templates";
 import { buildSignedReceiptPdf, formatPdfWhen, toBase64 } from "./lib/receiptPdf";
 import { hashEmailToken, newEmailToken, plausibleToken } from "./lib/email/tokens";
 import { itamError } from "./lib/errors";
+import { loadHandoffTemplate, resolveStoredPrintableReceipt } from "./lib/handoffTemplates";
 import { consumeRateLimits } from "./lib/rateLimit";
 import { inScope, loadLocationScope, requireAnyScoped, requireScoped, type LocationScope } from "./lib/locationScope";
 import {
@@ -281,12 +281,16 @@ export const get = query({
     const hasManagePerm = canManageFor(access.permissions, kind);
     // Admins can manage any receipt, including their own; others cannot change their own.
     const manager = isAdmin || (hasManagePerm && !isRecipient);
+    const printable = resolveStoredPrintableReceipt(row, kind, false);
+    const inPersonStatement = resolveStoredPrintableReceipt(row, kind, true).statement;
     return {
       ...summary(row),
       recipientEmail: row.recipientEmail ?? null,
       lines,
       note: row.note ?? null,
       textVersion: row.textVersion,
+      printable,
+      inPersonStatement,
       requestedByName: await nameOf(ctx, row.tenantId, row.requestedByUserId),
       revokedByName: await nameOf(ctx, row.tenantId, row.revokedByUserId),
       revokeReason: row.revokeReason ?? null,
@@ -944,10 +948,12 @@ export const byLink = query({
     const changes = row.status === "pending" ? await changedLines(ctx, row) : [];
     const verification = await verifyReceipt(row);
     const signature = signatureView(row.signaturePayload);
+    const kind = receiptKindOf(row);
+    const printable = resolveStoredPrintableReceipt(row, kind, false);
     return {
       state: "ok" as const,
-      kind: receiptKindOf(row),
-      companyName: company.name,
+      kind,
+      companyName: company.brandName?.trim() || company.name,
       reference: receiptReference(row.contentHash),
       status: row.status,
       recipientName: row.recipientName,
@@ -955,6 +961,7 @@ export const byLink = query({
       lines: readLines(row).map(publicLine),
       changed: changes.length > 0,
       note: row.note ?? null,
+      printable,
       requestedByName: await nameOf(ctx, row.tenantId, row.requestedByUserId),
       requestedAt: row.requestedAt,
       signedAt: row.signedAt ?? null,
@@ -1015,16 +1022,21 @@ export const attachLink = internalMutation({
     const expiresAt = now + RECEIPT_LINK_TTL_MS;
     await ctx.db.patch(row._id, { linkTokenHash: args.tokenHash, linkExpiresAt: expiresAt, emailDelivery: "queued" });
     const policy = await signupPolicy(ctx);
+    const emailTemplate = (await loadHandoffTemplate(ctx, row.tenantId, "receipt_email")).fields;
     return {
       tenantId: row.tenantId,
       kind: receiptKindOf(row),
       issuedAt: now,
+      requestedAt: row.requestedAt,
       expiresAt,
       email: row.emailedTo,
       recipientName: row.recipientName,
       reference: receiptReference(row.contentHash),
       itemNames: readLines(row).map(lineSummaryLabel),
       requestedByName: await nameOf(ctx, row.tenantId, row.requestedByUserId),
+      note: row.note ?? null,
+      timeZone: company.timeZone ?? null,
+      emailTemplate,
       brand: await companyEmailBrand(ctx, company),
       base: publicCompanyUrl(company.slug, policy.apexDomain),
     };
@@ -1069,6 +1081,10 @@ export const dispatchEmail = internalAction({
       itemNames: context.itemNames,
       requestedByName: context.requestedByName,
       expiresAt: context.expiresAt,
+      requestedAt: context.requestedAt,
+      note: context.note,
+      timeZone: context.timeZone,
+      template: context.emailTemplate,
     });
     const result = await sendEmail({
       to: context.email,
@@ -1122,9 +1138,10 @@ async function pdfInput(ctx: Reader, row: Doc<"staffReceipts">) {
   const signature = signatureView(row.signaturePayload);
   const witnessName = await nameOf(ctx, row.tenantId, row.witnessedByUserId);
   const kind = receiptKindOf(row);
+  const printable = resolveStoredPrintableReceipt(row, kind, row.signedVia === "in_person");
   return {
     kind,
-    companyName: company.name,
+    companyName: company.brandName?.trim() || company.name,
     reference: receiptReference(row.contentHash),
     recipientName: row.recipientName,
     recipientEmail: row.recipientEmail ?? null,
@@ -1136,7 +1153,10 @@ async function pdfInput(ctx: Reader, row: Doc<"staffReceipts">) {
     signerName: signature?.signerName ?? row.recipientName,
     strokes: signature?.strokes ?? null,
     howSigned: howSignedText(row, witnessName),
-    statement: receiptStatement(kind, row.signedVia === "in_person"),
+    title: printable.title,
+    intro: printable.intro,
+    statement: printable.statement,
+    footer: printable.footer,
     contentHash: row.contentHash,
     signatureHash: row.signatureHash,
     timeZone: company.timeZone ?? null,
@@ -1162,6 +1182,7 @@ export const signedCopyContext = internalQuery({
     const recipientUser = row.recipientUserId ? await ctx.db.get(row.recipientUserId) : null;
     const canOpenInApp = forRecipient && Boolean(recipientUser && !recipientUser.isArchived && recipientUser.accountEnabled);
     const policy = await signupPolicy(ctx);
+    const emailTemplate = (await loadHandoffTemplate(ctx, row.tenantId, "signed_receipt_email")).fields;
     return {
       tenantId: row.tenantId,
       to,
@@ -1170,6 +1191,7 @@ export const signedCopyContext = internalQuery({
       viewLink: canOpenInApp ? `${publicCompanyUrl(company.slug, policy.apexDomain)}/receipts/${row._id}` : null,
       sentBy: extra && !forRecipient ? await nameOf(ctx, row.tenantId, extra.byUserId) : null,
       itemNames: pdf.lines.map(lineSummaryLabel),
+      emailTemplate,
       pdf,
     };
   },
@@ -1237,6 +1259,11 @@ export const dispatchSignedCopy = internalAction({
       howSigned: context.pdf.howSigned,
       viewLink: context.viewLink,
       sentBy: context.sentBy,
+      signedAt: context.signedAt,
+      requestedByName: context.pdf.requestedByName,
+      note: context.pdf.note,
+      timeZone: context.pdf.timeZone,
+      template: context.emailTemplate,
     });
     const result = await sendEmail({
       to: context.to,

@@ -1,8 +1,14 @@
 import { KitCheckout } from "~/components/kits";
 import { OptionSelect } from "~/components/option-select";
+import { useMyAccess } from "~/components/access-gate";
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { LIFECYCLE_KIND_LABELS, SCHEDULED_CHECKOUT_STATUS_LABELS, readConvexError } from "@itam/shared";
+import {
+  buildPrintableReturnReceiptHtml,
+  LIFECYCLE_KIND_LABELS,
+  SCHEDULED_CHECKOUT_STATUS_LABELS,
+  readConvexError,
+} from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { CalendarClock, Check, Plus } from "lucide-react";
@@ -21,6 +27,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { useFeature } from "~/lib/features";
+import { printHtmlDocument } from "~/lib/print-html";
 import { useDebounced } from "~/lib/use-debounced";
 
 export const Route = createFileRoute("/_app/lifecycle_/$checklistId")({
@@ -38,6 +45,7 @@ function ChecklistPage() {
 function ChecklistDetail() {
   const { checklistId } = Route.useParams();
   const id = checklistId as Id<"lifecycleChecklists">;
+  const access = useMyAccess();
   const data = useQuery(api.lifecycle.get, { checklistId: id });
   const setTaskDone = useMutation(api.lifecycle.setTaskDone);
   const addTask = useMutation(api.lifecycle.addTask);
@@ -388,12 +396,16 @@ function ChecklistDetail() {
           {(() => {
             const receipt = data.receipts.find((row) => row.id === printing);
             if (!receipt) return null;
+            const heading = receipt.customHeading?.trim() || `Return receipt ${receipt.number}`;
+            const body = receipt.customBody?.trim() || `IT confirms it received these items back from ${checklist.personName}.`;
+            const footer = receipt.customFooter?.trim() || null;
+            const companyName = access?.company?.brandName?.trim() || access?.company?.name || "Nidus";
             return (
               <div className="flex flex-col gap-4" id="return-receipt">
                 <DialogHeader>
-                  <DialogTitle>Return receipt {receipt.number}</DialogTitle>
+                  <DialogTitle>{heading}</DialogTitle>
                 </DialogHeader>
-                <p className="text-sm">IT confirms it received these items back from {checklist.personName}.</p>
+                <p className="whitespace-pre-line text-sm">{body}</p>
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-left text-muted-foreground">
@@ -413,10 +425,37 @@ function ChecklistDetail() {
                   </tbody>
                 </table>
                 <p className="text-xs text-muted-foreground">
-                  Issued by {receipt.issuedByName} on {formatWhen(receipt.issuedAt)}.
+                  Receipt {receipt.number} · Issued by {receipt.issuedByName} on {formatWhen(receipt.issuedAt)}.
                 </p>
+                {footer ? <p className="text-xs text-muted-foreground">{footer}</p> : null}
                 <div className="flex justify-end print:hidden">
-                  <Button type="button" onClick={() => window.print()}>
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      printHtmlDocument(
+                        buildPrintableReturnReceiptHtml({
+                          companyName,
+                          primaryColor: access?.company?.primaryColor ?? null,
+                          logoUrl: access?.company?.logoUrl ?? null,
+                          heading,
+                          body,
+                          footer,
+                          number: receipt.number,
+                          personName: checklist.personName,
+                          issuedByName: receipt.issuedByName,
+                          issuedAtText: formatWhen(receipt.issuedAt),
+                          items: receipt.items.map((item) => {
+                            const isoDay = new Date(item.returnedAt).toISOString().slice(0, 10);
+                            return {
+                              assetTag: item.assetTag,
+                              name: item.name,
+                              returnedDay: formatDay(isoDay) ?? isoDay,
+                            };
+                          }),
+                        }),
+                      )
+                    }
+                  >
                     Print
                   </Button>
                 </div>

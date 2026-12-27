@@ -41,4 +41,43 @@ describe("signed receipt PDF", () => {
   test("text outside Latin-1 is replaced, not thrown on", () => {
     expect(pdfSafe("“Hi” – 東京 Zoë")).toBe('"Hi" - ?? Zoë');
   });
+
+  test("renders custom title, intro, statement, and optional footer", async () => {
+    const bytes = await buildSignedReceiptPdf({
+      companyName: "Contoso IT",
+      reference: "ABCD-1234",
+      recipientName: "Alex Rivera",
+      recipientEmail: "alex@contoso.example",
+      lines: [
+        {
+          kind: "asset",
+          assetId: "a1",
+          custodyAssignmentId: "c1",
+          assetTag: "NB-0042",
+          name: 'MacBook Pro 14"',
+          serial: "SN-42",
+          quantity: 1,
+          unitCostMinor: 199900,
+          currency: "USD",
+          invoices: [],
+        },
+      ],
+      note: null,
+      requestedByName: "Jordan Lee",
+      requestedAt: Date.UTC(2026, 11, 26, 14),
+      signedAt: Date.UTC(2026, 11, 26, 15),
+      signerName: "Alex Rivera",
+      strokes: null,
+      howSigned: "Signed in to their own account as Alex Rivera",
+      title: "Contoso Handover ABCD-1234",
+      intro: "Prepared for Alex Rivera on December 26, 2026.",
+      statement: "I agree to care for NB-0042.",
+      footer: null,
+      contentHash: "c".repeat(64),
+      signatureHash: "d".repeat(64),
+      timeZone: "UTC",
+    });
+    expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe("%PDF-");
+    expect(bytes.length).toBeGreaterThan(1500);
+  });
 });
