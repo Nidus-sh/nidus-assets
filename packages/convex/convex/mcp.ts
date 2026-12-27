@@ -1067,6 +1067,9 @@ export const callWrite = internalMutation({
         if (asset.assigneeId || asset.assigneePersonId || asset.assigneeLocationId) {
           throw itamError("BAD_REQUEST", "Return the asset before assigning it again.");
         }
+        if (asset.scheduledCheckoutId) {
+          throw itamError("BAD_REQUEST", "This asset is held for a scheduled checkout. Cancel or hand over that checkout first.");
+        }
         const locId = (await resolveLocation(ctx, tenantId, locationRef, true))!;
         const loc = (await ctx.db.get(locId))!;
         const now = Date.now();

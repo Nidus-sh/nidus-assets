@@ -16,6 +16,7 @@ export function AssetRow({
     categoryName?: string | null;
     assigneeName?: string | null;
     locationName?: string | null;
+    scheduledCheckout?: { assigneeName: string; startDay: string } | null;
     isArchived?: boolean;
   };
   onPress?: () => void;
@@ -25,7 +26,10 @@ export function AssetRow({
   const theme = useTheme();
   const androidRow = useAndroidRowProps(onPress, selected);
   const detail = [asset.assetTag, asset.categoryName, asset.isArchived ? "Archived" : null].filter(Boolean).join(" · ");
-  const holder = asset.assigneeName ?? asset.locationName;
+  const holder =
+    asset.assigneeName ??
+    (asset.scheduledCheckout ? `Held for ${asset.scheduledCheckout.assigneeName}` : null) ??
+    asset.locationName;
   return (
     <ListItem
       onPress={androidRow ? undefined : onPress}

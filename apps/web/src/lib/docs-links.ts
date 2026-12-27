@@ -220,7 +220,7 @@ export const DOC_PAGE_META: readonly DocPageMeta[] = [
     slug: "alerts",
     title: "Inbox and alerts",
     summary:
-      "Read alerts for expiring warranties, low stock, unsigned handoffs, the discovery backlog, and failed syncs in your inbox, by email, or in Microsoft Teams.",
+      "Read alerts for expiring warranties, low stock, unsigned handoffs, the discovery backlog, and failed syncs in your inbox, by email, in Microsoft Teams, or in Slack.",
   },
   {
     slug: "projects",

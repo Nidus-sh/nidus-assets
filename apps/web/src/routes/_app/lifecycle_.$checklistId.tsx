@@ -2,23 +2,26 @@ import { KitCheckout } from "~/components/kits";
 import { OptionSelect } from "~/components/option-select";
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { LIFECYCLE_KIND_LABELS, readConvexError } from "@itam/shared";
+import { LIFECYCLE_KIND_LABELS, SCHEDULED_CHECKOUT_STATUS_LABELS, readConvexError } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { Check, Plus } from "lucide-react";
+import { CalendarClock, Check, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { CheckField } from "~/components/check-field";
 import { ConfirmDialog } from "~/components/confirm-dialog";
 import { RemoteReturns } from "~/components/remote-returns";
 import { PageSkeleton } from "~/components/loading";
 import { DetailList, Page, PageHeader, Section, StatGrid, StatTile, formatWhen } from "~/components/page-kit";
-import { ModuleOff, formatDay } from "~/components/projects-kit";
+import { ModuleOff, formatDay, shiftDay, todayDay } from "~/components/projects-kit";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { useFeature } from "~/lib/features";
+import { useDebounced } from "~/lib/use-debounced";
 
 export const Route = createFileRoute("/_app/lifecycle_/$checklistId")({
   head: () => ({ meta: [{ title: "Checklist · Nidus" }] }),
@@ -41,10 +44,13 @@ function ChecklistDetail() {
   const freeSeats = useMutation(api.lifecycle.freeSeats);
   const close = useMutation(api.lifecycle.close);
   const issueReceipt = useMutation(api.lifecycle.issueReturnReceipt);
+  const completeScheduledNow = useMutation(api.scheduledCheckouts.completeNow);
+  const cancelScheduled = useMutation(api.scheduledCheckouts.cancel);
   const receiptsOn = useFeature("receipts");
   const kits = useQuery(api.kits.list, receiptsOn && data?.canManage && data.checklist.kind === "onboarding" ? {} : "skip");
   const [kitId, setKitId] = useState("");
   const [handoff, setHandoff] = useState<{ kitId: Id<"kits">; taskId: Id<"lifecycleTasks"> } | null>(null);
+  const [schedulingAsset, setSchedulingAsset] = useState(false);
   const [newTask, setNewTask] = useState("");
   const [printing, setPrinting] = useState<string | null>(null);
 
@@ -212,6 +218,118 @@ function ChecklistDetail() {
           </form>
         ) : null}
       </Section>
+      {checklist.kind === "onboarding" ? (
+        <Section
+          title="Upcoming handoffs"
+          description="Assets held for this person until their start date. They assign automatically on that date."
+          actions={
+            editable && data.canAssign ? (
+              <Button type="button" size="sm" variant="outline" onClick={() => setSchedulingAsset(true)}>
+                <CalendarClock />
+                Schedule asset
+              </Button>
+            ) : null
+          }
+        >
+          {data.scheduledCheckouts.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No assets scheduled yet.</p>
+          ) : (
+            <ul className="flex flex-col divide-y rounded-lg border bg-card text-sm text-card-foreground">
+              {data.scheduledCheckouts.map((item) => (
+                <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        to="/assets/$assetId"
+                        params={{ assetId: item.assetId }}
+                        className="font-medium hover:underline"
+                      >
+                        {item.assetName}
+                      </Link>
+                      <span className="font-mono text-xs text-muted-foreground">{item.assetTag}</span>
+                      <ToneBadge
+                        tone={
+                          item.status === "scheduled"
+                            ? "warn"
+                            : item.status === "completed"
+                              ? "good"
+                              : item.status === "failed"
+                                ? "bad"
+                                : "muted"
+                        }
+                      >
+                        {SCHEDULED_CHECKOUT_STATUS_LABELS[item.status]}
+                      </ToneBadge>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Starts {formatDay(item.startDay)}
+                      {item.requestReceipt ? " · emails receipt" : ""}
+                      {item.notes ? ` · ${item.notes}` : ""}
+                      {item.failureReason ? ` · ${item.failureReason}` : ""}
+                    </p>
+                  </div>
+                  {item.status === "scheduled" && data.canAssign ? (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          void completeScheduledNow({ scheduledCheckoutId: item.id })
+                            .then(() => toast.success(`${item.assetTag} assigned now.`))
+                            .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not assign.")))
+                        }
+                      >
+                        Hand over now
+                      </Button>
+                      <ConfirmDialog
+                        trigger={
+                          <Button type="button" size="sm" variant="ghost">
+                            Cancel
+                          </Button>
+                        }
+                        title="Cancel this scheduled handoff?"
+                        description={`Release the hold on ${item.assetTag} for ${checklist.personName}?`}
+                        confirmLabel="Cancel hold"
+                        cancelLabel="Keep hold"
+                        destructive
+                        onConfirm={async () => {
+                          try {
+                            await cancelScheduled({ scheduledCheckoutId: item.id });
+                            toast.success("Scheduled handoff cancelled.");
+                          } catch (caught: unknown) {
+                            toast.error(readConvexError(caught, "Could not cancel."));
+                            return false;
+                          }
+                        }}
+                      />
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+          <Dialog open={schedulingAsset} onOpenChange={setSchedulingAsset}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Schedule an asset handoff</DialogTitle>
+                <DialogDescription>
+                  Hold an in-stock asset for {checklist.personName} until their start date.
+                </DialogDescription>
+              </DialogHeader>
+              {schedulingAsset ? (
+                <ScheduleChecklistAssetForm
+                  checklistId={id}
+                  personId={checklist.personId}
+                  defaultDay={checklist.dueDay}
+                  receiptsOn={Boolean(data.receiptsOn)}
+                  onDone={() => setSchedulingAsset(false)}
+                />
+              ) : null}
+            </DialogContent>
+          </Dialog>
+        </Section>
+      ) : null}
       {checklist.kind === "offboarding" ? (
         <Section
           title="Return receipts"
@@ -316,5 +434,118 @@ function ChecklistDetail() {
         />
       </Section>
     </Page>
+  );
+}
+
+function ScheduleChecklistAssetForm({
+  checklistId,
+  personId,
+  defaultDay,
+  receiptsOn,
+  onDone,
+}: {
+  checklistId: Id<"lifecycleChecklists">;
+  personId: Id<"directoryPeople">;
+  defaultDay: string | null;
+  receiptsOn: boolean;
+  onDone: () => void;
+}) {
+  const create = useMutation(api.scheduledCheckouts.create);
+  const tomorrow = shiftDay(todayDay(), 1);
+  const initialDay = defaultDay && defaultDay >= tomorrow ? defaultDay : tomorrow;
+  const [search, setSearch] = useState("");
+  const debounced = useDebounced(search.trim());
+  const candidates = useQuery(api.assets.search, { query: debounced, status: "in_stock" });
+  const available = (candidates?.assets ?? []).filter((asset) => !asset.scheduledCheckout && !asset.isArchived);
+  const [assetId, setAssetId] = useState("");
+  const [startDay, setStartDay] = useState(initialDay);
+  const [requestReceipt, setRequestReceipt] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [pending, setPending] = useState(false);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!assetId || !startDay) return;
+    setPending(true);
+    try {
+      const result = await create({
+        assetId: assetId as Id<"assets">,
+        assigneePersonId: personId,
+        checklistId,
+        startDay,
+        ...(requestReceipt ? { requestReceipt: true } : {}),
+        ...(notes.trim() ? { notes: notes.trim() } : {}),
+      });
+      toast.success(`Scheduled for ${formatDay(result.startDay)}.`);
+      onDone();
+    } catch (caught: unknown) {
+      toast.error(readConvexError(caught, "Could not schedule the asset."));
+      setPending(false);
+    }
+  }
+
+  return (
+    <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
+      <Field>
+        <FieldLabel htmlFor="schedule-asset-search">Find an in-stock asset</FieldLabel>
+        <Input
+          id="schedule-asset-search"
+          value={search}
+          placeholder="Search tag, name, serial…"
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="schedule-asset-pick">Asset</FieldLabel>
+        <OptionSelect
+          id="schedule-asset-pick"
+          value={assetId}
+          onValueChange={setAssetId}
+          options={[
+            { value: "", label: candidates === undefined ? "Loading…" : available.length === 0 ? "No free in-stock assets" : "Choose an asset" },
+            ...available.map((asset) => ({
+              value: asset.id,
+              label: `${asset.assetTag} · ${asset.name}`,
+            })),
+          ]}
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="schedule-asset-day">Start date</FieldLabel>
+        <Input
+          id="schedule-asset-day"
+          type="date"
+          min={tomorrow}
+          value={startDay}
+          onChange={(event) => setStartDay(event.target.value)}
+        />
+        <FieldDescription>The asset is held until this date, then assigned automatically.</FieldDescription>
+      </Field>
+      {receiptsOn ? (
+        <CheckField
+          id="schedule-asset-receipt"
+          checked={requestReceipt}
+          onCheckedChange={setRequestReceipt}
+          label="Email a staff receipt to sign on the start date"
+        />
+      ) : null}
+      <Field>
+        <FieldLabel htmlFor="schedule-asset-notes">Notes (optional)</FieldLabel>
+        <Input
+          id="schedule-asset-notes"
+          value={notes}
+          placeholder="For example: staged on shelf B"
+          onChange={(event) => setNotes(event.target.value)}
+        />
+      </Field>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={pending || !assetId || !startDay}>
+          Schedule checkout
+        </Button>
+      </div>
+    </form>
   );
 }

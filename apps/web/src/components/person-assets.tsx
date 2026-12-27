@@ -6,6 +6,7 @@ import { useMutation } from "convex/react";
 import { ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { Section, TableFrame, TableMessage, clickableRow, formatDate } from "~/components/page-kit";
+import { formatDay } from "~/components/projects-kit";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
@@ -70,13 +71,63 @@ type HistoryRow = {
   returnRequestedAt: number | null;
 };
 
-/** What a person holds now, and everything they have held. */
-export function PersonAssets({ current, history }: { current: HistoryRow[]; history: HistoryRow[] }) {
+type ScheduledRow = {
+  id: string;
+  assetId: string;
+  assetTag: string;
+  assetName: string;
+  startDay: string;
+  notes: string | null;
+};
+
+/** What a person holds now, what is scheduled for them, and everything they have held. */
+export function PersonAssets({
+  current,
+  scheduled = [],
+  history,
+}: {
+  current: HistoryRow[];
+  scheduled?: ScheduledRow[];
+  history: HistoryRow[];
+}) {
   const navigate = useNavigate();
   const past = history.filter((row) => row.status !== "active");
   const open = (assetId: string) => void navigate({ to: "/assets/$assetId", params: { assetId } });
   return (
     <>
+      {scheduled.length > 0 ? (
+        <Section title="Upcoming handoffs" description="Held for this person until the start date.">
+          <TableFrame>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Asset</TableHead>
+                  <TableHead>Starts</TableHead>
+                  <TableHead className="hidden sm:table-cell">Notes</TableHead>
+                  <TableHead className="w-8" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {scheduled.map((row) => (
+                  <TableRow key={row.id} {...clickableRow(() => open(row.assetId))}>
+                    <TableCell>
+                      <div className="font-medium">{row.assetName}</div>
+                      <div className="font-mono text-xs text-muted-foreground">{row.assetTag}</div>
+                    </TableCell>
+                    <TableCell>
+                      <ToneBadge tone="warn">{formatDay(row.startDay)}</ToneBadge>
+                    </TableCell>
+                    <TableCell className="hidden text-muted-foreground sm:table-cell">{row.notes ?? "—"}</TableCell>
+                    <TableCell>
+                      <ChevronRight className="size-4 text-muted-foreground" />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableFrame>
+        </Section>
+      ) : null}
       <Section title="Holding now" description="Offboarding flags these for return. Return each asset from its own page.">
         <TableFrame>
           <Table>

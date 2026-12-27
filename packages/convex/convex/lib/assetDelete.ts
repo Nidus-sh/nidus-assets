@@ -15,6 +15,7 @@ export type AssetDeleteCounts = {
   photos: number;
   transfers: number;
   assignments: number;
+  scheduledCheckouts: number;
   acknowledgments: number;
   ticketLinks: number;
   reliabilityReviews: number;
@@ -73,6 +74,7 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
     photos: 0,
     transfers: 0,
     assignments: 0,
+    scheduledCheckouts: 0,
     acknowledgments: 0,
     ticketLinks: 0,
     reliabilityReviews: 0,
@@ -106,6 +108,12 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
   const assignments = await capped(
     ctx.db
       .query("custodyAssignments")
+      .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+      .take(ASSET_DELETE_ROW_CAP + 1),
+  );
+  const scheduledCheckouts = await capped(
+    ctx.db
+      .query("scheduledCheckouts")
       .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
       .take(ASSET_DELETE_ROW_CAP + 1),
   );
@@ -207,6 +215,10 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
     }
     await ctx.db.delete(assignment._id);
     counts.assignments += 1;
+  }
+  for (const scheduled of mine(scheduledCheckouts)) {
+    await ctx.db.delete(scheduled._id);
+    counts.scheduledCheckouts += 1;
   }
   for (const link of mine(ticketLinks)) {
     await ctx.db.delete(link._id);

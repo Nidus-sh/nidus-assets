@@ -12,6 +12,7 @@ import { notifyUsers } from "./lib/notifyFanout";
 import { notifyDryRun } from "./lib/notifyMode";
 import { loadTenets, publicCompanyUrl, signupPolicy } from "./lib/tenets";
 import { canonicalTeamsWebhook, publicTeams, teamsWebhookForSend } from "./lib/teamsSettings";
+import { canonicalSlackWebhook, publicSlack, slackWebhookForSend } from "./lib/slackSettings";
 import { alertRuleKey, deliveryStatus, notificationSeverity } from "./validators";
 import { openSecret, sealSecret } from "./lib/secretBox";
 
@@ -24,9 +25,11 @@ export const listRules = query({
       .withIndex("by_company", (q) => q.eq("tenantId", access.company._id))
       .take(20);
     const teams = await publicTeams(ctx, access.company);
+    const slack = await publicSlack(ctx, access.company);
     return {
       sampleAllowed: notifyDryRun() === "fixtures",
       teams,
+      slack,
       /** Company reorder point for stock items without their own; null means the built-in 3. */
       defaultReorderPoint: isValidReorderPoint(access.company.defaultReorderPoint) ? access.company.defaultReorderPoint : null,
       rules: ALERT_RULE_DEFAULTS.map((rule) => {
@@ -39,6 +42,7 @@ export const listRules = query({
           severity: saved?.severity ?? rule.severity,
           email: saved?.email ?? rule.email,
           teams: saved?.teams ?? rule.teams,
+          slack: saved?.slack ?? rule.slack,
           push: saved?.push ?? rule.push,
           updatedAt: saved?.updatedAt ?? null,
         };
@@ -54,6 +58,8 @@ export const updateRule = mutation({
     severity: notificationSeverity,
     email: v.boolean(),
     teams: v.boolean(),
+    /** Optional so older clients keep the saved Slack setting. */
+    slack: v.optional(v.boolean()),
     push: v.boolean(),
   },
   handler: async (ctx, args) => {
@@ -70,6 +76,7 @@ export const updateRule = mutation({
           severity: existing.severity,
           email: existing.email,
           teams: existing.teams,
+          slack: existing.slack ?? fallback.slack,
           push: existing.push,
         }
       : {
@@ -77,6 +84,7 @@ export const updateRule = mutation({
           severity: fallback.severity,
           email: fallback.email,
           teams: fallback.teams,
+          slack: fallback.slack,
           push: fallback.push,
         };
     const after = {
@@ -84,6 +92,7 @@ export const updateRule = mutation({
       severity: args.severity,
       email: args.email,
       teams: args.teams,
+      slack: args.slack ?? before.slack,
       push: args.push,
     };
     if (existing) {
@@ -163,6 +172,58 @@ export const updateTeams = mutation({
   },
 });
 
+export const updateSlack = mutation({
+  args: { enabled: v.boolean(), webhookUrl: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const rows = await ctx.db
+      .query("integrationConfigs")
+      .withIndex("by_company_and_provider", (q) =>
+        q.eq("tenantId", access.company._id).eq("provider", "slack"),
+      )
+      .take(1);
+    const existing = rows[0] ?? null;
+    const typed = args.webhookUrl.trim();
+    let secret = existing?.secretValue;
+    let plain = openSecret(secret, "integration", access.company._id);
+    if (typed) {
+      const canonical = canonicalSlackWebhook(typed);
+      if (!canonical) {
+        throw itamError("BAD_REQUEST", "Slack webhook must be a Slack incoming webhook https URL (hooks.slack.com).");
+      }
+      plain = canonical;
+      secret = sealSecret(canonical, "integration", access.company._id);
+    } else if (args.enabled && !secret) {
+      throw itamError("BAD_REQUEST", "Paste the Slack webhook once. Leave it blank later to keep the saved URL.");
+    }
+    const now = Date.now();
+    const next = {
+      tenantId: access.company._id,
+      provider: "slack" as const,
+      enabled: args.enabled,
+      settingsJson: "{}",
+      ...(secret ? { secretValue: secret } : {}),
+      updatedByUserId: access.user._id,
+      updatedAt: now,
+    };
+    const configId = existing ? existing._id : await ctx.db.insert("integrationConfigs", next);
+    if (existing) {
+      await ctx.db.patch(existing._id, next);
+    }
+    const after = { enabled: args.enabled, webhook: auditSecret(plain) };
+    assertSecretOmitted(after, [plain, typed]);
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "admin.slack_webhook_updated",
+      entityTable: "integrationConfigs",
+      entityId: configId,
+      afterJson: JSON.stringify(after),
+    });
+    return { enabled: args.enabled, last4: after.webhook.last4 };
+  },
+});
+
 export const evaluateNow = mutation({
   args: {},
   handler: async (ctx) => {
@@ -196,7 +257,7 @@ export const loadSample = mutation({
       userIds: [access.user._id],
       severity: "info",
       title: "Sample digest item",
-      body: "Local preview only. Email and Teams were not called.",
+      body: "Local preview only. Email, Teams and Slack were not called.",
       href: "/dashboard",
       digestKey: "sample:info",
       ruleKey: "sample",
@@ -304,6 +365,7 @@ export const deliveryBundle = internalQuery({
       brand: company ? await companyEmailBrand(ctx, company) : null,
       baseUrl: company ? publicCompanyUrl(company.slug, (await signupPolicy(ctx)).apexDomain) : null,
       teamsWebhook: await teamsWebhookForSend(ctx, notification.tenantId),
+      slackWebhook: await slackWebhookForSend(ctx, notification.tenantId),
       deliveries: deliveries
         .filter((row) => row.tenantId === notification.tenantId)
         .map((row) => ({ id: row._id, channel: row.channel, status: row.status })),

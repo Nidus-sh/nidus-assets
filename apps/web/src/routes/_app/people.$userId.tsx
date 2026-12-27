@@ -121,7 +121,11 @@ function PersonPage() {
           <RecordFields key={userId} kind="users" id={userId} />
         </TabsContent>
         <TabsContent value="assets" className="flex flex-col gap-6">
-          <PersonAssets current={profile.currentAssets} history={profile.history} />
+          <PersonAssets
+            current={profile.currentAssets}
+            scheduled={profile.scheduledCheckouts}
+            history={profile.history}
+          />
           <IssuedStock rows={profile.stockIssued} />
           <PersonReceipts userId={person.id} showCheckoutActions={false} />
         </TabsContent>

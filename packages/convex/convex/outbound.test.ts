@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { outboundFetch, outboundInit } from "./lib/outbound";
+import { canonicalSlackWebhook } from "./lib/slackSettings";
 import { canonicalTeamsWebhook } from "./lib/teamsSettings";
 
 afterEach(() => {
@@ -44,6 +45,34 @@ describe("Teams webhook hosts", () => {
       "http://contoso.webhook.office.com/x",
     ]) {
       expect(canonicalTeamsWebhook(bad)).toBeNull();
+    }
+  });
+});
+
+describe("Slack webhook hosts", () => {
+  test("Slack incoming and workflow webhooks only", () => {
+    expect(canonicalSlackWebhook("https://hooks.slack.com/services/T000/B000/secret")).toBe(
+      "https://hooks.slack.com/services/T000/B000/secret",
+    );
+    expect(canonicalSlackWebhook("https://hooks.slack-gov.com/services/T000/B000/secret")).toBe(
+      "https://hooks.slack-gov.com/services/T000/B000/secret",
+    );
+    expect(canonicalSlackWebhook("https://hooks.slack.com/triggers/T000/1234/secret")).toBe(
+      "https://hooks.slack.com/triggers/T000/1234/secret",
+    );
+    expect(canonicalSlackWebhook("https://hooks.slack.com/workflows/T000/1234/secret")).not.toBeNull();
+    for (const bad of [
+      "https://169.254.169.254/services/a/b/c",
+      "https://10.0.0.5/services/a/b/c",
+      "https://hooks.slack.com/",
+      "https://hooks.slack.com/services/",
+      "https://hooks.slack.com/api/chat.postMessage",
+      "https://hooks.slack.com.evil.example/services/a/b/c",
+      "https://evilhooks.slack.com/services/a/b/c",
+      "https://user:pw@hooks.slack.com/services/a/b/c",
+      "http://hooks.slack.com/services/a/b/c",
+    ]) {
+      expect(canonicalSlackWebhook(bad)).toBeNull();
     }
   });
 });

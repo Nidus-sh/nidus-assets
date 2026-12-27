@@ -212,6 +212,7 @@ export const NOTIFICATION_CHANNELS = [
   "in_app",
   "email",
   "teams",
+  "slack",
   "push",
 ] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
@@ -219,7 +220,7 @@ export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 export const NOTIFICATION_SEVERITIES = ["info", "urgent"] as const;
 export type NotificationSeverity = (typeof NOTIFICATION_SEVERITIES)[number];
 
-export const OUTBOUND_CHANNELS = ["email", "teams", "push"] as const;
+export const OUTBOUND_CHANNELS = ["email", "teams", "slack", "push"] as const;
 export type OutboundChannel = (typeof OUTBOUND_CHANNELS)[number];
 
 export const DELIVERY_STATUSES = [
@@ -247,6 +248,7 @@ export const INTEGRATION_PROVIDERS = [
   "zendesk",
   "jira_sm",
   "teams",
+  "slack",
   "email",
   "warranty_dell",
   "warranty_lenovo",

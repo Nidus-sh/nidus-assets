@@ -60,7 +60,7 @@ function AlertsPage() {
       <SettingsSection
         card
         title="Run a check"
-        description={settings.sampleAllowed ? "Local preview records deliveries as a dry run and does not call email or Teams." : "Live delivery still needs the email or Teams credentials. In-app alerts are stored either way."}
+        description={settings.sampleAllowed ? "Local preview records deliveries as a dry run and does not call email, Teams or Slack." : "Live delivery still needs the email, Teams or Slack credentials. In-app alerts are stored either way."}
       >
         <SettingsActions className="pt-0">
           <Button
@@ -89,8 +89,12 @@ function AlertsPage() {
         defaultReorderPoint={settings.defaultReorderPoint}
       />
       <TeamsCard
-        key={`${settings.teams.updatedAt ?? "none"}:${settings.teams.last4 ?? "none"}`}
+        key={`teams:${settings.teams.updatedAt ?? "none"}:${settings.teams.last4 ?? "none"}`}
         teams={settings.teams}
+      />
+      <SlackCard
+        key={`slack:${settings.slack.updatedAt ?? "none"}:${settings.slack.last4 ?? "none"}`}
+        slack={settings.slack}
       />
     </Page>
   );
@@ -101,6 +105,7 @@ type RuleDraft = {
   severity: NotificationSeverity;
   email: boolean;
   teams: boolean;
+  slack: boolean;
   push: boolean;
 };
 
@@ -115,6 +120,7 @@ function RuleRow({
     severity: NotificationSeverity;
     email: boolean;
     teams: boolean;
+    slack: boolean;
     push: boolean;
   };
 }) {
@@ -124,6 +130,7 @@ function RuleRow({
     severity: rule.severity,
     email: rule.email,
     teams: rule.teams,
+    slack: rule.slack,
     push: rule.push,
   });
 
@@ -193,6 +200,14 @@ function RuleRow({
               onCheckedChange={(checked) => apply({ teams: checked === true })}
             />
             <span className="text-foreground">Teams</span>
+          </label>
+          <label htmlFor={`${rule.key}-slack`} className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Checkbox
+              id={`${rule.key}-slack`}
+              checked={draft.slack}
+              onCheckedChange={(checked) => apply({ slack: checked === true })}
+            />
+            <span className="text-foreground">Slack</span>
           </label>
           <label htmlFor={`${rule.key}-push`} className="flex items-center gap-2 text-xs text-muted-foreground">
             <Checkbox
@@ -306,6 +321,68 @@ function TeamsCard({
               .then(() => {
                 setWebhookUrl("");
                 toast.success("Teams webhook saved.");
+              })
+              .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the webhook.")))
+              .finally(() => setPending(false));
+          }}
+        >
+          Save webhook
+        </Button>
+      </SettingsActions>
+    </SettingsSection>
+  );
+}
+
+function SlackCard({
+  slack,
+}: {
+  slack: {
+    enabled: boolean;
+    source: "database" | "environment" | "unconfigured";
+    configured: boolean;
+    last4: string | null;
+    updatedAt: number | null;
+  };
+}) {
+  const update = useMutation(api.alerts.updateSlack);
+  const [enabled, setEnabled] = useState(slack.enabled);
+  const [webhookUrl, setWebhookUrl] = useState("");
+  const [pending, setPending] = useState(false);
+
+  return (
+    <SettingsSection
+      card
+      title="Slack webhook"
+      description={<>Write-only https URL for this company. {slack.configured && slack.last4 ? `Saved URL ends in ${slack.last4}.` : "No URL is stored yet."}{" "} Source: {slack.source}. Leave the field blank to keep the saved URL. In Slack, create an Incoming Webhook for the channel and paste its https://hooks.slack.com/… URL here.</>}
+    >
+      <div className="-mx-5 -mt-5 border-b">
+        <SettingsRow
+          htmlFor="slack-enabled"
+          title="Send alerts to Slack"
+          control={<Switch id="slack-enabled" checked={enabled} onCheckedChange={setEnabled} />}
+        />
+      </div>
+      <Field>
+        <FieldLabel htmlFor="slack-webhook-url">Webhook URL</FieldLabel>
+        <Input
+          id="slack-webhook-url"
+          type="password"
+          autoComplete="off"
+          value={webhookUrl}
+          placeholder="https://hooks.slack.com/services/…"
+          onChange={(event) => setWebhookUrl(event.target.value)}
+        />
+      </Field>
+      <SettingsActions>
+        <Button
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            setPending(true);
+            void update({ enabled, webhookUrl })
+              .then(() => {
+                setWebhookUrl("");
+                toast.success("Slack webhook saved.");
               })
               .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the webhook.")))
               .finally(() => setPending(false));

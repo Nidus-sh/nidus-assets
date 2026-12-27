@@ -178,6 +178,7 @@ async function available(ctx: Reader, scope: LocationScope, line: Requirement, a
     asset.assigneeId ||
     asset.assigneeLocationId ||
     asset.assigneePersonId ||
+    asset.scheduledCheckoutId ||
     asset.categoryId !== line.categoryId ||
     !inScope(scope, asset.locationId) ||
     (line.model && asset.model?.trim().toLowerCase() !== line.model.toLowerCase())

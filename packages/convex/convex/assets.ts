@@ -51,6 +51,7 @@ import {
   requireNewAssetTag,
 } from "./lib/assetTags";
 import { applyStockMovement, readOnHand } from "./stock";
+import { scheduledSummaryForAsset } from "./scheduledCheckouts";
 
 const EDITABLE_STATUSES = ["in_stock", "in_repair", "retired", "lost", "pending"] as const;
 
@@ -790,6 +791,9 @@ export async function updateAssetAs(ctx: MutationCtx, access: AssetActor, args: 
       }
     } else {
       assertEditableStatus(args.status);
+      if (asset.scheduledCheckoutId && (args.status === "retired" || args.status === "lost")) {
+        throw itamError("BAD_REQUEST", "Cancel the scheduled checkout before marking this asset retired or lost.");
+      }
     }
     const assetTag = requireTag(args.assetTag);
     const category = await requireAssetCategory(ctx, access.company._id, args.categoryId);
@@ -983,6 +987,9 @@ export const archive = mutation({
     if (asset.assigneeId || asset.status === "assigned") {
       throw itamError("BAD_REQUEST", "Return the asset before archiving it.");
     }
+    if (asset.scheduledCheckoutId) {
+      throw itamError("BAD_REQUEST", "Cancel the scheduled checkout before archiving this asset.");
+    }
     const now = Date.now();
     await ctx.db.patch(asset._id, { isArchived: true, archivedAt: now, updatedAt: now });
     await writeAudit(ctx, {
@@ -1023,6 +1030,9 @@ export const purge = mutation({
     guardAsset(access, asset, "catalog.asset_purged");
     if (asset.assigneeId || asset.status === "assigned") {
       throw itamError("BAD_REQUEST", "Return the asset before deleting it.");
+    }
+    if (asset.scheduledCheckoutId) {
+      throw itamError("BAD_REQUEST", "Cancel the scheduled checkout before deleting this asset.");
     }
     const now = Date.now();
     let result: Awaited<ReturnType<typeof deleteAssetCascade>>;
@@ -1369,6 +1379,7 @@ export async function toListItem(ctx: QueryCtx | MutationCtx, asset: Doc<"assets
     assigneeId: asset.assigneeId ?? null,
     assigneePersonId: asset.assigneePersonId ?? null,
     assigneeLocationId: asset.assigneeLocationId ?? null,
+    scheduledCheckout: await scheduledSummaryForAsset(ctx, asset),
     isArchived: asset.isArchived,
   };
 }

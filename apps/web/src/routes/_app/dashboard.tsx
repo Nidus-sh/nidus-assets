@@ -11,6 +11,7 @@ import { PendingReceiptsPrompt } from "~/components/receipts";
 import { ProjectWorkCards } from "~/components/project-work-cards";
 import { ChevronRight, MoreHorizontal, Settings2, Sparkles } from "lucide-react";
 import { Page, PageHeader, Section, StatGrid, StatTile } from "~/components/page-kit";
+import { formatDay } from "~/components/projects-kit";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
@@ -57,6 +58,7 @@ function DashboardPage() {
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const kpis = dashboard.assetKpis;
   const tasks = shows("tasks") && dashboard.tasks ? dashboard.tasks : [];
+  const upcomingHandoffs = shows("upcoming_handoffs") ? dashboard.upcomingHandoffs : null;
   const sideCards = [
     shows("reliability") && dashboard.reliability,
     shows("financial") && dashboard.financial,
@@ -190,6 +192,45 @@ function DashboardPage() {
                     </li>
                   );
                 })}
+              </ul>
+            </Section>
+          ) : null}
+
+          {upcomingHandoffs && upcomingHandoffs.items.length > 0 ? (
+            <Section
+              title="Upcoming handoffs"
+              description={
+                upcomingHandoffs.total > upcomingHandoffs.items.length
+                  ? `Showing ${upcomingHandoffs.items.length} of ${upcomingHandoffs.total} scheduled checkouts`
+                  : `${upcomingHandoffs.total} scheduled checkout${upcomingHandoffs.total === 1 ? "" : "s"}`
+              }
+            >
+              <ul className="divide-y rounded-lg border bg-card text-card-foreground">
+                {upcomingHandoffs.items.map((item) => (
+                  <li key={item.id}>
+                    <Link
+                      to="/assets/$assetId"
+                      params={{ assetId: item.assetId }}
+                      className="flex items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-accent/50"
+                    >
+                      <ToneBadge tone="warn" className="shrink-0 tabular-nums">
+                        {formatDay(item.startDay)}
+                      </ToneBadge>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">
+                          {item.assetName}{" "}
+                          <span className="font-mono text-xs font-normal text-muted-foreground">{item.assetTag}</span>
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          For {item.assigneeName}
+                          {item.assigneeKind === "location" ? " (location)" : item.assigneeKind === "directory" ? " (no account)" : ""}
+                          {item.notes ? ` · ${item.notes}` : ""}
+                        </span>
+                      </span>
+                      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    </Link>
+                  </li>
+                ))}
               </ul>
             </Section>
           ) : null}

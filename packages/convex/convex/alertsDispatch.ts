@@ -54,14 +54,18 @@ async function sendChannel(
     brand: EmailBrand | null;
     baseUrl: string | null;
     teamsWebhook: string | null;
+    slackWebhook: string | null;
   },
-  channel: "email" | "teams" | "push",
+  channel: "email" | "teams" | "slack" | "push",
 ) {
   if (channel === "email") {
     return await sendEmail(bundle);
   }
   if (channel === "teams") {
     return await sendTeams(bundle);
+  }
+  if (channel === "slack") {
+    return await sendSlack(bundle);
   }
   // Push goes through pushNode.sendApns (HTTP/2, Node runtime) in dispatchDeliveries.
   return { status: "skipped" as const, detail: "push" };
@@ -197,6 +201,81 @@ async function sendTeams(bundle: { title: string; body: string; href: string | n
     });
     const text = await response.text().catch(() => "");
     return teamsAccepted(response.status, text)
+      ? { status: "sent" as const, detail: "accepted" }
+      : { status: "failed" as const, detail: `rejected_${response.status}` };
+  } catch {
+    return { status: "failed" as const, detail: "network" };
+  }
+}
+
+export function slackMessage(bundle: { title: string; body: string; href: string | null; baseUrl: string | null }) {
+  const link = alertLink(bundle);
+  return {
+    text: `${bundle.title}\n${bundle.body}${link ? `\n${link}` : ""}`,
+    blocks: [
+      {
+        type: "header",
+        text: { type: "plain_text", text: bundle.title.slice(0, 150), emoji: false },
+      },
+      {
+        type: "section",
+        text: { type: "plain_text", text: bundle.body.slice(0, 3000), emoji: false },
+      },
+      ...(link
+        ? [
+            {
+              type: "actions",
+              elements: [
+                {
+                  type: "button",
+                  text: { type: "plain_text", text: "Open in Nidus", emoji: false },
+                  url: link,
+                },
+              ],
+            },
+          ]
+        : []),
+    ],
+  };
+}
+
+/**
+ * Slack incoming webhooks answer 200 with "ok". Workflow triggers answer 200/202
+ * with empty body or `{"ok":true}`. Error strings or `{"ok":false}` count as failed.
+ */
+export function slackAccepted(status: number, text: string) {
+  if (status < 200 || status >= 300) {
+    return false;
+  }
+  const trimmed = text.trim();
+  if (trimmed === "" || trimmed === "ok") {
+    return true;
+  }
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as { ok?: unknown };
+      if (typeof parsed.ok === "boolean") {
+        return parsed.ok;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return !/error|fail|invalid|no_service|channel_not_found|channel_is_archived|action_prohibited/i.test(trimmed);
+}
+
+async function sendSlack(bundle: { title: string; body: string; href: string | null; baseUrl: string | null; slackWebhook: string | null }) {
+  if (!bundle.slackWebhook) {
+    return { status: "not_configured" as const, detail: "slack" };
+  }
+  try {
+    const response = await outboundFetch(bundle.slackWebhook, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(slackMessage(bundle)),
+    });
+    const text = await response.text().catch(() => "");
+    return slackAccepted(response.status, text)
       ? { status: "sent" as const, detail: "accepted" }
       : { status: "failed" as const, detail: `rejected_${response.status}` };
   } catch {

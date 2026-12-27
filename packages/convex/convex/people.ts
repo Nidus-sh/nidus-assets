@@ -11,6 +11,8 @@ import { isUnlicensed, loadDirectorySettings } from "./lib/directoryPeople";
 import { peopleQuery } from "./directory";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
+import { loadLocationScope } from "./lib/locationScope";
+import { scheduledForPerson } from "./scheduledCheckouts";
 import { personLifecycle } from "./validators";
 
 export const list = query({
@@ -205,6 +207,13 @@ export const get = query({
     const history = await custodyHistory(ctx, access.company._id, rows.slice(0, LIST_CAP));
     const current = history.filter((row) => row.status === "active");
     const directoryPerson = await personForUser(ctx, access.company._id, person._id);
+    const scope = await loadLocationScope(ctx, access);
+    const scheduledCheckouts = await scheduledForPerson(
+      ctx,
+      access.company._id,
+      { userId: person._id, personId: directoryPerson?._id },
+      scope,
+    );
     return {
       person: {
         id: person._id,
@@ -217,6 +226,7 @@ export const get = query({
         accountEnabled: person.accountEnabled,
       },
       currentAssets: current,
+      scheduledCheckouts,
       history,
       capped,
       stockIssued: await issuedStock(ctx, access.company._id, person._id, directoryPerson?._id),
@@ -351,8 +361,16 @@ export const directoryHoldings = query({
       for (const row of byUser) merged.set(row._id, row);
     }
     const history = await custodyHistory(ctx, tenantId, [...merged.values()].slice(0, LIST_CAP));
+    const scope = await loadLocationScope(ctx, access);
+    const scheduledCheckouts = await scheduledForPerson(
+      ctx,
+      tenantId,
+      { userId: person.userId, personId: person._id },
+      scope,
+    );
     return {
       currentAssets: history.filter((row) => row.status === "active"),
+      scheduledCheckouts,
       history,
       capped: capped || merged.size > LIST_CAP,
       stockIssued: await issuedStock(ctx, tenantId, person.userId, person._id),

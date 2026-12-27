@@ -42,6 +42,7 @@ import {
   countLineKind,
   countReviewStatus,
   custodyStatus,
+  scheduledCheckoutStatus,
   customFieldValue,
   extraField,
   discrepancySource,
@@ -510,6 +511,8 @@ export default defineSchema({
     previewAttachmentId: v.optional(v.id("attachments")),
     /** Inventory item this asset was pulled from, when created from stock. */
     stockItemId: v.optional(v.id("stockItems")),
+    /** Active future checkout holding this asset until its start date (#154). */
+    scheduledCheckoutId: v.optional(v.id("scheduledCheckouts")),
     isArchived: v.boolean(),
     archivedAt: v.optional(v.number()),
     createdByUserId: v.optional(v.id("users")),
@@ -837,6 +840,45 @@ export default defineSchema({
     .index("by_company_and_status", ["tenantId", "status"])
     .index("by_status", ["status"]),
 
+  /**
+   * Future asset handoffs (#154). While `status === "scheduled"`, the asset's
+   * `scheduledCheckoutId` points here so nobody else can assign, dispose, or
+   * kit-checkout it. On `startDay` (in the company's time zone), the cron
+   * creates a real `custodyAssignments` row and clears the hold.
+   */
+  scheduledCheckouts: defineTable({
+    tenantId: v.id("tenants"),
+    assetId: v.id("assets"),
+    assigneeId: v.optional(v.id("users")),
+    assigneePersonId: v.optional(v.id("directoryPeople")),
+    assigneeLocationId: v.optional(v.id("locations")),
+    /** Calendar date (`YYYY-MM-DD`) in the company's time zone. */
+    startDay: v.string(),
+    /** UTC ms when `startDay` begins in the company's time zone. */
+    dueAt: v.number(),
+    requestReceipt: v.optional(v.boolean()),
+    notes: v.optional(v.string()),
+    checklistId: v.optional(v.id("lifecycleChecklists")),
+    status: scheduledCheckoutStatus,
+    scheduledByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    completedAt: v.optional(v.number()),
+    completedByUserId: v.optional(v.id("users")),
+    assignmentId: v.optional(v.id("custodyAssignments")),
+    receiptId: v.optional(v.id("staffReceipts")),
+    cancelledAt: v.optional(v.number()),
+    cancelledByUserId: v.optional(v.id("users")),
+    failureReason: v.optional(v.string()),
+  })
+    .index("by_asset", ["assetId"])
+    .index("by_asset_and_status", ["assetId", "status"])
+    .index("by_company_and_status", ["tenantId", "status", "startDay"])
+    .index("by_company_and_assignee", ["tenantId", "assigneeId", "status"])
+    .index("by_company_and_assignee_person", ["tenantId", "assigneePersonId", "status"])
+    .index("by_checklist", ["checklistId", "status"])
+    .index("by_status_and_due", ["status", "dueAt"]),
+
   acknowledgments: defineTable({
     tenantId: v.id("tenants"),
     custodyAssignmentId: v.id("custodyAssignments"),
@@ -1122,6 +1164,7 @@ export default defineSchema({
     severity: notificationSeverity,
     email: v.boolean(),
     teams: v.boolean(),
+    slack: v.optional(v.boolean()),
     push: v.boolean(),
     updatedByUserId: v.optional(v.id("users")),
     updatedAt: v.number(),

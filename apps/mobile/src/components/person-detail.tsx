@@ -5,7 +5,7 @@ import { Stack, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { Linking } from "react-native";
 import { useLive, useMutation, useRun } from "~/lib/data";
-import { formatDate, whole } from "~/lib/format";
+import { formatDate, formatDay, whole } from "~/lib/format";
 import { useRecents } from "~/lib/recents";
 import { routes } from "~/lib/routes";
 import { mailtoUrl } from "~/lib/safety";
@@ -51,6 +51,7 @@ export function PersonDetail({ subject, personId }: { subject: Subject; personId
   if (holdings.status === "error") return <Message icon="warning" title="Couldn't load" message={holdings.error} />;
   const data = holdings.data;
   const current = data.currentAssets;
+  const scheduled = data.scheduledCheckouts ?? [];
   const past = data.history.filter((row) => row.status !== "active");
   const hasAccount = subject.kind === "account" ? true : (directoryHoldings.data?.hasAccount ?? false);
   const email = person?.email ?? person?.userPrincipalName ?? dir?.person.mail ?? dir?.person.userPrincipalName ?? null;
@@ -169,6 +170,21 @@ export function PersonDetail({ subject, personId }: { subject: Subject; personId
         ) : null}
 
         {personId && has("lifecycle") && can("people.read") ? <RemoteReturns personId={personId as Id<"directoryPeople">} /> : null}
+
+        {scheduled.length > 0 ? (
+          <Section title={`Upcoming handoffs (${scheduled.length})`}>
+            {scheduled.map((row) => (
+              <NavRow
+                key={row.id}
+                icon="calendar"
+                title={row.assetName}
+                subtitle={[row.assetTag, row.notes].filter(Boolean).join(" · ")}
+                value={formatDay(row.startDay)}
+                onPress={() => router.push(routes.asset(row.assetId))}
+              />
+            ))}
+          </Section>
+        ) : null}
 
         <Section title={`Holding (${current.length})`}>
           {current.length === 0 ? <InfoRow label="No equipment" value="" /> : null}

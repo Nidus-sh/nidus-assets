@@ -369,6 +369,9 @@ export const dispose = mutation({
     const tenantId = access.company._id;
     const asset = await scopedAsset(ctx, tenantId, access.scope, args.assetId);
     if (held(asset)) throw itamError("BAD_REQUEST", "Return the asset before disposing of it.");
+    if (asset.scheduledCheckoutId) {
+      throw itamError("BAD_REQUEST", "Cancel the scheduled checkout before disposing of this asset.");
+    }
     const existing = await ctx.db
       .query("assetDisposals")
       .withIndex("by_asset", (q) => q.eq("assetId", asset._id))

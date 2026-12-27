@@ -15,6 +15,8 @@ import {
   ATTACHMENT_KINDS,
   CATEGORY_KINDS,
   CUSTODY_STATUSES,
+  SCHEDULED_CHECKOUT_STATUSES,
+  type ScheduledCheckoutStatus,
   DISCOVERY_DECISIONS,
   DISCOVERY_STATUSES,
   EXTERNAL_SOURCES,
@@ -139,6 +141,7 @@ export const countReviewStatus = v.union(
   v.literal("adjusted"),
 );
 export const custodyStatus = literals(CUSTODY_STATUSES);
+export const scheduledCheckoutStatus = literals(SCHEDULED_CHECKOUT_STATUSES);
 export const acknowledgmentStatus = literals(ACKNOWLEDGMENT_STATUSES);
 export const receiptKind = literals(RECEIPT_KINDS);
 export const receiptStatus = literals(RECEIPT_STATUSES);
@@ -218,6 +221,7 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof discrepancySource>, DiscrepancySource>>,
   Expect<Equal<Infer<typeof discrepancyStatus>, DiscrepancyStatus>>,
   Expect<Equal<Infer<typeof custodyStatus>, CustodyStatus>>,
+  Expect<Equal<Infer<typeof scheduledCheckoutStatus>, ScheduledCheckoutStatus>>,
   Expect<Equal<Infer<typeof acknowledgmentStatus>, AcknowledgmentStatus>>,
   Expect<Equal<Infer<typeof receiptKind>, ReceiptKind>>,
   Expect<Equal<Infer<typeof receiptStatus>, ReceiptStatus>>,

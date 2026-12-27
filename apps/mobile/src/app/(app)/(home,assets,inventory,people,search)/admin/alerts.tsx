@@ -11,11 +11,14 @@ export default function AdminAlertsScreen() {
   const data = useLive(api.alerts.listRules, {});
   const updateRule = useMutation(api.alerts.updateRule);
   const updateTeams = useMutation(api.alerts.updateTeams);
+  const updateSlack = useMutation(api.alerts.updateSlack);
   const setReorder = useMutation(api.stock.setDefaultReorderPoint);
   const evaluateNow = useMutation(api.alerts.evaluateNow);
 
   const [teamsOn, setTeamsOn] = useState(false);
   const [webhook, setWebhook] = useState("");
+  const [slackOn, setSlackOn] = useState(false);
+  const [slackWebhook, setSlackWebhook] = useState("");
   const [reorderCustom, setReorderCustom] = useState(false);
   const [reorderText, setReorderText] = useState("3");
   const [formKey, setFormKey] = useState(0);
@@ -24,14 +27,16 @@ export default function AdminAlertsScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const loadedTeams = data.data?.teams?.enabled;
+  const loadedSlack = data.data?.slack?.enabled;
   const loadedReorder = data.data?.defaultReorderPoint;
   useEffect(() => {
     if (data.status !== "ready") return;
     setTeamsOn(loadedTeams ?? false);
+    setSlackOn(loadedSlack ?? false);
     setReorderCustom(loadedReorder != null);
     setReorderText(String(loadedReorder ?? 3));
     setFormKey((k) => k + 1);
-  }, [data.status, loadedTeams, loadedReorder]);
+  }, [data.status, loadedTeams, loadedSlack, loadedReorder]);
 
   async function act(fn: () => Promise<unknown>, ok?: string) {
     setBusy(true);
@@ -65,6 +70,7 @@ export default function AdminAlertsScreen() {
   }
 
   const teamsLast4 = data.data.teams?.last4;
+  const slackLast4 = data.data.slack?.last4;
 
   return (
     <>
@@ -92,6 +98,7 @@ export default function AdminAlertsScreen() {
                     severity: rule.severity,
                     email: rule.email,
                     teams: rule.teams,
+                    slack: rule.slack,
                     push: rule.push,
                   }),
                 )
@@ -109,6 +116,7 @@ export default function AdminAlertsScreen() {
                         severity: severity === "urgent" ? "urgent" : "info",
                         email: rule.email,
                         teams: rule.teams,
+                        slack: rule.slack,
                         push: rule.push,
                       }),
                     )
@@ -128,6 +136,7 @@ export default function AdminAlertsScreen() {
                         severity: rule.severity,
                         email,
                         teams: rule.teams,
+                        slack: rule.slack,
                         push: rule.push,
                       }),
                     )
@@ -144,6 +153,24 @@ export default function AdminAlertsScreen() {
                         severity: rule.severity,
                         email: rule.email,
                         teams,
+                        slack: rule.slack,
+                        push: rule.push,
+                      }),
+                    )
+                  }
+                />
+                <Switch
+                  label="Slack"
+                  value={rule.slack}
+                  onValueChange={(slack) =>
+                    void act(() =>
+                      updateRule({
+                        key: rule.key,
+                        enabled: rule.enabled,
+                        severity: rule.severity,
+                        email: rule.email,
+                        teams: rule.teams,
+                        slack,
                         push: rule.push,
                       }),
                     )
@@ -160,6 +187,7 @@ export default function AdminAlertsScreen() {
                         severity: rule.severity,
                         email: rule.email,
                         teams: rule.teams,
+                        slack: rule.slack,
                         push,
                       }),
                     )
@@ -192,6 +220,32 @@ export default function AdminAlertsScreen() {
                 setWebhook("");
                 setFormKey((k) => k + 1);
               }, "Teams saved.")
+            }
+          />
+          <SectionFooter>
+            <Note>Leave the URL empty to keep the saved one.</Note>
+          </SectionFooter>
+        </Section>
+
+        <Section title="Slack">
+          <Switch label="Post to Slack" value={slackOn} onValueChange={setSlackOn} />
+          <Field
+            key={`slack-${formKey}`}
+            placeholder={slackLast4 ? `Webhook URL (…${slackLast4})` : "https://hooks.slack.com/services/…"}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={setSlackWebhook}
+          />
+          <ActionRow
+            label="Save Slack"
+            disabled={busy}
+            onPress={() =>
+              void act(async () => {
+                await updateSlack({ enabled: slackOn, webhookUrl: slackWebhook.trim() });
+                setSlackWebhook("");
+                setFormKey((k) => k + 1);
+              }, "Slack saved.")
             }
           />
           <SectionFooter>
