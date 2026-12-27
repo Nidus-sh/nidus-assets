@@ -72,12 +72,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
-import { Field, FieldLabel } from "~/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
+import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { AssetCoverage } from "~/components/asset-coverage";
 import { LeaseReturn } from "~/components/lease-return";
 import { AssetMaintenance } from "~/components/asset-maintenance";
+import { formatDay, shiftDay, todayDay } from "~/components/projects-kit";
 import { useFeature } from "~/lib/features";
 import { formatTicketRef } from "~/lib/ticketing";
 
@@ -159,12 +161,19 @@ function AssetDetailPage() {
   const assign = useMutation(api.custody.assign);
   const assignToLocation = useMutation(api.custody.assignToLocation);
   const returnToStock = useMutation(api.custody.returnToStock);
+  const scheduleCheckout = useMutation(api.scheduledCheckouts.create);
+  const rescheduleCheckout = useMutation(api.scheduledCheckouts.reschedule);
+  const cancelScheduled = useMutation(api.scheduledCheckouts.cancel);
+  const completeScheduledNow = useMutation(api.scheduledCheckouts.completeNow);
   // Assign to a person (default) or to a place, such as a conference-room display.
   const [assignMode, setAssignMode] = useState<"person" | "location">("person");
   const [holderLocationId, setHolderLocationId] = useState("");
   const locationChoices = useQuery(api.locations.list, assignMode === "location" ? {} : "skip");
   const [assignee, setAssignee] = useState<PickedPerson | null>(null);
   const [touchedAssignee, setTouchedAssignee] = useState(false);
+  const [startDay, setStartDay] = useState("");
+  const [rescheduling, setRescheduling] = useState(false);
+  const [rescheduleDay, setRescheduleDay] = useState("");
   const [requestReceipt, setRequestReceipt] = useState(false);
   const [receiptHere, setReceiptHere] = useState(false);
   const [returnCondition, setReturnCondition] = useState<(typeof ASSET_CONDITIONS)[number]>("good");
@@ -211,6 +220,8 @@ function AssetDetailPage() {
   }
 
   const active = history?.assignments.find((row) => row.status === "active") ?? null;
+  const scheduled = asset.scheduledCheckout ?? null;
+  const minStartDay = shiftDay(todayDay(), 1);
   // An asset on a pending receipt is signed for there, so the one-asset signer stays hidden.
   const onPendingReceipt = new Set<string>(myReceipts?.pendingAssignmentIds ?? []);
   const mine = (pending?.acknowledgments ?? []).filter(
@@ -219,6 +230,7 @@ function AssetDetailPage() {
   const suggestedKey = suggested?.userId ? `u:${suggested.userId}` : suggested?.personId ? `p:${suggested.personId}` : null;
   const confirmsSuggestion = Boolean(suggestedKey && assignee?.key === suggestedKey);
   const assigned = asset.status === "assigned" || active !== null;
+  const heldForLater = scheduled !== null;
   const warrantyDays = asset.warrantyExpiresAt ? Math.ceil((asset.warrantyExpiresAt - Date.now()) / 86_400_000) : null;
   const openReviews = support?.reviews.filter((review) => review.status === "open").length ?? 0;
 
@@ -274,6 +286,10 @@ function AssetDetailPage() {
             {active ? (
               <ToneBadge tone={active.handoffComplete ? "good" : "warn"}>
                 {active.handoffComplete ? "Handoff signed" : "Acknowledgment pending"}
+              </ToneBadge>
+            ) : scheduled ? (
+              <ToneBadge tone="warn">
+                Held for {scheduled.assigneeName} · {formatDay(scheduled.startDay)}
               </ToneBadge>
             ) : null}
             {asset.sourceAbsentSince ? <ToneBadge tone="warn">Missing from source</ToneBadge> : null}
@@ -385,12 +401,18 @@ function AssetDetailPage() {
                   ) : null}
                   {canDelete && !asset.isArchived ? (
                     <DropdownMenuItem
-                      disabled={assigned}
-                      title={assigned ? "Return the asset before archiving it." : undefined}
+                      disabled={assigned || heldForLater}
+                      title={
+                        assigned
+                          ? "Return the asset before archiving it."
+                          : heldForLater
+                            ? "Cancel the scheduled checkout before archiving this asset."
+                            : undefined
+                      }
                       onSelect={archiveAsset}
                     >
                       <Archive />
-                      {assigned ? "Archive (return first)" : "Archive"}
+                      {assigned ? "Archive (return first)" : heldForLater ? "Archive (cancel hold first)" : "Archive"}
                     </DropdownMenuItem>
                   ) : null}
                   {canDelete ? (
@@ -412,8 +434,14 @@ function AssetDetailPage() {
         <StatTile label="Status" value={<span className="text-lg">{asset.isArchived ? "Archived" : asset.statusLabel}</span>} />
         <StatTile
           label="With"
-          value={<span className="truncate text-lg">{active?.assigneeName ?? "Nobody"}</span>}
-          hint={active ? `Since ${formatDate(active.assignedAt)}` : undefined}
+          value={<span className="truncate text-lg">{active?.assigneeName ?? scheduled?.assigneeName ?? "Nobody"}</span>}
+          hint={
+            active
+              ? `Since ${formatDate(active.assignedAt)}`
+              : scheduled
+                ? `Held until ${formatDay(scheduled.startDay)}`
+                : undefined
+          }
         />
         <StatTile label="Location" value={<span className="truncate text-lg">{asset.locationName ?? "—"}</span>} />
         <StatTile
@@ -656,12 +684,142 @@ function AssetDetailPage() {
                         Return to stock
                       </Button>
                     </form>
+                  ) : scheduled ? (
+                    <div className="flex flex-col gap-3">
+                      <div className="flex items-center gap-3">
+                        <Initials name={scheduled.assigneeName} />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate font-medium">{scheduled.assigneeName}</span>
+                            <NoAccountBadge kind={scheduled.assigneeKind} />
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            Held for {formatDay(scheduled.startDay)} · assigns automatically
+                          </div>
+                        </div>
+                      </div>
+                      {scheduled.requestReceipt ? (
+                        <p className="text-xs text-muted-foreground">A receipt to sign will be emailed when assigned.</p>
+                      ) : null}
+                      {scheduled.notes ? <p className="text-xs text-muted-foreground">{scheduled.notes}</p> : null}
+                      {rescheduling ? (
+                        <form
+                          className="flex flex-col gap-2 rounded-md border bg-muted/30 p-3"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            if (!rescheduleDay) return;
+                            void rescheduleCheckout({ scheduledCheckoutId: scheduled.id, startDay: rescheduleDay })
+                              .then((result) => {
+                                setRescheduling(false);
+                                toast.success(`Rescheduled for ${formatDay(result.startDay)}.`);
+                              })
+                              .catch((error: unknown) => toast.error(readConvexError(error, "Reschedule failed.")));
+                          }}
+                        >
+                          <Field>
+                            <FieldLabel htmlFor="reschedule-day">New start date</FieldLabel>
+                            <Input
+                              id="reschedule-day"
+                              type="date"
+                              min={minStartDay}
+                              value={rescheduleDay}
+                              onChange={(event) => setRescheduleDay(event.target.value)}
+                            />
+                          </Field>
+                          <div className="flex gap-2">
+                            <Button type="submit" size="sm" disabled={!rescheduleDay}>
+                              Save date
+                            </Button>
+                            <Button type="button" size="sm" variant="ghost" onClick={() => setRescheduling(false)}>
+                              Cancel
+                            </Button>
+                          </div>
+                        </form>
+                      ) : canAssign ? (
+                        <div className="flex flex-col gap-2">
+                          <Button
+                            type="button"
+                            onClick={() => {
+                              void completeScheduledNow({ scheduledCheckoutId: scheduled.id })
+                                .then((result) => {
+                                  if (result.receiptId) {
+                                    toast.success("Assigned. A receipt to sign is on its way.", {
+                                      action: {
+                                        label: "Open receipt",
+                                        onClick: () =>
+                                          void navigate({ to: "/receipts/$receiptId", params: { receiptId: result.receiptId! } }),
+                                      },
+                                    });
+                                    return;
+                                  }
+                                  toast.success("Assigned now.");
+                                })
+                                .catch((error: unknown) => toast.error(readConvexError(error, "Hand over failed.")));
+                            }}
+                          >
+                            Hand over now
+                          </Button>
+                          <div className="flex gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="flex-1"
+                              onClick={() => {
+                                setRescheduleDay(scheduled.startDay);
+                                setRescheduling(true);
+                              }}
+                            >
+                              Change date
+                            </Button>
+                            <ConfirmDialog
+                              trigger={
+                                <Button type="button" variant="outline" className="flex-1">
+                                  Cancel hold
+                                </Button>
+                              }
+                              title="Cancel this scheduled checkout?"
+                              description={`Release the hold on ${asset.assetTag} for ${scheduled.assigneeName} (${formatDay(scheduled.startDay)})?`}
+                              confirmLabel="Cancel hold"
+                              cancelLabel="Keep hold"
+                              destructive
+                              onConfirm={async () => {
+                                try {
+                                  await cancelScheduled({ scheduledCheckoutId: scheduled.id });
+                                  toast.success("Scheduled checkout cancelled.");
+                                } catch (error: unknown) {
+                                  toast.error(readConvexError(error, "Could not cancel."));
+                                  return false;
+                                }
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ) : null}
+                      <p className="text-xs text-muted-foreground">
+                        This asset cannot be assigned to anyone else while held.
+                      </p>
+                    </div>
                   ) : assignMode === "location" ? (
                     <form
                       className="flex flex-col gap-3"
                       onSubmit={(event) => {
                         event.preventDefault();
                         if (!holderLocationId) return;
+                        if (startDay) {
+                          void scheduleCheckout({
+                            assetId: asset.id,
+                            assigneeLocationId: holderLocationId as never,
+                            startDay,
+                          })
+                            .then((result) => {
+                              setHolderLocationId("");
+                              setStartDay("");
+                              setAssignMode("person");
+                              toast.success(`Held for ${result.assigneeName} until ${formatDay(result.startDay)}.`);
+                            })
+                            .catch((error: unknown) => toast.error(readConvexError(error, "Schedule failed.")));
+                          return;
+                        }
                         void assignToLocation({ assetId: asset.id, locationId: holderLocationId as never })
                           .then((result) => {
                             setHolderLocationId("");
@@ -683,8 +841,20 @@ function AssetDetailPage() {
                           loading={locationChoices === undefined}
                         />
                       </Field>
+                      <Field>
+                        <FieldLabel htmlFor="assign-location-start">Start date (optional)</FieldLabel>
+                        <Input
+                          id="assign-location-start"
+                          type="date"
+                          min={minStartDay}
+                          value={startDay}
+                          disabled={!canAssign}
+                          onChange={(event) => setStartDay(event.target.value)}
+                        />
+                        <FieldDescription>Leave blank to assign now, or pick a future date to hold this asset until then.</FieldDescription>
+                      </Field>
                       <Button type="submit" disabled={!canAssign || !holderLocationId || asset.isArchived}>
-                        Assign to location
+                        {startDay ? "Schedule checkout" : "Assign to location"}
                       </Button>
                       <p className="text-xs text-muted-foreground">
                         For things that live in a place, such as a room display or a shared printer. The asset moves
@@ -698,6 +868,24 @@ function AssetDetailPage() {
                         event.preventDefault();
                         if (!assignee) return;
                         const wantsReceipt = requestReceipt;
+                        if (startDay) {
+                          void scheduleCheckout({
+                            assetId: asset.id,
+                            ...(assignee.userId ? { assigneeId: assignee.userId } : { assigneePersonId: assignee.personId! }),
+                            startDay,
+                            ...(wantsReceipt ? { requestReceipt: true } : {}),
+                          })
+                            .then((result) => {
+                              setAssignee(null);
+                              setTouchedAssignee(true);
+                              setStartDay("");
+                              setRequestReceipt(false);
+                              setReceiptHere(false);
+                              toast.success(`Held for ${result.assigneeName} until ${formatDay(result.startDay)}.`);
+                            })
+                            .catch((error: unknown) => toast.error(readConvexError(error, "Schedule failed.")));
+                          return;
+                        }
                         const signHere = wantsReceipt && receiptHere;
                         void assign({
                           assetId: asset.id,
@@ -760,15 +948,33 @@ function AssetDetailPage() {
                           }}
                         />
                       </Field>
+                      <Field>
+                        <FieldLabel htmlFor="assign-start-day">Start date (optional)</FieldLabel>
+                        <Input
+                          id="assign-start-day"
+                          type="date"
+                          min={minStartDay}
+                          value={startDay}
+                          disabled={!canAssign}
+                          onChange={(event) => {
+                            const next = event.target.value;
+                            setStartDay(next);
+                            if (next) setReceiptHere(false);
+                          }}
+                        />
+                        <FieldDescription>
+                          Leave blank to assign now, or choose a future date to hold this asset until then.
+                        </FieldDescription>
+                      </Field>
                       {assignee ? (
                         <CheckField
                           id="assign-receipt"
                           checked={requestReceipt}
                           onCheckedChange={setRequestReceipt}
-                          label="Email them a receipt to sign"
+                          label={startDay ? "Email them a receipt to sign on the start date" : "Email them a receipt to sign"}
                         />
                       ) : null}
-                      {assignee && requestReceipt ? (
+                      {assignee && requestReceipt && !startDay ? (
                         <CheckField
                           id="assign-receipt-here"
                           checked={receiptHere}
@@ -777,12 +983,14 @@ function AssetDetailPage() {
                         />
                       ) : null}
                       <Button type="submit" disabled={!canAssign || !assignee || asset.isArchived}>
-                        {confirmsSuggestion ? "Confirm Intune user" : "Assign"}
+                        {startDay ? "Schedule checkout" : confirmsSuggestion ? "Confirm Intune user" : "Assign"}
                       </Button>
                       <p className="text-xs text-muted-foreground">
-                        {assignee?.kind === "directory"
-                          ? "This person has no Nidus sign-in. No account is created; they are asked to sign if they sign in later."
-                          : "They are asked to sign for it."}
+                        {startDay
+                          ? "The asset is held until the start date, then assigned automatically."
+                          : assignee?.kind === "directory"
+                            ? "This person has no Nidus sign-in. No account is created; they are asked to sign if they sign in later."
+                            : "They are asked to sign for it."}
                       </p>
                     </form>
                   )}

@@ -200,7 +200,11 @@ function DirectoryPersonPage() {
         <TabsContent value="assets" className="flex flex-col gap-6">
           {holdings ? (
             <>
-              <PersonAssets current={holdings.currentAssets} history={holdings.history} />
+              <PersonAssets
+                current={holdings.currentAssets}
+                scheduled={holdings.scheduledCheckouts}
+                history={holdings.history}
+              />
               <IssuedStock rows={holdings.stockIssued} />
               <PersonReceipts
                 personId={person.id}

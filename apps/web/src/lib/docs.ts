@@ -432,6 +432,21 @@ export const DOC_PAGES: readonly DocPage[] = [
         ],
       },
       {
+        id: "schedule",
+        heading: "Scheduling a future checkout",
+        blocks: [
+          p(
+            "Prepare a handoff ahead of time—for example, a laptop for someone starting Monday—by choosing a future **Start date** on the asset's **Assign** form (for a person or a location), or by choosing **Schedule asset** on an onboarding checklist.",
+          ),
+          p(
+            "While an asset is held, its status stays **In stock** with a **Held** badge, and nobody else can assign, archive, dispose of, or issue it in a kit. You can still edit its details or transfer it to a staging shelf.",
+          ),
+          p(
+            "On the start date (in the company's time zone), Nidus assigns the asset automatically and sends any requested acknowledgment or staff receipt. Upcoming handoffs appear on the **Dashboard**, on onboarding checklists, and on the person's page. From the asset or checklist you can **Hand over now**, **Change date**, or **Cancel hold** at any time.",
+          ),
+        ],
+      },
+      {
         id: "acknowledgment",
         heading: "Acknowledgments",
         blocks: [
@@ -797,6 +812,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "An admin turns on **Onboarding and offboarding** in **Administration → Features**. On **Onboarding**, people who can edit people create templates: a name and one step per line. Mark one template of each kind **Start automatically from directory sync**.",
           ),
           p("Choose an **Equipment kit** in an onboarding template, or use **Add kit** on an open checklist. Use **Check out kit** on the task to issue it to that person. On mobile, open the person, tap **Check out kit** and choose the kit under **Onboarding**. Checkout completes the task and links the receipt. Signing can happen later."),
+          p("Use **Upcoming handoffs → Schedule asset** on an open onboarding checklist to hold an in-stock device for the new hire's start date. Any asset scheduled for that person from an asset page also appears on their onboarding checklist."),
         ],
       },
       {
@@ -1240,7 +1256,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     group: "data",
     title: "Inbox and alerts",
     summary:
-      "Read alerts for expiring warranties, low stock, unsigned handoffs, the discovery backlog, and failed syncs in your inbox, by email, or in Microsoft Teams.",
+      "Read alerts for expiring warranties, low stock, unsigned handoffs, the discovery backlog, and failed syncs in your inbox, by email, in Microsoft Teams, or in Slack.",
     sections: [
       {
         id: "inbox",
@@ -1255,7 +1271,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         id: "rules",
         heading: "Alert rules",
         blocks: [
-          p("Admins switch alert rules on and off and choose email or Teams on **Administration → Alerts**:"),
+          p("Admins switch alert rules on and off and choose email, Teams, Slack, or mobile push on **Administration → Alerts**:"),
           list(
             "Warranty expiring in the next 30 days.",
             "Low or out-of-stock items, as one daily summary.",
@@ -1265,7 +1281,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "A failed Intune, Datto RMM, Jamf Pro, Kandji, Google Workspace, or ticketing sync.",
           ),
           p(
-            "Informational email and Teams messages wait during quiet hours. Held emails arrive in one morning digest, and held Teams posts go out at the same time. Urgent alerts send right away. Teams needs a webhook URL: in the channel, add the Workflows template \"Post to a channel when a webhook request is received\" and paste its URL. Only Teams and Power Automate webhook addresses are accepted. Each alert posts once to the channel, however many people receive it.",
+            "Informational email, Teams, and Slack messages wait during quiet hours. Held emails arrive in one morning digest, and held Teams and Slack posts go out at the same time. Urgent alerts send right away. Teams needs a webhook URL from the Workflows template \"Post to a channel when a webhook request is received\" (only Teams and Power Automate URLs are accepted). Slack needs an Incoming Webhook URL (`https://hooks.slack.com/…`). Each alert posts once to each configured channel, however many people receive it.",
           ),
         ],
       },
@@ -1284,7 +1300,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "Alert emails, the digest, and billing reminders also have an **Unsubscribe** link at the bottom. It opens a page that turns that one kind of email off without signing in, and offers an undo. Mail apps that show their own Unsubscribe button use the same setting. Account, security, invite, and receipt emails can't be unsubscribed.",
           ),
           p(
-            "These settings don't change approvals, scheduled reports, or vehicle service notices, and acknowledgment reminders can't be turned off. Teams posts go to a shared channel, so your settings don't affect them.",
+            "These settings don't change approvals, scheduled reports, or vehicle service notices, and acknowledgment reminders can't be turned off. Teams and Slack posts go to shared channels, so your settings don't affect them.",
           ),
         ],
       },

@@ -26,10 +26,11 @@ export async function notifyUsers(
   const body = args.body.trim().slice(0, 800);
   const seen = new Set<string>();
   let created = 0;
-  // Teams posts to one company channel, not to each person, so it is queued
-  // once per alert. If anyone already has this alert, Teams was posted then.
+  // Teams and Slack post to one company channel, not to each person, so each
+  // is queued once per alert. If anyone already has this alert, channel posts ran then.
   let teamsDone = false;
-  if (args.channels.includes("teams")) {
+  let slackDone = false;
+  if (args.channels.includes("teams") || args.channels.includes("slack")) {
     for (const userId of new Set(args.userIds)) {
       const prior = await ctx.db
         .query("notifications")
@@ -39,6 +40,7 @@ export async function notifyUsers(
         .unique();
       if (prior) {
         teamsDone = true;
+        slackDone = true;
         break;
       }
     }
@@ -94,6 +96,12 @@ export async function notifyUsers(
           continue;
         }
         teamsDone = true;
+      }
+      if (channel === "slack") {
+        if (slackDone) {
+          continue;
+        }
+        slackDone = true;
       }
       const userOff = prefs !== null && ((channel === "email" && !prefs.email) || (channel === "push" && !prefs.push));
       if (userOff) {

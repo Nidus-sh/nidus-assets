@@ -341,7 +341,8 @@ export const checkOut = mutation({
     if (args.loanId) {
       const found = await ctx.db.get(args.loanId);
       if (!found || found.tenantId !== tenantId) throw itamError("NOT_FOUND", "Reservation was not found.");
-      await loanerAsset(ctx, tenantId, access.scope, found.assetId);
+      const asset = await loanerAsset(ctx, tenantId, access.scope, found.assetId);
+      if (asset.scheduledCheckoutId) throw itamError("BAD_REQUEST", "That asset is held for a scheduled checkout.");
       if (found.status !== "reserved") throw itamError("BAD_REQUEST", "That reservation is not waiting to be picked up.");
       if (found.endAt <= now) throw itamError("BAD_REQUEST", "That reservation has expired.");
       assertWindow(Math.min(now, found.startAt), found.endAt, now);
@@ -352,6 +353,7 @@ export const checkOut = mutation({
         throw itamError("BAD_REQUEST", "Choose the loaner, who takes it, and when it comes back.");
       }
       const asset = await loanerAsset(ctx, tenantId, access.scope, args.assetId);
+      if (asset.scheduledCheckoutId) throw itamError("BAD_REQUEST", "That asset is held for a scheduled checkout.");
       assertWindow(now, args.endAt, now);
       await assertFree(ctx, asset._id, now, args.endAt);
       const borrower = await borrowerFor(ctx, access, { userId: args.userId, personId: args.personId });

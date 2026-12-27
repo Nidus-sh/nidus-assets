@@ -295,6 +295,7 @@ const RESEED_STEPS: Array<{
   { table: "staffReceipts", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("staffReceipts").withIndex("by_company_and_requested", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "remoteReturns", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("remoteReturns").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "custodyAssignments", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("custodyAssignments").withIndex("by_company_asset_status", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "scheduledCheckouts", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("scheduledCheckouts").withIndex("by_company_and_status", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "assetTransfers", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("assetTransfers").withIndex("by_company_and_asset", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "assetTagAliases", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("assetTagAliases").withIndex("by_company_and_tag", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "assetSerials", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("assetSerials").withIndex("by_company_and_serial", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },

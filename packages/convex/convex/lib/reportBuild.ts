@@ -28,6 +28,7 @@ import { holderLabel } from "./assignees";
 import { depreciationLookup } from "./fiscal";
 import { hasFeature, loadModules } from "./features";
 import { requireCompanyDoc } from "./company";
+import { upcomingForCompany } from "../scheduledCheckouts";
 
 type Reader = QueryCtx;
 
@@ -524,6 +525,9 @@ function cardAllowed(card: DashboardCard, permissions: Permission[]) {
   if (card === "tasks") {
     return true;
   }
+  if (card === "upcoming_handoffs") {
+    return permissions.includes("assets.read");
+  }
   if (card === "asset_kpis") {
     return permissions.includes("assets.read");
   }
@@ -565,6 +569,9 @@ export async function buildDashboard(
 
   const tasks = show("tasks")
     ? await dashboardTasks(ctx, args.tenantId, args.userId, args.permissions)
+    : null;
+  const upcomingHandoffs = show("upcoming_handoffs")
+    ? await upcomingForCompany(ctx, args.tenantId, args.assetFilter, 10)
     : null;
   const needAssets = show("asset_kpis") || show("financial");
   const loadedAssets = needAssets
@@ -608,7 +615,7 @@ export async function buildDashboard(
         }
       : null;
 
-  return { cards, tasks, assetKpis, alertSummary, reliability, integrations, financial };
+  return { cards, tasks, upcomingHandoffs, assetKpis, alertSummary, reliability, integrations, financial };
 }
 
 async function dashboardTasks(

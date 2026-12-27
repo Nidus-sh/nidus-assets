@@ -35,7 +35,7 @@ export default function AssetDetailScreen() {
 
   const asset = useLive(api.assets.get, { assetId });
   const data = asset.data;
-  const unassigned = data ? data.assigneeName == null && !data.isArchived : false;
+  const unassigned = data ? data.assigneeName == null && !data.scheduledCheckout && !data.isArchived : false;
   const custody = useLive(api.custody.assignmentsForAsset, { assetId });
   const attachments = useLive(api.attachments.listForOwner, { ownerTable: "assets", assetId });
   const tickets = useLive(api.support.forAsset, can("support.read") ? { assetId } : "skip");
@@ -49,6 +49,8 @@ export default function AssetDetailScreen() {
   const maintenance = useLive(api.maintenance.forAsset, has("maintenance") ? { assetId } : "skip");
 
   const assign = useMutation(api.custody.assign);
+  const completeScheduledNow = useMutation(api.scheduledCheckouts.completeNow);
+  const cancelScheduled = useMutation(api.scheduledCheckouts.cancel);
   const checkWarranty = useAction(api.warranty.checkAsset);
   const archive = useMutation(api.assets.archive);
   const restore = useMutation(api.assets.restore);
@@ -292,6 +294,7 @@ export default function AssetDetailScreen() {
             <Text textStyle={{ fontSize: 22, fontWeight: "bold", color: theme.text }}>{a.name}</Text>
             <Row spacing={8} alignment="center">
               <Pill label={a.statusLabel} color={statusColor(theme, a.status)} />
+              {a.scheduledCheckout ? <Pill label={`Held · ${formatDay(a.scheduledCheckout.startDay)}`} color={theme.warning} /> : null}
               {a.isArchived ? <Pill label="Archived" color={theme.warning} /> : null}
               {a.sourceAbsentSince ? <Pill label="Missing from source" color={theme.warning} /> : null}
             </Row>
@@ -334,14 +337,74 @@ export default function AssetDetailScreen() {
           </Section>
         ) : null}
 
+        {a.scheduledCheckout ? (
+          <Section title="Scheduled checkout">
+            <InfoRow label="Held for" value={a.scheduledCheckout.assigneeName} />
+            <InfoRow label="Starts" value={formatDay(a.scheduledCheckout.startDay)} />
+            {a.scheduledCheckout.requestReceipt ? <InfoRow label="Receipt" value="Emailed on start date" /> : null}
+            {a.scheduledCheckout.notes ? <InfoRow label="Notes" value={a.scheduledCheckout.notes} /> : null}
+            {can("assets.assign") ? (
+              <>
+                <NavRow
+                  icon="check"
+                  title="Hand over now"
+                  onPress={() =>
+                    Alert.alert(
+                      "Hand over now?",
+                      `Assign ${a.assetTag} to ${a.scheduledCheckout!.assigneeName} right now instead of waiting until ${formatDay(a.scheduledCheckout!.startDay)}?`,
+                      [
+                        { text: "Cancel", style: "cancel" },
+                        {
+                          text: "Hand over now",
+                          onPress: () =>
+                            void run(
+                              () => completeScheduledNow({ scheduledCheckoutId: a.scheduledCheckout!.id }),
+                              "Couldn't assign the asset",
+                            ),
+                        },
+                      ],
+                    )
+                  }
+                />
+                <NavRow
+                  icon="cancel"
+                  iconColor={theme.danger}
+                  title="Cancel scheduled checkout"
+                  onPress={() =>
+                    Alert.alert(
+                      "Cancel scheduled checkout?",
+                      `Release the hold on ${a.assetTag} for ${a.scheduledCheckout!.assigneeName}?`,
+                      [
+                        { text: "Keep hold", style: "cancel" },
+                        {
+                          text: "Cancel hold",
+                          style: "destructive",
+                          onPress: () =>
+                            void run(
+                              () => cancelScheduled({ scheduledCheckoutId: a.scheduledCheckout!.id }),
+                              "Couldn't cancel the scheduled checkout",
+                            ),
+                        },
+                      ],
+                    )
+                  }
+                />
+              </>
+            ) : null}
+            <SectionFooter>
+              <Note>Held until the start date, when it assigns automatically.</Note>
+            </SectionFooter>
+          </Section>
+        ) : null}
+
         {!a.isArchived && (can("assets.assign") || can("assets.write")) ? (
           <Section>
             {can("assets.assign") ? (
               a.assigneeName != null || a.status === "assigned" ? (
                 <NavRow icon="undo" title="Return" onPress={() => router.push({ pathname: "/return-asset/[id]", params: { id: assetId } })} />
-              ) : (
+              ) : !a.scheduledCheckout ? (
                 <NavRow icon="person" title="Assign" onPress={() => router.push({ pathname: "/assign-asset/[id]", params: { id: assetId } })} />
-              )
+              ) : null
             ) : null}
             {can("assets.write") ? (
               <>

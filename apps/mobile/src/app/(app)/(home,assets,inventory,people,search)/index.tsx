@@ -5,7 +5,7 @@ import { BillingBanner } from "~/components/billing-banner";
 import { HeaderAccountButton, HeaderScanButton } from "~/components/header";
 import { FormScreen, Loading, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { useLive } from "~/lib/data";
-import { formatMoney, relativeTime, whole } from "~/lib/format";
+import { formatDay, formatMoney, relativeTime, whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
@@ -33,6 +33,7 @@ export default function HomeScreen() {
 
   const kpis = board.data?.assetKpis;
   const todo = (board.data?.tasks ?? []).filter((task) => task.count > 0);
+  const upcomingHandoffs = board.data?.upcomingHandoffs?.items ?? [];
   const unread = board.data?.alertSummary?.unread ?? 0;
   const openIntegrations = (board.data?.integrations ?? []).filter((item) => item.enabled && item.configured);
   const integrationHref = (provider: string) =>
@@ -112,6 +113,20 @@ export default function HomeScreen() {
                 const href = taskHref(task.key);
                 return <DashboardRow key={task.key} title={task.title} value={whole(task.count)} onPress={href ? () => router.push(href) : undefined} />;
               })}
+            </DashboardCard>
+          ) : null}
+          {upcomingHandoffs.length > 0 ? (
+            <DashboardCard title="Upcoming handoffs" icon="calendar" count={board.data?.upcomingHandoffs?.total ?? upcomingHandoffs.length}>
+              {upcomingHandoffs.slice(0, 8).map((item) => (
+                <DashboardRow
+                  key={item.id}
+                  icon="calendar"
+                  title={item.assetName}
+                  subtitle={`${item.assetTag} · for ${item.assigneeName}`}
+                  value={formatDay(item.startDay)}
+                  onPress={() => router.push(routes.asset(item.assetId))}
+                />
+              ))}
             </DashboardCard>
           ) : null}
           {tasks.data && tasks.data.tasks.length > 0 ? (
@@ -238,6 +253,21 @@ export default function HomeScreen() {
                 <NavRow key={task.key} title={task.title} value={whole(task.count)} onPress={href ? () => router.push(href) : undefined} />
               );
             })}
+          </Section>
+        ) : null}
+
+        {upcomingHandoffs.length > 0 ? (
+          <Section title="Upcoming handoffs">
+            {upcomingHandoffs.slice(0, 8).map((item) => (
+              <NavRow
+                key={item.id}
+                icon="calendar"
+                title={item.assetName}
+                subtitle={`${item.assetTag} · for ${item.assigneeName}`}
+                value={formatDay(item.startDay)}
+                onPress={() => router.push(routes.asset(item.assetId))}
+              />
+            ))}
           </Section>
         ) : null}
 

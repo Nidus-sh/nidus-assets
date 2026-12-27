@@ -229,6 +229,9 @@ export const assignToLocation = mutation({
     if (active.length > 0 || asset.assigneeId || asset.assigneePersonId || asset.assigneeLocationId) {
       throw itamError("BAD_REQUEST", "Return the asset before assigning it again.");
     }
+    if (asset.scheduledCheckoutId) {
+      throw itamError("BAD_REQUEST", "This asset is held for a scheduled checkout. Cancel or hand over that checkout first.");
+    }
     const now = Date.now();
     const notes = args.notes?.trim().slice(0, 400);
     const assignmentId = await ctx.db.insert("custodyAssignments", {
@@ -317,6 +320,9 @@ export async function assignAsset(
     .take(1);
   if (active.length > 0 || asset.assigneeId || asset.assigneePersonId || asset.assigneeLocationId) {
     throw itamError("BAD_REQUEST", "Return the asset before assigning it again.");
+  }
+  if (asset.scheduledCheckoutId) {
+    throw itamError("BAD_REQUEST", "This asset is held for a scheduled checkout. Cancel or hand over that checkout first.");
   }
   // Never creates an account: a directory-only person is stored by their directory id.
   const holder = await resolveHolder(ctx, access.company._id, {
@@ -907,7 +913,8 @@ export async function applyIntuneSuggestionsIfEnabled(ctx: MutationCtx, tenantId
       asset.isArchived ||
       asset.assigneeId ||
       asset.assigneePersonId ||
-      asset.assigneeLocationId
+      asset.assigneeLocationId ||
+      asset.scheduledCheckoutId
     ) {
       continue;
     }

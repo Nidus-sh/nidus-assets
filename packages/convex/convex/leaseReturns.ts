@@ -71,10 +71,16 @@ export const forAsset = query({
     return {
       lease,
       returned,
-      /** Leased or rented, not held, not already disposed, and the caller may retire assets. */
-      canReturn: canArchive && !isOwnedAsset(asset.ownership) && !asset.isArchived && !held(asset) && !disposal,
+      /** Leased or rented, not held, not scheduled, not already disposed, and the caller may retire assets. */
+      canReturn:
+        canArchive &&
+        !isOwnedAsset(asset.ownership) &&
+        !asset.isArchived &&
+        !held(asset) &&
+        !asset.scheduledCheckoutId &&
+        !disposal,
       canUndo: canArchive && returned !== null,
-      assetHeld: held(asset),
+      assetHeld: held(asset) || Boolean(asset.scheduledCheckoutId),
     };
   },
 });
@@ -98,6 +104,9 @@ export const returnToLessor = mutation({
     }
     if (asset.isArchived) throw itamError("BAD_REQUEST", "Restore the asset before returning it.");
     if (held(asset)) throw itamError("BAD_REQUEST", "Take the asset back from its holder before returning it.");
+    if (asset.scheduledCheckoutId) {
+      throw itamError("BAD_REQUEST", "Cancel the scheduled checkout before returning this asset to the lessor.");
+    }
     if (await disposalOf(ctx, asset)) throw itamError("BAD_REQUEST", "This asset has already left.");
     if (!isDay(args.returnedDay)) throw itamError("BAD_REQUEST", "Return date must be a date.");
     const notes = cleanText(args.notes, NOTES_MAX);

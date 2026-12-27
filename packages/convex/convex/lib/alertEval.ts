@@ -37,6 +37,7 @@ type RuleState = {
   severity: NotificationSeverity;
   email: boolean;
   teams: boolean;
+  slack: boolean;
   push: boolean;
 };
 
@@ -56,6 +57,7 @@ async function loadRules(ctx: MutationCtx, tenantId: Id<"tenants">): Promise<Rul
         severity: rule.severity,
         email: rule.email,
         teams: rule.teams,
+        slack: rule.slack,
         push: rule.push,
       };
     }
@@ -65,6 +67,7 @@ async function loadRules(ctx: MutationCtx, tenantId: Id<"tenants">): Promise<Rul
       severity: saved.severity,
       email: saved.email,
       teams: saved.teams,
+      slack: saved.slack ?? rule.slack,
       push: saved.push,
     };
   });
@@ -482,7 +485,8 @@ export async function runDigest(ctx: MutationCtx, tenantId: Id<"tenants">, now: 
     .query("users")
     .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
     .take(RECIPIENT_CAP);
-  await releaseHeldTeams(ctx, tenantId, now);
+  await releaseHeldChannel(ctx, tenantId, "teams", now);
+  await releaseHeldChannel(ctx, tenantId, "slack", now);
   const digestKey = `digest:${utcDateKey(now)}`;
   let created = 0;
   for (const user of users) {
@@ -552,19 +556,24 @@ async function closeHeld(
   }
 }
 
-const TEAMS_RELEASE_CAP = 50;
+const CHANNEL_RELEASE_CAP = 50;
 
 /**
- * Teams posts held during quiet hours go out when the digest runs. The
- * digest itself is an email, so it never carried them.
+ * Teams and Slack posts held during quiet hours go out when the digest runs.
+ * The digest itself is an email, so it never carried them.
  */
-async function releaseHeldTeams(ctx: MutationCtx, tenantId: Id<"tenants">, now: number) {
+async function releaseHeldChannel(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  channel: "teams" | "slack",
+  now: number,
+) {
   const held = await ctx.db
     .query("notificationDeliveries")
     .withIndex("by_company_channel_status", (q) =>
-      q.eq("tenantId", tenantId).eq("channel", "teams").eq("status", "held"),
+      q.eq("tenantId", tenantId).eq("channel", channel).eq("status", "held"),
     )
-    .take(TEAMS_RELEASE_CAP);
+    .take(CHANNEL_RELEASE_CAP);
   const mode = notifyDryRun();
   const scheduled = new Set<string>();
   for (const delivery of held) {

@@ -26,6 +26,7 @@ export const REPORT_FAMILY_LABELS: Record<ReportFamily, string> = {
 
 export const DASHBOARD_CARDS = [
   "tasks",
+  "upcoming_handoffs",
   "asset_kpis",
   "alerts",
   "reliability",
@@ -36,6 +37,7 @@ export type DashboardCard = (typeof DASHBOARD_CARDS)[number];
 
 export const DASHBOARD_CARD_LABELS: Record<DashboardCard, string> = {
   tasks: "Tasks",
+  upcoming_handoffs: "Upcoming handoffs",
   asset_kpis: "Asset KPIs",
   alerts: "Alerts",
   reliability: "Reliability",
@@ -63,6 +65,7 @@ export type AlertRuleDefault = {
   severity: NotificationSeverity;
   email: boolean;
   teams: boolean;
+  slack: boolean;
   push: boolean;
 };
 
@@ -74,6 +77,7 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
     severity: "info",
     email: true,
     teams: false,
+    slack: false,
     push: false,
   },
   {
@@ -83,6 +87,7 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
     severity: "urgent",
     email: true,
     teams: true,
+    slack: true,
     push: true,
   },
   {
@@ -92,6 +97,7 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
     severity: "urgent",
     email: true,
     teams: false,
+    slack: false,
     push: true,
   },
   {
@@ -101,6 +107,7 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
     severity: "info",
     email: true,
     teams: false,
+    slack: false,
     push: false,
   },
   {
@@ -110,6 +117,7 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
     severity: "urgent",
     email: true,
     teams: false,
+    slack: false,
     push: true,
   },
   {
@@ -119,6 +127,7 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
     severity: "urgent",
     email: true,
     teams: true,
+    slack: true,
     push: false,
   },
   {
@@ -128,6 +137,7 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
     severity: "info",
     email: true,
     teams: false,
+    slack: false,
     push: false,
   },
   {
@@ -137,6 +147,7 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
     severity: "info",
     email: true,
     teams: false,
+    slack: false,
     push: false,
   },
   {
@@ -146,6 +157,7 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
     severity: "info",
     email: true,
     teams: false,
+    slack: false,
     push: false,
   },
 ];
@@ -229,13 +241,16 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   mutedRules: [],
 };
 
-export function channelsForRule(rule: { email: boolean; teams: boolean; push: boolean }) {
+export function channelsForRule(rule: { email: boolean; teams: boolean; slack?: boolean; push: boolean }) {
   const channels: OutboundChannel[] = [];
   if (rule.email) {
     channels.push("email");
   }
   if (rule.teams) {
     channels.push("teams");
+  }
+  if (rule.slack) {
+    channels.push("slack");
   }
   if (rule.push) {
     channels.push("push");

@@ -9,6 +9,7 @@ import { Switch } from "~/components/ui/switch";
 
 const CARD_DETAILS: Record<DashboardCard, string> = {
   tasks: "Acknowledgments waiting for you, open discrepancies, devices waiting for approval, and reviews.",
+  upcoming_handoffs: "Assets held for a future checkout date.",
   asset_kpis: "Active, assigned, in stock, and source-absent counts. Archived assets stay out.",
   alerts: "Unread alerts, including how many are urgent.",
   reliability: "Open five-in-90 reviews and assets recommended for replacement.",

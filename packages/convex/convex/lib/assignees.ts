@@ -166,6 +166,17 @@ export async function adoptDirectoryCustody(ctx: MutationCtx, person: Doc<"direc
     }
     adopted += 1;
   }
+  const scheduledRows = await ctx.db
+    .query("scheduledCheckouts")
+    .withIndex("by_company_and_assignee_person", (q) =>
+      q.eq("tenantId", person.tenantId).eq("assigneePersonId", person._id).eq("status", "scheduled"),
+    )
+    .take(200);
+  for (const scheduled of scheduledRows) {
+    if (!scheduled.assigneeId) {
+      await ctx.db.patch(scheduled._id, { assigneeId: user._id, updatedAt: now });
+    }
+  }
   if (adopted > 0) {
     await writeAudit(ctx, {
       tenantId: person.tenantId,

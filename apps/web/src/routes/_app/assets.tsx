@@ -31,6 +31,7 @@ import {
   type SortState,
 } from "~/components/page-kit";
 import { AssetStatusBadge, ToneBadge } from "~/components/status-badges";
+import { formatDay } from "~/components/projects-kit";
 import { Button } from "~/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { useDebounced } from "~/lib/use-debounced";
@@ -123,7 +124,10 @@ function AssetsList() {
           );
           break;
         case "assignee":
-          diff = compare(left.assigneeName, right.assigneeName);
+          diff = compare(
+            left.assigneeName ?? left.scheduledCheckout?.assigneeName,
+            right.assigneeName ?? right.scheduledCheckout?.assigneeName,
+          );
           break;
         case "location":
           diff = compare(left.locationName, right.locationName);
@@ -296,9 +300,22 @@ function AssetsList() {
                       )}
                     </TableCell>
                     <TableCell>
-                      <AssetStatusBadge status={asset.status} archived={asset.isArchived} />
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <AssetStatusBadge status={asset.status} archived={asset.isArchived} />
+                        {asset.scheduledCheckout ? <ToneBadge tone="warn">Held</ToneBadge> : null}
+                      </span>
                     </TableCell>
-                    <TableCell className="hidden max-w-[10rem] truncate sm:table-cell">{asset.assigneeName ?? "—"}</TableCell>
+                    <TableCell className="hidden max-w-[12rem] truncate sm:table-cell">
+                      {asset.assigneeName ? (
+                        asset.assigneeName
+                      ) : asset.scheduledCheckout ? (
+                        <span className="text-muted-foreground" title={`Scheduled for ${formatDay(asset.scheduledCheckout.startDay)}`}>
+                          Held for {asset.scheduledCheckout.assigneeName}
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
                     <TableCell className="hidden text-muted-foreground xl:table-cell">{asset.locationName ?? "—"}</TableCell>
                     <TableCell>
                       <ChevronRight className="size-4 text-muted-foreground" />

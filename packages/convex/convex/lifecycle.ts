@@ -29,6 +29,7 @@ import { cancelRemoteReturns, shipmentsFor } from "./remoteReturns";
 import { inScope, type LocationScope } from "./lib/locationScope";
 import { activeKit } from "./kits";
 import { releaseSeatsForPerson } from "./licenses";
+import { scheduledForPerson } from "./scheduledCheckouts";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -263,6 +264,20 @@ export const get = query({
     const held = tasks.find((task) => task.kind === "return_assets")?.heldAssets ?? [];
     const requested = new Set(shipments.map((row) => row.assignmentId));
     const owner = checklist.ownerUserId ? await ctx.db.get(checklist.ownerUserId) : null;
+    const scheduledCheckouts =
+      checklist.kind === "onboarding"
+        ? await scheduledForPerson(
+            ctx,
+            tenantId,
+            {
+              userId: own?.userId,
+              personId: checklist.personId,
+              checklistId: checklist._id,
+              includeChecklistHistory: true,
+            },
+            access.scope,
+          )
+        : [];
     return {
       checklist: {
         id: checklist._id,
@@ -282,6 +297,7 @@ export const get = query({
       },
       tasks,
       progress: checklistProgress(tasks),
+      scheduledCheckouts,
       returns: [
         ...held.filter((item) => !requested.has(item.assignmentId)).map((item) => ({ ...item, shipment: null })),
         ...shipments.map((shipment) => ({
@@ -290,6 +306,8 @@ export const get = query({
         })),
       ],
       canReceive: access.permissions.includes("assets.assign"),
+      canAssign: access.permissions.includes("assets.assign"),
+      receiptsOn: hasFeature(access.modules, "receipts"),
       receipts: (await receiptsOf(ctx, checklist._id)).map((row) => ({
         id: row._id,
         number: row.number,
