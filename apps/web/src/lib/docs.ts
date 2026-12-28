@@ -288,9 +288,9 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Get the apps",
         blocks: [
           p(
-            "Open the [Download page](/download) on nidus.sh, or open the user menu inside Nidus and choose **Get apps**. On iPhone or iPad, choose **Download on the App Store**. Mac, Windows (x64 and ARM64), and Linux Flatpak (x64 and ARM64) downloads are on the same page, with the version and a SHA-256 checksum for each file.",
+            "Open the [Download page](/download) on nidus.sh, or open the user menu inside Nidus and choose **Get apps**. On iPhone or iPad, choose **Download on the App Store**. Android (APK), Mac, Windows (x64 and ARM64), and Linux Flatpak (x64 and ARM64) downloads are on the same page, with the version and a SHA-256 checksum for each file.",
           ),
-          p("To install the Android app through Google Play closed beta:"),
+          p("When the Android card shows **Google Play beta**, install the Android app through the closed beta:"),
           steps(
             "Select **1. Join beta group** on the Download or Get apps page and join the **Nidus Android Beta** Google Group with the same Google account you use in Google Play.",
             "Select **2. Opt in on Google Play** and choose **Become a tester**.",

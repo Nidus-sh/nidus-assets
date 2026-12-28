@@ -48,6 +48,7 @@ function AppsPage() {
           <AppStoreSection current={view.appStoreUrl} />
           <DownloadsToggle enabled={view.desktopDownloadsEnabled} />
           <PlatformToggles enabled={{ mac: view.macEnabled, windows: view.windowsEnabled, linux: view.linuxEnabled, android: view.androidEnabled }} />
+          <AndroidPlayBetaToggle enabled={view.androidPlayBetaEnabled} androidShown={view.androidEnabled} />
           <GitHubSyncSection />
           <Section title="Installers (manual upload)" description="Optional fallback. Each upload becomes the current download for its platform. Older installer files are removed from storage after 24 hours; version history stays below.">
             {view.uploadsEnabled ? null : (
@@ -193,6 +194,40 @@ function PlatformToggle({ platform, enabled }: { platform: DownloadPlatform; ena
         onCheckedChange={change}
       />
     </div>
+  );
+}
+
+function AndroidPlayBetaToggle({ enabled, androidShown }: { enabled: boolean; androidShown: boolean }) {
+  const setEnabled = useMutation(api.appDownloads.setAndroidPlayBetaEnabled);
+  const [pending, setPending] = useState(false);
+  const change = (next: boolean) => {
+    setPending(true);
+    void setEnabled({ enabled: next })
+      .then(() => toast.success(next ? "The Google Play beta signup is shown." : "The Android card shows the APK download."))
+      .catch((caught: unknown) => toast.error(readConvexError(caught, "Save failed.")))
+      .finally(() => setPending(false));
+  };
+  return (
+    <Card>
+      <CardContent className="flex items-center justify-between gap-4 pt-6">
+        <div>
+          <p className="text-sm font-medium">Google Play beta signup</p>
+          <p className="text-sm text-muted-foreground">
+            {enabled
+              ? "The Android card shows the steps to join the beta Google Group and opt in on Google Play. The APK stays as a small direct link."
+              : "Off: the Android card shows the plain APK download."}
+            {androidShown ? "" : " The Android app is hidden right now, so this has no effect until it is shown."}
+          </p>
+        </div>
+        <Switch
+          id="android-play-beta-enabled"
+          aria-label="Google Play beta signup"
+          checked={enabled}
+          disabled={pending}
+          onCheckedChange={change}
+        />
+      </CardContent>
+    </Card>
   );
 }
 

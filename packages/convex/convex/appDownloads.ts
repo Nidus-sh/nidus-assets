@@ -128,6 +128,15 @@ async function platformEnabled(ctx: QueryCtx | MutationCtx, platform: DownloadPl
   return row?.linuxDownloadsEnabled === true;
 }
 
+/** Google Play closed beta signup on the Android card. Unset means off, so the plain APK card shows. */
+async function androidPlayBetaEnabled(ctx: QueryCtx | MutationCtx): Promise<boolean> {
+  const row = await ctx.db
+    .query("platformSettings")
+    .withIndex("by_key", (q) => q.eq("key", "global"))
+    .unique();
+  return row?.androidPlayBetaEnabled === true;
+}
+
 const PLATFORM_SETTING = {
   mac: "macDownloadsEnabled",
   windows: "windowsDownloadsEnabled",
@@ -198,6 +207,7 @@ async function loadDownloads(ctx: QueryCtx) {
     windowsEnabled: showWindows,
     linuxEnabled: showLinux,
     androidEnabled: showAndroid,
+    androidPlayBeta: showAndroid && (await androidPlayBetaEnabled(ctx)),
     mac: summarize(mac),
     windows: summarize(windowsX64 ?? windowsArm64),
     windowsArches: { x64: summarize(windowsX64), arm64: summarize(windowsArm64) },
@@ -349,6 +359,7 @@ export const operatorView = query({
       macEnabled: await platformEnabled(ctx, "mac"),
       linuxEnabled: await platformEnabled(ctx, "linux"),
       androidEnabled: await platformEnabled(ctx, "android"),
+      androidPlayBetaEnabled: await androidPlayBetaEnabled(ctx),
       desktopDownloadsEnabled: await desktopDownloadsEnabled(ctx),
       releases: releases.map((row) => ({ ...summarize(row)!, id: row._id, publishedBy: row.publishedBy })),
       uploadsEnabled: filesConfig() !== null,
@@ -486,6 +497,39 @@ export const setPlatformEnabled = mutation({
       afterJson: JSON.stringify({ enabled: args.enabled }),
     });
     return { platform: args.platform, enabled: args.enabled };
+  },
+});
+
+/**
+ * Turns the Google Play closed beta signup on the Android card on or off.
+ * Off shows the plain APK download. The Android app switch still hides the card.
+ */
+export const setAndroidPlayBetaEnabled = mutation({
+  args: { enabled: v.boolean() },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const before = await androidPlayBetaEnabled(ctx);
+    const row = await ctx.db
+      .query("platformSettings")
+      .withIndex("by_key", (q) => q.eq("key", "global"))
+      .unique();
+    const now = Date.now();
+    let id;
+    if (row) {
+      await ctx.db.patch(row._id, { androidPlayBetaEnabled: args.enabled, updatedAt: now });
+      id = row._id;
+    } else {
+      id = await ctx.db.insert("platformSettings", { key: "global", settingsJson: "{}", androidPlayBetaEnabled: args.enabled, updatedAt: now });
+    }
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.android_play_beta_set",
+      entityTable: "platformSettings",
+      entityId: id,
+      beforeJson: JSON.stringify({ enabled: before }),
+      afterJson: JSON.stringify({ enabled: args.enabled }),
+    });
+    return { enabled: args.enabled };
   },
 });
 

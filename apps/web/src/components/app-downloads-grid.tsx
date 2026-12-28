@@ -41,6 +41,8 @@ export type AppDownloadsView = {
   windowsEnabled: boolean;
   linuxEnabled: boolean;
   androidEnabled: boolean;
+  /** Operator switch: show the Google Play closed beta signup instead of the plain APK card. */
+  androidPlayBeta: boolean;
   mac: AppReleaseSummary;
   windows: AppReleaseSummary;
   windowsArches: ArchReleases;
@@ -99,7 +101,16 @@ export function AppDownloadsGrid({
         </CardContent>
       </Card>
       {view.androidEnabled ? (
-        <AndroidCard release={view.android} isPublic={isPublic} />
+        view.androidPlayBeta ? (
+          <AndroidBetaCard release={view.android} isPublic={isPublic} />
+        ) : (
+          <InstallerCard
+            platform="android"
+            icon={<Smartphone className="size-5" aria-hidden />}
+            release={view.android}
+            isPublic={isPublic}
+          />
+        )
       ) : null}
       {view.downloadsEnabled ? (
         <>
@@ -144,7 +155,7 @@ export function AppDownloadsGrid({
   );
 }
 
-function AndroidCard({
+function AndroidBetaCard({
   release,
   isPublic,
 }: {

@@ -1557,6 +1557,8 @@ export default defineSchema({
     linuxDownloadsEnabled: v.optional(v.boolean()),
     /** Shows the Android APK on Get apps. Unset or true shows it; false hides it. */
     androidDownloadsEnabled: v.optional(v.boolean()),
+    /** Shows the Google Play closed beta signup steps on the Android card instead of the plain APK download. Unset or false hides them. */
+    androidPlayBetaEnabled: v.optional(v.boolean()),
     /** Master switch for every desktop download (Mac, Windows, Linux) on Get apps. Unset or true shows them; false pauses all of them. */
     desktopDownloadsEnabled: v.optional(v.boolean()),
     updatedAt: v.number(),

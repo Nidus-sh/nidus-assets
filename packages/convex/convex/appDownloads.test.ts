@@ -478,4 +478,31 @@ describe("public downloads", () => {
       expect(winLink.url).toBe(winUrl);
     });
   });
+
+  test("the Google Play beta signup is off until the operator turns it on", async () => {
+    await withOperatorEnv(async () => {
+      const { t, operator } = await setupOperator();
+
+      const before = await t.query(api.appDownloads.publicDownloads, {});
+      expect(before.androidEnabled).toBe(true);
+      expect(before.androidPlayBeta).toBe(false);
+      expect((await operator.query(api.appDownloads.operatorView, {})).androidPlayBetaEnabled).toBe(false);
+
+      await expect(t.mutation(api.appDownloads.setAndroidPlayBetaEnabled, { enabled: true })).rejects.toThrow();
+
+      await operator.mutation(api.appDownloads.setAndroidPlayBetaEnabled, { enabled: true });
+      expect((await t.query(api.appDownloads.publicDownloads, {})).androidPlayBeta).toBe(true);
+      expect((await operator.query(api.appDownloads.operatorView, {})).androidPlayBetaEnabled).toBe(true);
+
+      // Hiding the Android app hides the beta signup too.
+      await operator.mutation(api.appDownloads.setPlatformEnabled, { platform: "android", enabled: false });
+      const hidden = await t.query(api.appDownloads.publicDownloads, {});
+      expect(hidden.androidEnabled).toBe(false);
+      expect(hidden.androidPlayBeta).toBe(false);
+
+      await operator.mutation(api.appDownloads.setPlatformEnabled, { platform: "android", enabled: true });
+      await operator.mutation(api.appDownloads.setAndroidPlayBetaEnabled, { enabled: false });
+      expect((await t.query(api.appDownloads.publicDownloads, {})).androidPlayBeta).toBe(false);
+    });
+  });
 });
