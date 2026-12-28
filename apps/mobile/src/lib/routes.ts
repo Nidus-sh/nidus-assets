@@ -39,6 +39,12 @@ export const routes = {
   category: (id: string) => h(`/category/${id}`),
   invoices: h("/invoices"),
   invoice: (id: string) => h(`/invoice/${id}`),
+  contracts: h("/contracts"),
+  contract: (id: string) => h(`/contract/${id}`),
+  contractForm: (contractId?: string) =>
+    h(contractId ? { pathname: "/contract-form", params: { contractId } } : "/contract-form"),
+  contractRead: (params?: { contractId?: string; extractionId?: string }) =>
+    h(params ? { pathname: "/contract-read", params } : "/contract-read"),
   receipts: h("/receipts"),
   receipt: (id: string) => h(`/receipt/${id}`),
   support: h("/support"),
@@ -67,6 +73,7 @@ export const routes = {
 export type LinkTarget = { kind: "route"; href: Href } | { kind: "tab"; tab: "home" | "assets" | "inventory" | "people" } | { kind: "external"; url: string };
 
 const ADMIN_PAGES = new Set([
+  "ai",
   "integrations",
   "owner-recovery",
   "groups",
@@ -107,6 +114,9 @@ export function linkTarget(href: string | null | undefined): LinkTarget | null {
       return route(id ? routes.category(id) : routes.categories);
     case "invoices":
       return route(id ? routes.invoice(id) : routes.invoices);
+    case "contracts":
+      if (id === "read") return route(h("/contract-read"));
+      return route(id ? routes.contract(id) : routes.contracts);
     case "people":
       if (id === "directory") return parts[2] ? route(routes.directoryPerson(parts[2])) : { kind: "tab", tab: "people" };
       return id ? route(routes.person(id)) : { kind: "tab", tab: "people" };

@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 import AdminScreen from "~/app/(app)/(home,assets,inventory,people,search)/admin/index";
 import AssetsScreen from "~/app/(app)/(home,assets,inventory,people,search)/assets";
 import CategoriesScreen from "~/app/(app)/(home,assets,inventory,people,search)/categories";
+import ContractsScreen from "~/app/(app)/(home,assets,inventory,people,search)/contracts";
 import DiscoveryScreen from "~/app/(app)/(home,assets,inventory,people,search)/discovery";
 import InboxScreen from "~/app/(app)/(home,assets,inventory,people,search)/inbox";
 import InventoryScreen from "~/app/(app)/(home,assets,inventory,people,search)/inventory";
@@ -33,6 +34,7 @@ const LISTS: Record<string, ComponentType> = {
   locations: LocationsScreen,
   categories: CategoriesScreen,
   invoices: InvoicesScreen,
+  contracts: ContractsScreen,
   "inventory-activity": InventoryActivityScreen,
   "admin/index": AdminScreen,
 };
@@ -84,6 +86,7 @@ const SIDEBAR_ROOT_PATHS = new Set([
   "/locations",
   "/categories",
   "/invoices",
+  "/contracts",
   "/inventory-activity",
   "/reports",
   "/exports",

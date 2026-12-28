@@ -1,0 +1,220 @@
+import { api } from "@itam/convex/api";
+import { AI_PROVIDERS, AI_PROVIDER_LABELS, DEFAULT_AI_MODELS, type AiProvider } from "@itam/shared";
+import { Picker, Switch } from "@expo/ui";
+import { Stack } from "expo-router";
+import { useEffect, useState } from "react";
+import { Alert } from "react-native";
+import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, Loading, Message, Note, RouteError, Section, SectionFooter } from "~/components/ui";
+import { errorMessage, useAction, useLive, useMutation } from "~/lib/data";
+
+export { RouteError as ErrorBoundary };
+
+/** Company AI provider and per-feature opt-in switches (`admin.access`). */
+export default function AdminAiScreen() {
+  const settings = useLive(api.ai.settings, {});
+  const save = useMutation(api.ai.save);
+  const removeKey = useMutation(api.ai.removeKey);
+  const test = useAction(api.aiTest.testConnection);
+
+  const [askNidus, setAskNidus] = useState(false);
+  const [invoiceReading, setInvoiceReading] = useState(false);
+  const [contractReading, setContractReading] = useState(false);
+  const [provider, setProvider] = useState<AiProvider>("anthropic");
+  const [model, setModel] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [formKey, setFormKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const updatedAt = settings.data?.updatedAt;
+  useEffect(() => {
+    if (settings.status !== "ready") return;
+    const row = settings.data;
+    setAskNidus(row.askNidus);
+    setInvoiceReading(row.invoiceReading);
+    setContractReading(row.contractReading);
+    setProvider(row.provider);
+    setModel(row.model ?? "");
+    setApiKey("");
+    setFormKey((k) => k + 1);
+  }, [settings.status, updatedAt]);
+
+  if (settings.status === "loading" && !settings.data) {
+    return (
+      <>
+        <Stack.Screen options={{ title: "AI" }} />
+        <Loading />
+      </>
+    );
+  }
+  if (settings.status === "error") {
+    return (
+      <>
+        <Stack.Screen options={{ title: "AI" }} />
+        <Message icon="warning" title="Couldn't load AI settings" message={settings.error} />
+      </>
+    );
+  }
+
+  const row = settings.data!;
+  const savedKeyFits = row.keyProvider === provider && row.keyLast4;
+  const canTest =
+    row.enabled &&
+    (invoiceReading || contractReading || askNidus) &&
+    provider === row.provider &&
+    !apiKey.trim() &&
+    model.trim() === (row.model ?? "");
+
+  async function onSave() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await save({
+        invoiceReading,
+        contractReading,
+        askNidus,
+        provider,
+        model: model.trim() || null,
+        ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+      });
+      setApiKey("");
+      setFormKey((k) => k + 1);
+      setNotice("AI settings saved.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onTest() {
+    setTesting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await test({});
+      if (result.ok) setNotice(result.message);
+      else setError(result.message);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  function confirmRemoveKey() {
+    Alert.alert(
+      "Remove saved AI key?",
+      "This removes the saved API key and turns off GUS, invoice reading, and contract reading for this company.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Remove key",
+          style: "destructive",
+          onPress: () =>
+            void (async () => {
+              setBusy(true);
+              setError(null);
+              setNotice(null);
+              try {
+                await removeKey({});
+                setNotice("Key removed. All AI features are off.");
+              } catch (caught) {
+                setError(errorMessage(caught));
+              } finally {
+                setBusy(false);
+              }
+            })(),
+        },
+      ],
+    );
+  }
+
+  return (
+    <>
+      <Stack.Screen options={{ title: "AI" }} />
+      <FormScreen>
+        {notice ? (
+          <Section>
+            <SectionFooter>
+              <Note>{notice}</Note>
+            </SectionFooter>
+          </Section>
+        ) : null}
+        <ErrorNote message={error} />
+
+        <Section title="Features">
+          <Switch label="GUS (read-only chat)" value={askNidus} onValueChange={setAskNidus} />
+          <Switch label="Read invoices with AI" value={invoiceReading} onValueChange={setInvoiceReading} />
+          <Switch label="Read contracts with AI" value={contractReading} onValueChange={setContractReading} />
+          <SectionFooter>
+            <Note>
+              Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. GUS keeps matching records in Nidus.
+            </Note>
+          </SectionFooter>
+        </Section>
+
+        <Section title="Provider">
+          {row.enabled && row.readBy ? <InfoRow label="Active" value={row.readBy} /> : null}
+          <Picker
+            selectedValue={provider}
+            onValueChange={(value) => {
+              const next = value as AiProvider;
+              if (next === provider) return;
+              setProvider(next);
+              setApiKey("");
+              setModel(next === row.provider ? (row.model ?? "") : "");
+              setFormKey((k) => k + 1);
+            }}
+          >
+            {AI_PROVIDERS.map((value) => (
+              <Picker.Item key={value} label={AI_PROVIDER_LABELS[value]} value={value} />
+            ))}
+          </Picker>
+          <Field
+            key={`model-${formKey}`}
+            label="Model"
+            placeholder={DEFAULT_AI_MODELS[provider]}
+            defaultValue={model}
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={setModel}
+          />
+          <Field
+            key={`key-${formKey}`}
+            label={`${AI_PROVIDER_LABELS[provider]} API key`}
+            placeholder={savedKeyFits ? `Saved key ends in ${row.keyLast4}` : `Enter ${AI_PROVIDER_LABELS[provider]} API key`}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={setApiKey}
+          />
+          <SectionFooter>
+            <Note>
+              {`Blank model uses ${DEFAULT_AI_MODELS[provider]}.${savedKeyFits ? " Leave the API key blank to keep the saved key." : ""}${
+                row.keyProvider && row.keyProvider !== provider
+                  ? ` Saving removes the saved ${AI_PROVIDER_LABELS[row.keyProvider]} key.`
+                  : ""
+              }`}
+            </Note>
+          </SectionFooter>
+        </Section>
+
+        <Section>
+          <ActionRow label={busy ? "Saving…" : "Save"} disabled={busy || testing} onPress={() => void onSave()} />
+          <ActionRow
+            label={testing ? "Testing…" : "Test saved setup"}
+            disabled={busy || testing || !canTest}
+            onPress={() => void onTest()}
+          />
+          {row.keyLast4 ? (
+            <ActionRow label="Remove saved key" destructive disabled={busy || testing} onPress={confirmRemoveKey} />
+          ) : null}
+        </Section>
+      </FormScreen>
+    </>
+  );
+}

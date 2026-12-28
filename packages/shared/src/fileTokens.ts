@@ -15,7 +15,7 @@
  */
 import { base64UrlToBytes, bytesToBase64Url } from "./base64url";
 
-export const FILE_PURPOSES = ["photo", "invoice", "branding", "tax", "app", "export"] as const;
+export const FILE_PURPOSES = ["photo", "invoice", "branding", "tax", "app", "export", "contract"] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 
 /** Installer content types. Browsers send several different ones for the same file, so all are accepted. */
@@ -40,6 +40,8 @@ export const FILE_PURPOSE_TYPES: Record<FilePurpose, readonly string[]> = {
   app: [...APP_INSTALLER_TYPES],
   /** Export center files (CSV, XLSX, PDF reports), written by Convex, never uploaded by a browser. */
   export: ["text/csv", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/pdf"],
+  /** Contract PDFs uploaded for storage and optional AI renewal-term reading (#214). */
+  contract: ["application/pdf"],
 };
 
 /** Upper bound per purpose; mutations may be stricter (favicons are 256 KB). */
@@ -54,6 +56,7 @@ export const FILE_PURPOSE_MAX_BYTES: Record<FilePurpose, number> = {
    */
   app: 80 * 1024 * 1024,
   export: 60 * 1024 * 1024,
+  contract: 25 * 1024 * 1024,
 };
 
 /**
@@ -71,7 +74,7 @@ export const FILE_RECEIPT_PREFIX = "r2.";
 
 export type FileReceipt = { key: string; size: number; sha256: string; contentType: string };
 
-const KEY_PATTERN = /^t\/[a-z0-9]{1,64}\/(photo|invoice|branding|tax|app|export)\/[A-Za-z0-9-]{8,64}$/;
+const KEY_PATTERN = /^t\/[a-z0-9]{1,64}\/(photo|invoice|branding|tax|app|export|contract)\/[A-Za-z0-9-]{8,64}$/;
 const PREFIX_PATTERN = /^t\/[a-z0-9]{1,64}\/$/;
 
 export function isFileKey(value: string): boolean {

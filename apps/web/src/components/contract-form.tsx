@@ -17,6 +17,7 @@ export type ContractDraft = {
   vendor: string;
   kind: ContractKind;
   reference: string;
+  coverage: string;
   startDay: string;
   endDay: string;
   noticeDays: string;
@@ -33,6 +34,7 @@ export function emptyContract(): ContractDraft {
     vendor: "",
     kind: "support",
     reference: "",
+    coverage: "",
     startDay: "",
     endDay: "",
     noticeDays: "30",
@@ -69,6 +71,7 @@ export function ContractForm({
         vendor: draft.vendor.trim() || undefined,
         kind: draft.kind,
         reference: draft.reference.trim() || undefined,
+        coverage: draft.coverage.trim() || undefined,
         startDay: draft.startDay || undefined,
         endDay: draft.endDay || undefined,
         noticeDays: notice ? Number(notice) : undefined,
@@ -156,6 +159,16 @@ export function ContractForm({
           />
         </Field>
       </div>
+      <Field>
+        <FieldLabel htmlFor="contract-coverage">Coverage</FieldLabel>
+        <Textarea
+          id="contract-coverage"
+          value={draft.coverage}
+          onChange={(event) => set("coverage", event.target.value)}
+          placeholder="Covered equipment, sites, or SLA scope"
+          rows={2}
+        />
+      </Field>
       <Field>
         <FieldLabel htmlFor="contract-notes">Notes</FieldLabel>
         <Textarea id="contract-notes" value={draft.notes} onChange={(event) => set("notes", event.target.value)} rows={3} />

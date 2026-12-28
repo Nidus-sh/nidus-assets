@@ -58,9 +58,7 @@ function Chat({
   const [busy, setBusy] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [licenseId, setLicenseId] = useState<Id<"softwareLicenses">>();
-  const [contractId, setContractId] = useState<Id<"contracts">>();
   const selectedLicense = useLive(api.licenses.get, licenseId ? { licenseId } : "skip");
-  const selectedContract = useLive(api.contracts.get, contractId ? { contractId } : "skip");
 
   function clearInput() {
     setText("");
@@ -102,27 +100,6 @@ function Chat({
             </>
           ) : null}
           <ActionRow label="Back to chat" onPress={() => setLicenseId(undefined)} />
-        </Section>
-      </FormScreen>
-    );
-  }
-
-  if (contractId) {
-    const contract = selectedContract.data?.contract;
-    return (
-      <FormScreen>
-        <Section title={contract?.name ?? "Contract"}>
-          {selectedContract.status === "loading" ? <Note>Loading…</Note> : null}
-          {selectedContract.error ? <ErrorNote message={selectedContract.error} /> : null}
-          {contract ? (
-            <>
-              <InfoRow label="Vendor" value={contract.vendor ?? "Unknown"} />
-              <InfoRow label="Type" value={contract.kind} />
-              <InfoRow label="Ends" value={contract.endDay ?? "No end date"} />
-              <InfoRow label="Owner" value={contract.ownerName ?? "Unassigned"} />
-            </>
-          ) : null}
-          <ActionRow label="Back to chat" onPress={() => setContractId(undefined)} />
         </Section>
       </FormScreen>
     );
@@ -175,7 +152,7 @@ function Chat({
                       r.kind === "license"
                         ? () => setLicenseId(r.id as Id<"softwareLicenses">)
                         : r.kind === "contract"
-                          ? () => setContractId(r.id as Id<"contracts">)
+                          ? () => router.push(routes.contract(r.id))
                           : r.kind === "project"
                             ? () => router.push(routes.project(r.id))
                             : () => router.push(r.kind === "asset" ? routes.asset(r.id) : routes.stock(r.id))

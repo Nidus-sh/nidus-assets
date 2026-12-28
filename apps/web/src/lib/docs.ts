@@ -1093,7 +1093,25 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Contracts",
         blocks: [
           p(
-            "An admin turns on **Contracts** in **Administration → Features**. People who can edit assets add a contract with its dates, cost and **notice period**: how long before the end you must cancel or renegotiate. Add the assets it covers from the contract page; each asset's page lists its contracts and license seats.",
+            "An admin turns on **Contracts** in **Administration → Features**. People who can edit assets add a contract with its coverage, dates, cost and **notice period**: how long before the end you must cancel or renegotiate. Add the assets it covers from the contract page; each asset's page lists its contracts and license seats.",
+          ),
+        ],
+      },
+      {
+        id: "ai-reading",
+        heading: "Reading a contract PDF with AI",
+        blocks: [
+          p(
+            "To extract renewal terms from a PDF, an admin turns on **Let people read contracts with AI** under **Administration → AI** and saves the company's Anthropic, OpenAI, or Google Gemini API key. Contract reading is a separate opt-in from invoice reading and GUS, and Nidus supplies no AI of its own.",
+          ),
+          p(
+            "Open **Contracts → Read PDF with AI** (or open an existing contract and choose **Read PDF with AI**) to upload a PDF up to 20 MB. Access checks your company, the Contracts module, edit-assets permission, and all-locations access before the PDF is shared with your AI provider.",
+          ),
+          list(
+            "Every proposed term (vendor, coverage, start and end dates, currency, recurring cost, billing frequency, auto-renewal, and cancellation notice period) displays its source page, clause, and a short quote from the PDF.",
+            "Missing, illegible, ambiguous, or conflicting terms (such as scanned pages or conflicting dates between clauses) are left blank and flagged for review rather than guessed.",
+            "If the AI provider fails, any manual edits you typed stay intact and the uploaded PDF still attaches when you save the contract manually.",
+            "Confirming saves a new contract or updates an existing one, attaches the PDF, and feeds directly into the existing **Renewals due** alerts.",
           ),
         ],
       },

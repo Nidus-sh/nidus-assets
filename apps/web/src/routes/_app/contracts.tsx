@@ -3,7 +3,7 @@ import { api } from "@itam/convex/api";
 import { CONTRACT_KIND_LABELS, type ContractState } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, Plus, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { CheckField } from "~/components/check-field";
 import { ContractForm, emptyContract } from "~/components/contract-form";
@@ -69,6 +69,7 @@ function ContractList() {
   const [statusFilter, setStatusFilter] = useState<ContractFilter>("");
   const [sort, setSort] = useState<SortState<ContractSortKey>>({ key: "name", direction: "asc" });
   const listed = useQuery(api.contracts.list, archived ? { includeArchived: true } : {});
+  const aiStatus = useQuery(api.contractImport.status, listed?.canManage ? {} : "skip");
 
   const term = search.trim().toLowerCase();
   const pickFilter = (next: ContractFilter) => setStatusFilter((current) => (current === next ? "" : next));
@@ -102,10 +103,20 @@ function ContractList() {
         description="Support, maintenance, lease and extended warranty contracts, the assets they cover, and when you need to decide on renewal."
         actions={
           listed?.canManage ? (
-            <Button type="button" onClick={() => setAdding(true)}>
-              <Plus />
-              Add contract
-            </Button>
+            <>
+              {aiStatus?.enabled ? (
+                <Button type="button" variant="outline" asChild>
+                  <Link to="/contracts/read">
+                    <Sparkles />
+                    Read PDF with AI
+                  </Link>
+                </Button>
+              ) : null}
+              <Button type="button" onClick={() => setAdding(true)}>
+                <Plus />
+                Add contract
+              </Button>
+            </>
           ) : null
         }
       />

@@ -26,6 +26,7 @@ const SYMBOLS: Record<string, string> = {
   locations: "mappin.and.ellipse",
   categories: "square.grid.2x2",
   invoices: "doc.text",
+  contracts: "doc.text.magnifyingglass",
   inventoryActivity: "checklist",
   reports: "chart.bar.doc.horizontal",
   exports: "square.and.arrow.down.on.square",

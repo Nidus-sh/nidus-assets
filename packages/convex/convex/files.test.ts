@@ -352,6 +352,45 @@ describe("R2 file uploads", () => {
     const { admin } = await boot();
     await expect(admin.mutation(api.attachments.generateUploadUrl, {})).rejects.toThrow(/not set up/);
   });
+
+  test("contract PDFs encrypt in R2, accept PDF only, and cannot cross purposes", async () => {
+    useFilesEnv();
+    const { admin } = await boot();
+    const { bucket, objects } = fakeBucket();
+    const call = worker(bucket);
+    await admin.mutation(api.companyModules.save, {
+      enabled: ["contracts"],
+      distanceUnit: "mi",
+      entriesNeedProject: false,
+      laborRateMinor: null,
+      laborCurrency: null,
+    });
+    await admin.mutation(api.ai.save, {
+      invoiceReading: false,
+      contractReading: true,
+      provider: "anthropic",
+      model: null,
+      apiKey: "sk-ant-test-0000000000001234",
+    });
+    const { uploadUrl } = await admin.mutation(api.contractImport.generateUploadUrl, {});
+    expect((await call(uploadUrl, { method: "POST", headers: { "content-type": "image/png" }, body: "png" })).status).toBe(415);
+    const storageId = await uploadTo(call, uploadUrl, "%PDF-1.7 contract body", "application/pdf");
+    expect(objects.size).toBe(1);
+    const [stored] = [...objects.values()];
+    expect(stored!.contentType).toBe("application/octet-stream");
+    expect(new TextDecoder().decode(stored!.bytes)).not.toContain("contract body");
+    // A contract receipt cannot be recorded as an invoice.
+    await admin.mutation(api.companyModules.save, {
+      enabled: ["contracts", "invoices"],
+      distanceUnit: "mi",
+      entriesNeedProject: false,
+      laborRateMinor: null,
+      laborCurrency: null,
+    });
+    await expect(
+      admin.mutation(api.invoices.save, { storageId, fileName: "c.pdf", contentType: "application/pdf" }),
+    ).rejects.toThrow(/not valid/);
+  });
 });
 
 describe("direct installer uploads to R2", () => {
