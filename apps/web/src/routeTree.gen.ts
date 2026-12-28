@@ -115,6 +115,7 @@ import { Route as AppAssetsNewRouteImport } from './routes/_app/assets.new'
 import { Route as AppCategoriesCategoryIdRouteImport } from './routes/_app/categories.$categoryId'
 import { Route as AppCategoriesTemplatesRouteImport } from './routes/_app/categories_.templates'
 import { Route as AppContractsContractIdRouteImport } from './routes/_app/contracts_.$contractId'
+import { Route as AppContractsReadRouteImport } from './routes/_app/contracts_.read'
 import { Route as AppInventoryItemIdRouteImport } from './routes/_app/inventory.$itemId'
 import { Route as AppInvoicesInvoiceIdRouteImport } from './routes/_app/invoices.$invoiceId'
 import { Route as AppLicensesLicenseIdRouteImport } from './routes/_app/licenses_.$licenseId'
@@ -685,6 +686,11 @@ const AppContractsContractIdRoute = AppContractsContractIdRouteImport.update({
   path: '/contracts/$contractId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppContractsReadRoute = AppContractsReadRouteImport.update({
+  id: '/contracts_/read',
+  path: '/contracts/read',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppInventoryItemIdRoute = AppInventoryItemIdRouteImport.update({
   id: '/$itemId',
   path: '/$itemId',
@@ -967,6 +973,7 @@ export interface FileRoutesByFullPath {
   '/categories/$categoryId': typeof AppCategoriesCategoryIdRoute
   '/categories/templates': typeof AppCategoriesTemplatesRoute
   '/contracts/$contractId': typeof AppContractsContractIdRoute
+  '/contracts/read': typeof AppContractsReadRoute
   '/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/licenses/$licenseId': typeof AppLicensesLicenseIdRoute
@@ -1106,6 +1113,7 @@ export interface FileRoutesByTo {
   '/categories/$categoryId': typeof AppCategoriesCategoryIdRoute
   '/categories/templates': typeof AppCategoriesTemplatesRoute
   '/contracts/$contractId': typeof AppContractsContractIdRoute
+  '/contracts/read': typeof AppContractsReadRoute
   '/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/licenses/$licenseId': typeof AppLicensesLicenseIdRoute
@@ -1248,6 +1256,7 @@ export interface FileRoutesById {
   '/_app/categories/$categoryId': typeof AppCategoriesCategoryIdRoute
   '/_app/categories_/templates': typeof AppCategoriesTemplatesRoute
   '/_app/contracts_/$contractId': typeof AppContractsContractIdRoute
+  '/_app/contracts_/read': typeof AppContractsReadRoute
   '/_app/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/_app/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/_app/licenses_/$licenseId': typeof AppLicensesLicenseIdRoute
@@ -1390,6 +1399,7 @@ export interface FileRouteTypes {
     | '/categories/$categoryId'
     | '/categories/templates'
     | '/contracts/$contractId'
+    | '/contracts/read'
     | '/inventory/$itemId'
     | '/invoices/$invoiceId'
     | '/licenses/$licenseId'
@@ -1529,6 +1539,7 @@ export interface FileRouteTypes {
     | '/categories/$categoryId'
     | '/categories/templates'
     | '/contracts/$contractId'
+    | '/contracts/read'
     | '/inventory/$itemId'
     | '/invoices/$invoiceId'
     | '/licenses/$licenseId'
@@ -1670,6 +1681,7 @@ export interface FileRouteTypes {
     | '/_app/categories/$categoryId'
     | '/_app/categories_/templates'
     | '/_app/contracts_/$contractId'
+    | '/_app/contracts_/read'
     | '/_app/inventory/$itemId'
     | '/_app/invoices/$invoiceId'
     | '/_app/licenses_/$licenseId'
@@ -2509,6 +2521,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppContractsContractIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/contracts_/read': {
+      id: '/_app/contracts_/read'
+      path: '/contracts/read'
+      fullPath: '/contracts/read'
+      preLoaderRoute: typeof AppContractsReadRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/inventory/$itemId': {
       id: '/_app/inventory/$itemId'
       path: '/$itemId'
@@ -2918,6 +2937,7 @@ interface AppRouteChildren {
   AppVehiclesRoute: typeof AppVehiclesRoute
   AppCategoriesTemplatesRoute: typeof AppCategoriesTemplatesRoute
   AppContractsContractIdRoute: typeof AppContractsContractIdRoute
+  AppContractsReadRoute: typeof AppContractsReadRoute
   AppLicensesLicenseIdRoute: typeof AppLicensesLicenseIdRoute
   AppLifecycleChecklistIdRoute: typeof AppLifecycleChecklistIdRoute
   AppLoanersDeskRoute: typeof AppLoanersDeskRoute
@@ -2964,6 +2984,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppVehiclesRoute: AppVehiclesRoute,
   AppCategoriesTemplatesRoute: AppCategoriesTemplatesRoute,
   AppContractsContractIdRoute: AppContractsContractIdRoute,
+  AppContractsReadRoute: AppContractsReadRoute,
   AppLicensesLicenseIdRoute: AppLicensesLicenseIdRoute,
   AppLifecycleChecklistIdRoute: AppLifecycleChecklistIdRoute,
   AppLoanersDeskRoute: AppLoanersDeskRoute,

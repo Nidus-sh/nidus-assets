@@ -26,6 +26,9 @@ describe("linkTarget", () => {
     expect(linkTarget("/discovery?bucket=matched")).toEqual({ kind: "route", href: routes.discovery("matched") });
     expect(linkTarget("/receipts/mine")).toEqual({ kind: "route", href: routes.receipts });
     expect(linkTarget("/receipts/r5")).toEqual({ kind: "route", href: routes.receipt("r5") });
+    expect(linkTarget("/contracts")).toEqual({ kind: "route", href: routes.contracts });
+    expect(linkTarget("/contracts/c9")).toEqual({ kind: "route", href: routes.contract("c9") });
+    expect(linkTarget("/contracts/read")).toEqual({ kind: "route", href: routes.contractRead() });
     expect(linkTarget("/mileage/statement")).toEqual({ kind: "route", href: routes.mileage });
     expect(linkTarget("/mileage/t1")).toEqual({ kind: "route", href: routes.trip("t1") });
     expect(linkTarget("/approvals")).toEqual({ kind: "route", href: routes.mileage });
@@ -34,6 +37,7 @@ describe("linkTarget", () => {
   it("maps known admin pages, user detail, and falls back to /admin for unknown admin paths", () => {
     expect(linkTarget("/admin")).toEqual({ kind: "route", href: routes.admin });
     expect(linkTarget("/admin/alerts")).toEqual({ kind: "route", href: routes.adminPage("alerts") });
+    expect(linkTarget("/admin/ai")).toEqual({ kind: "route", href: routes.adminPage("ai") });
     expect(linkTarget("/admin/templates")).toEqual({ kind: "route", href: routes.adminPage("templates") });
     expect(linkTarget("/admin/users/u42")).toEqual({ kind: "route", href: routes.user("u42") });
     expect(linkTarget("/admin/unknown-subpage")).toEqual({ kind: "route", href: routes.admin });

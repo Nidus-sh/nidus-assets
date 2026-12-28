@@ -2004,6 +2004,7 @@ export default defineSchema({
   aiSettings: defineTable({
     tenantId: v.id("tenants"),
     invoiceReading: v.boolean(),
+    contractReading: v.optional(v.boolean()),
     askNidus: v.optional(v.boolean()),
     askRates: v.optional(v.object({ input: v.number(), output: v.number() })),
     askUsage: v.optional(v.object({
@@ -2418,6 +2419,9 @@ export default defineSchema({
     currency: v.optional(v.string()),
     billing: v.optional(v.union(v.literal("monthly"), v.literal("yearly"), v.literal("one_time"))),
     ownerUserId: v.optional(v.id("users")),
+    coverage: v.optional(v.string()),
+    documentFileKey: v.optional(v.string()),
+    documentFileName: v.optional(v.string()),
     notes: v.optional(v.string()),
     /** Covered assets, kept by `lib/childCounts.ts`. Missing on old rows: count the links. */
     assetCount: v.optional(v.number()),
@@ -2425,6 +2429,31 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_company_and_archived", ["tenantId", "isArchived"]),
+
+  /**
+   * One AI read of an uploaded contract PDF (#214). Proposed renewal terms stay
+   * here with source page/clause citations until IT reviews and confirms them.
+   */
+  contractExtractions: defineTable({
+    tenantId: v.id("tenants"),
+    contractId: v.optional(v.id("contracts")),
+    fileKey: v.optional(v.string()),
+    storageId: v.optional(v.id("_storage")),
+    fileName: v.string(),
+    contentType: v.string(),
+    contentSha256: v.string(),
+    status: v.union(v.literal("reading"), v.literal("ready"), v.literal("failed"), v.literal("applied")),
+    readBy: v.optional(v.string()),
+    error: v.optional(v.string()),
+    resultJson: v.optional(v.string()),
+    requestedByUserId: v.id("users"),
+    appliedContractId: v.optional(v.id("contracts")),
+    appliedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_created", ["tenantId", "createdAt"])
+    .index("by_company_contract", ["tenantId", "contractId"]),
 
   /** An asset covered by a contract. */
   contractAssets: defineTable({

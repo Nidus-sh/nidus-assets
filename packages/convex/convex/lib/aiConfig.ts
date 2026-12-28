@@ -7,6 +7,8 @@ type Reader = QueryCtx | MutationCtx;
 
 export type AiCall = { provider: AiProvider; model: string; apiKey: string };
 
+export type AiFeature = "invoice" | "ask" | "contract" | "test";
+
 export type AiResolution =
   | { enabled: true; call: AiCall }
   | { enabled: false; reason: string };
@@ -19,16 +21,24 @@ export async function aiSettingsRow(ctx: Reader, tenantId: Id<"tenants">) {
 }
 
 /**
- * Which provider, model and key read this company's invoices. Nidus supplies
- * no AI, so without the company's own key reading is off. Holds the key, so
- * only internal functions (the read action) may hand it on.
+ * Which provider, model and key serve a company's AI features. Nidus supplies
+ * no AI, so each feature stays off until an admin opts it in and adds a key.
+ * Holds the key, so only internal functions may hand it on.
  */
-export function resolveAi(row: Doc<"aiSettings"> | null, feature: "invoice" | "ask" | "test" = "invoice"): AiResolution {
-  if (feature === "ask" && !row?.askNidus) return { enabled: false, reason: "GUS is off." };
-  if (!row?.invoiceReading && !(feature !== "invoice" && row?.askNidus)) {
+export function resolveAi(row: Doc<"aiSettings"> | null, feature: AiFeature = "invoice"): AiResolution {
+  if (feature === "ask" && !row?.askNidus) {
+    return { enabled: false, reason: "GUS is off." };
+  }
+  if (feature === "contract" && !row?.contractReading) {
+    return { enabled: false, reason: "Contract reading is off. An admin can turn it on with a provider API key in Administration → AI." };
+  }
+  if (feature === "invoice" && !row?.invoiceReading) {
     return { enabled: false, reason: "Invoice reading is off. An admin can turn it on with a provider API key in Administration → AI." };
   }
-  if (!row.apiKey || row.apiKeyProvider !== row.provider) {
+  if (feature === "test" && !row?.invoiceReading && !row?.askNidus && !row?.contractReading) {
+    return { enabled: false, reason: "Turn on an AI feature with a provider API key in Administration → AI." };
+  }
+  if (!row || !row.apiKey || row.apiKeyProvider !== row.provider) {
     return { enabled: false, reason: "Add an API key in Administration → AI." };
   }
   return {
@@ -37,6 +47,6 @@ export function resolveAi(row: Doc<"aiSettings"> | null, feature: "invoice" | "a
   };
 }
 
-export async function resolveAiFor(ctx: Reader, tenantId: Id<"tenants">) {
-  return resolveAi(await aiSettingsRow(ctx, tenantId));
+export async function resolveAiFor(ctx: Reader, tenantId: Id<"tenants">, feature: AiFeature = "invoice") {
+  return resolveAi(await aiSettingsRow(ctx, tenantId), feature);
 }

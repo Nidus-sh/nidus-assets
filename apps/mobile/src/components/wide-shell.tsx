@@ -239,6 +239,15 @@ export function WideShell({ badge, children }: { badge?: string; children: React
           visible: has("invoices") && (can("assets.read") || can("inventory.read")),
         },
         {
+          id: "contracts",
+          listRoute: "contracts",
+          title: "Contracts",
+          icon: "document",
+          href: routes.contracts,
+          match: (p) => p.includes("/contract"),
+          visible: has("contracts") && can("assets.read"),
+        },
+        {
           id: "inventoryActivity",
           listRoute: "inventory-activity",
           title: "Counts and discrepancies",

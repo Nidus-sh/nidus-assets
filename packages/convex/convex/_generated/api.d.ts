@@ -34,6 +34,8 @@ import type * as clientErrors from "../clientErrors.js";
 import type * as companyModules from "../companyModules.js";
 import type * as companyUsers from "../companyUsers.js";
 import type * as contact from "../contact.js";
+import type * as contractImport from "../contractImport.js";
+import type * as contractRead from "../contractRead.js";
 import type * as contracts from "../contracts.js";
 import type * as counts from "../counts.js";
 import type * as crons from "../crons.js";
@@ -263,6 +265,8 @@ declare const fullApi: ApiFromModules<{
   companyModules: typeof companyModules;
   companyUsers: typeof companyUsers;
   contact: typeof contact;
+  contractImport: typeof contractImport;
+  contractRead: typeof contractRead;
   contracts: typeof contracts;
   counts: typeof counts;
   crons: typeof crons;

@@ -4,7 +4,7 @@ import type { Id } from "@itam/convex/dataModel";
 import { CONTRACT_KIND_LABELS, LICENSE_BILLING_LABELS, formatMinor, readConvexError } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { Archive, ArchiveRestore, Pencil } from "lucide-react";
+import { Archive, ArchiveRestore, ExternalLink, Pencil, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "~/components/confirm-dialog";
@@ -37,6 +37,7 @@ function ContractDetail() {
   const { contractId } = Route.useParams();
   const id = contractId as Id<"contracts">;
   const data = useQuery(api.contracts.get, { contractId: id });
+  const aiStatus = useQuery(api.contractImport.status, data?.canManage ? { contractId: id } : "skip");
   const setArchived = useMutation(api.contracts.setArchived);
   const addAssets = useMutation(api.contracts.addAssets);
   const removeAsset = useMutation(api.contracts.removeAsset);
@@ -50,6 +51,7 @@ function ContractDetail() {
     vendor: contract.vendor ?? "",
     kind: contract.kind,
     reference: contract.reference ?? "",
+    coverage: contract.coverage ?? "",
     startDay: contract.startDay ?? "",
     endDay: contract.endDay ?? "",
     noticeDays: contract.noticeDays === null ? "" : String(contract.noticeDays),
@@ -74,6 +76,14 @@ function ContractDetail() {
         actions={
           canManage ? (
             <>
+              {aiStatus?.enabled ? (
+                <Button type="button" variant="outline" asChild>
+                  <Link to="/contracts/read" search={{ contractId: id }}>
+                    <Sparkles />
+                    Read PDF with AI
+                  </Link>
+                </Button>
+              ) : null}
               <Button type="button" variant="outline" onClick={() => setEditing(true)}>
                 <Pencil />
                 Edit
@@ -106,11 +116,28 @@ function ContractDetail() {
       <Section title="Details">
         <DetailList
           items={[
+            ["Coverage", contract.coverage ?? "—"],
             ["Starts", contract.startDay ? formatDay(contract.startDay) : "—"],
             ["Notice period", contract.noticeDays === null ? "—" : `${contract.noticeDays} days (decide by ${formatDay(contract.decisionDay)})`],
             ["Renews automatically", contract.autoRenews ? "Yes" : "No"],
             ["Cost", contract.costMinor !== null && contract.currency ? `${formatMinor(contract.costMinor, contract.currency)}${contract.billing ? ` · ${LICENSE_BILLING_LABELS[contract.billing]}` : ""}` : "—"],
             ["Owner", contract.ownerName ?? "—"],
+            [
+              "Contract PDF",
+              contract.documentUrl ? (
+                <a
+                  href={contract.documentUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-primary hover:underline"
+                >
+                  {contract.documentFileName ?? "Open PDF"}
+                  <ExternalLink className="size-3.5" />
+                </a>
+              ) : (
+                "—"
+              ),
+            ],
             ["Notes", contract.notes ?? "—"],
           ]}
         />

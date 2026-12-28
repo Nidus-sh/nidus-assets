@@ -59,6 +59,7 @@ function AiPage() {
 
 type Settings = {
   invoiceReading: boolean;
+  contractReading: boolean;
   askNidus: boolean;
   askRates: { input: number; output: number } | null;
   askUsage: { requests: number; metered: number; input: number; output: number } | null;
@@ -76,6 +77,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const removeKey = useMutation(api.ai.removeKey);
   const test = useAction(api.aiTest.testConnection);
   const [invoiceReading, setInvoiceReading] = useState(settings.invoiceReading);
+  const [contractReading, setContractReading] = useState(settings.contractReading);
   const [askNidus, setAskNidus] = useState(settings.askNidus);
   const [inputPrice, setInputPrice] = useState(settings.askRates?.input.toString() ?? "");
   const [outputPrice, setOutputPrice] = useState(settings.askRates?.output.toString() ?? "");
@@ -87,7 +89,11 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const [testing, setTesting] = useState(false);
   const savedKeyFits = settings.keyProvider === provider && settings.keyLast4;
   const canTest =
-    settings.enabled && (invoiceReading || askNidus) && provider === settings.provider && !apiKey.trim() && model.trim() === (settings.model ?? "");
+    settings.enabled &&
+    (invoiceReading || contractReading || askNidus) &&
+    provider === settings.provider &&
+    !apiKey.trim() &&
+    model.trim() === (settings.model ?? "");
   const providerOptions = AI_PROVIDERS.map((value) => ({ value, label: AI_PROVIDER_LABELS[value] }));
 
   return (
@@ -96,7 +102,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
       title="AI features"
       description={
         <div className="space-y-3 text-sm text-muted-foreground">
-          <p>Your provider bills your account for both features. Invoice reading sends the selected file and category names. GUS sends your question and keeps matching records in Nidus.</p>
+          <p>Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. GUS sends your question and keeps matching records in Nidus.</p>
           {settings.enabled && <p>Using <span className="font-mono">{settings.readBy}</span></p>}
           {usage && <div>
             <p>GUS · {usage.requests} requests with this model · {usage.metered} with token counts</p>
@@ -113,6 +119,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
           setBusy(true);
           void save({
             invoiceReading,
+            contractReading,
             askNidus,
             askRates: inputPrice && outputPrice ? { input: Number(inputPrice), output: Number(outputPrice) } : null,
             provider,
@@ -137,6 +144,11 @@ function SettingsForm({ settings }: { settings: Settings }) {
             htmlFor="ai-invoice-reading"
             title="Let people read invoices with AI"
             control={<Switch id="ai-invoice-reading" checked={invoiceReading} onCheckedChange={setInvoiceReading} />}
+          />
+          <SettingsRow
+            htmlFor="ai-contract-reading"
+            title="Let people read contracts with AI"
+            control={<Switch id="ai-contract-reading" checked={contractReading} onCheckedChange={setContractReading} />}
           />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -173,7 +185,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
                     <option key={id} value={id} />
                   ))}
                 </datalist>
-                <FieldDescription>Blank uses {DEFAULT_AI_MODELS[provider]}. Choose a model with structured output. Invoice reading also needs PDF and image support.</FieldDescription>
+                <FieldDescription>Blank uses {DEFAULT_AI_MODELS[provider]}. Choose a model with structured output. Invoice and contract reading also need PDF support.</FieldDescription>
             </Field>
           </div>
           <Field>
@@ -241,7 +253,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
               <ConfirmDialog
                 destructive
                 title="Remove saved AI key?"
-                description="This removes the saved API key and turns off GUS and invoice reading for this company. You can add a new key at any time."
+                description="This removes the saved API key and turns off GUS, invoice reading, and contract reading for this company. You can add a new key at any time."
                 confirmLabel="Remove key"
                 trigger={
                   <Button type="button" variant="ghost" className="text-destructive">
@@ -251,7 +263,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 onConfirm={async () => {
                   try {
                     await removeKey({});
-                    toast.success("Key removed. Both AI features are off.");
+                    toast.success("Key removed. All AI features are off.");
                   } catch (error) {
                     toast.error(readConvexError(error, "Could not remove the key."));
                     return false;

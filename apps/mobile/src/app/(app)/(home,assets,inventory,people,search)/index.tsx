@@ -364,6 +364,7 @@ export default function HomeScreen() {
             <NavRow icon="location" title="Locations" onPress={() => router.push(routes.locations)} />
             <NavRow icon="grid" title="Categories" onPress={() => router.push(routes.categories)} />
             {has("invoices") ? <NavRow icon="document" title="Invoices" onPress={() => router.push(routes.invoices)} /> : null}
+            {has("contracts") && can("assets.read") ? <NavRow icon="document" title="Contracts" onPress={() => router.push(routes.contracts)} /> : null}
             <NavRow icon="checklist" title="Counts and discrepancies" onPress={() => router.push(routes.inventoryActivity)} />
           </Section>
         ) : null}

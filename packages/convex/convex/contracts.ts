@@ -7,6 +7,7 @@
  * Read needs `assets.read`, changes need `assets.write`.
  */
 import {
+  CONTRACT_COVERAGE_MAX,
   CONTRACT_NOTICE_MAX_DAYS,
   LICENSE_NAME_MAX,
   NOTES_MAX,
@@ -24,7 +25,8 @@ import { writeAudit } from "./lib/audit";
 import { bumpContractAssetCount, contractAssetCount, countContractAssets } from "./lib/childCounts";
 import { itamError } from "./lib/errors";
 import { requireFeature } from "./lib/features";
-import { inScope } from "./lib/locationScope";
+import { storedFileUrl } from "./lib/files";
+import { assertUnscoped, denialFor, inScope } from "./lib/locationScope";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -145,11 +147,19 @@ export const get = query({
     }
     assets.sort((left, right) => left.assetTag.localeCompare(right.assetTag));
     const owner = contract.ownerUserId ? await ctx.db.get(contract.ownerUserId) : null;
+    const canSeeDocument = access.scope.all;
+    const documentUrl =
+      canSeeDocument && contract.documentFileKey
+        ? await storedFileUrl(ctx, { fileKey: contract.documentFileKey })
+        : null;
     return {
       contract: {
         ...summary(contract, assets.length, today()),
         ownerUserId: owner && owner.tenantId === tenantId ? owner._id : null,
         ownerName: owner && owner.tenantId === tenantId ? owner.displayName : null,
+        coverage: contract.coverage ?? null,
+        documentFileName: canSeeDocument ? (contract.documentFileName ?? null) : null,
+        documentUrl,
         notes: contract.notes ?? null,
       },
       assets,
@@ -195,7 +205,9 @@ const contractFields = {
   currency: v.optional(v.string()),
   billing: v.optional(billing),
   ownerUserId: v.optional(v.id("users")),
+  coverage: v.optional(v.string()),
   notes: v.optional(v.string()),
+  extractionId: v.optional(v.id("contractExtractions")),
 };
 
 type ContractInput = {
@@ -211,7 +223,9 @@ type ContractInput = {
   currency?: string;
   billing?: Doc<"contracts">["billing"];
   ownerUserId?: Id<"users">;
+  coverage?: string;
   notes?: string;
+  extractionId?: Id<"contractExtractions">;
 };
 
 async function cleanContract(ctx: Reader, tenantId: Id<"tenants">, input: ContractInput) {
@@ -256,8 +270,31 @@ async function cleanContract(ctx: Reader, tenantId: Id<"tenants">, input: Contra
     currency: input.costMinor !== undefined ? currency : undefined,
     billing: input.billing,
     ownerUserId: input.ownerUserId,
+    coverage: cleanText(input.coverage, CONTRACT_COVERAGE_MAX),
     notes: cleanText(input.notes, NOTES_MAX),
   };
+}
+
+async function resolveExtractionForApply(
+  ctx: MutationCtx,
+  access: Awaited<ReturnType<typeof requireFeature>>,
+  extractionId: Id<"contractExtractions"> | undefined,
+  targetContractId?: Id<"contracts">,
+) {
+  if (!extractionId) return null;
+  assertUnscoped(access.scope, denialFor(access, "contract.apply_read"), "Applying a contract PDF read");
+  const extraction = await ctx.db.get(extractionId);
+  if (!extraction || extraction.tenantId !== access.company._id) {
+    throw itamError("NOT_FOUND", "Contract PDF read was not found.");
+  }
+  if (
+    extraction.status === "applied" &&
+    extraction.appliedContractId &&
+    extraction.appliedContractId !== targetContractId
+  ) {
+    throw itamError("BAD_REQUEST", "That contract PDF read was already applied to another contract.");
+  }
+  return extraction;
 }
 
 export const create = mutation({
@@ -265,16 +302,40 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const access = await requireFeature(ctx, "contracts", "assets.write");
     const tenantId = access.company._id;
+    const extraction = await resolveExtractionForApply(ctx, access, args.extractionId);
     const clean = await cleanContract(ctx, tenantId, args);
     const now = Date.now();
-    const contractId = await ctx.db.insert("contracts", { tenantId, ...clean, assetCount: 0, isArchived: false, createdAt: now, updatedAt: now });
+    const documentFields = extraction?.fileKey
+      ? { documentFileKey: extraction.fileKey, documentFileName: extraction.fileName }
+      : {};
+    const contractId = await ctx.db.insert("contracts", {
+      tenantId,
+      ...clean,
+      ...documentFields,
+      assetCount: 0,
+      isArchived: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+    if (extraction) {
+      await ctx.db.patch(extraction._id, {
+        status: "applied",
+        appliedContractId: contractId,
+        appliedByUserId: access.user._id,
+        updatedAt: now,
+      });
+    }
     await writeAudit(ctx, {
       tenantId,
       actorUserId: access.user._id,
       action: "contract.created",
       entityTable: "contracts",
       entityId: contractId,
-      afterJson: JSON.stringify({ name: clean.name, endDay: clean.endDay ?? null }),
+      afterJson: JSON.stringify({
+        name: clean.name,
+        endDay: clean.endDay ?? null,
+        ...(extraction ? { extractionId: extraction._id } : {}),
+      }),
     });
     return { contractId };
   },
@@ -286,9 +347,22 @@ export const update = mutation({
     const access = await requireFeature(ctx, "contracts", "assets.write");
     const tenantId = access.company._id;
     const contract = await loadContract(ctx, tenantId, args.contractId);
+    const extraction = await resolveExtractionForApply(ctx, access, args.extractionId, contract._id);
     const { contractId, ...input } = args;
     const clean = await cleanContract(ctx, tenantId, input);
-    await ctx.db.patch(contract._id, { ...clean, updatedAt: Date.now() });
+    const now = Date.now();
+    const documentFields = extraction?.fileKey
+      ? { documentFileKey: extraction.fileKey, documentFileName: extraction.fileName }
+      : {};
+    await ctx.db.patch(contract._id, { ...clean, ...documentFields, updatedAt: now });
+    if (extraction) {
+      await ctx.db.patch(extraction._id, {
+        status: "applied",
+        appliedContractId: contract._id,
+        appliedByUserId: access.user._id,
+        updatedAt: now,
+      });
+    }
     await writeAudit(ctx, {
       tenantId,
       actorUserId: access.user._id,
@@ -296,7 +370,11 @@ export const update = mutation({
       entityTable: "contracts",
       entityId: contractId,
       beforeJson: JSON.stringify({ name: contract.name, endDay: contract.endDay ?? null }),
-      afterJson: JSON.stringify({ name: clean.name, endDay: clean.endDay ?? null }),
+      afterJson: JSON.stringify({
+        name: clean.name,
+        endDay: clean.endDay ?? null,
+        ...(extraction ? { extractionId: extraction._id } : {}),
+      }),
     });
     return { ok: true };
   },
