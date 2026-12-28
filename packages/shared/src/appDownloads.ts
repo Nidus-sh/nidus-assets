@@ -29,6 +29,11 @@ export const GITHUB_DESKTOP_TAG_PREFIX = "desktop-v";
 export const GITHUB_ANDROID_TAG_PREFIX = "android-v";
 export const GITHUB_DESKTOP_RELEASES_URL = `https://github.com/${GITHUB_DESKTOP_REPO}/releases`;
 
+/** Android Google Play closed beta signup and install links. */
+export const ANDROID_BETA_GROUP_URL = "https://groups.google.com/g/nidus-android-beta";
+export const ANDROID_PLAY_TESTING_URL = "https://play.google.com/apps/testing/sh.nidus.app";
+export const ANDROID_PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=sh.nidus.app";
+
 export const DOWNLOAD_PLATFORM_LABELS: Record<DownloadPlatform, string> = {
   mac: "Mac",
   windows: "Windows",

@@ -69,6 +69,9 @@ function DownloadPage() {
             <p className="text-sm leading-6 text-muted-foreground">
               Scan asset tags, SKUs, and location labels, run counts offline, assign devices, take photos, and log mileage
               trips on iPhone, iPad, and Android.
+              {view?.androidEnabled && view.androidPlayBeta
+                ? " On Android, join the Nidus Android Beta Google Group first, then opt in on Google Play with the same Google account to install and get automatic updates."
+                : null}
             </p>
           </div>
           <div className="space-y-2">
