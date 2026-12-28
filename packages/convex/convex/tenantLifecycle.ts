@@ -323,6 +323,7 @@ const STEPS: Step[] = [
   { table: "saasApps", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("saasApps").withIndex("by_snapshot", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "saasActivity", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("saasActivity").withIndex("by_app", (q) => q.eq("tenantId", id)).take(80)) },
   { table: "saasReviews", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("saasReviews").withIndex("by_app", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "saasSavingsRuns", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("saasSavingsRuns").withIndex("by_company_created", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "integrationConfigs", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("integrationConfigs").withIndex("by_company_and_provider", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "integrationSyncRuns", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("integrationSyncRuns").withIndex("by_company_provider_started", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "networkScanners", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("networkScanners").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },

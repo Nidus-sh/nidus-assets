@@ -61,8 +61,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~
 
 export const Route = createFileRoute("/_app/discovery")({
   head: () => ({ meta: [{ title: "Discovery · Nidus" }] }),
-  validateSearch: (search: Record<string, unknown>): { view?: "saas" } =>
-    search.view === "saas" ? { view: "saas" } : {},
+  validateSearch: (search: Record<string, unknown>): { view?: "saas"; appId?: string } =>
+    search.view === "saas"
+      ? {
+          view: "saas",
+          ...(typeof search.appId === "string" && search.appId ? { appId: search.appId } : {}),
+        }
+      : {},
   component: DiscoveryPage,
 });
 
@@ -82,10 +87,12 @@ type Filters = { search: string; source: SourceFilter; manufacturer: string };
 const NO_FILTERS: Filters = { search: "", source: "", manufacturer: "" };
 
 function DiscoveryPage() {
-  const { view } = Route.useSearch();
+  const { view, appId } = Route.useSearch();
   const scoped = useScoped();
   const access = useMyAccess();
-  if (view === "saas" && access?.permissions.includes("discovery.read") && !scoped) return <SaasDiscovery />;
+  if (view === "saas" && access?.permissions.includes("discovery.read") && !scoped) {
+    return <SaasDiscovery initialAppId={appId} />;
+  }
   return <DeviceDiscovery />;
 }
 

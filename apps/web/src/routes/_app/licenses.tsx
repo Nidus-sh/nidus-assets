@@ -105,6 +105,11 @@ function LicenseList() {
         description="Software licenses and SaaS subscriptions: how many seats you pay for, who holds them, and when each renews."
         actions={
           <>
+            {!scoped && access?.permissions.includes("discovery.approve") ? (
+              <Button asChild variant="outline">
+                <Link to="/licenses/savings">Overlap & savings</Link>
+              </Button>
+            ) : null}
             {!scoped && access?.permissions.includes("discovery.read") ? (
               <Button asChild variant="outline">
                 <Link to="/discovery" search={{ view: "saas" }}>

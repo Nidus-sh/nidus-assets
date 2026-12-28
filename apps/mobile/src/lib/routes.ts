@@ -34,6 +34,8 @@ export const routes = {
   ask: h("/ask"),
   saas: h("/saas"),
   saasApp: (appId: string) => h({ pathname: "/saas", params: { appId } }),
+  saasSavings: (runId?: string) =>
+    h(runId ? { pathname: "/saas-savings", params: { runId } } : "/saas-savings"),
   discoveryDevice: (id: string) => h(`/discovery-device/${id}`),
   categories: h("/categories"),
   category: (id: string) => h(`/category/${id}`),
@@ -122,8 +124,14 @@ export function linkTarget(href: string | null | undefined): LinkTarget | null {
       return id ? route(routes.person(id)) : { kind: "tab", tab: "people" };
     case "ask":
       return route(routes.ask);
+    case "licenses":
+      if (id === "savings") return route(routes.saasSavings(query.get("runId") ?? undefined));
+      return route(routes.saas);
     case "discovery":
-      if (query.get("view") === "saas") return route(routes.saas);
+      if (query.get("view") === "saas") {
+        const appId = query.get("appId");
+        return route(appId ? routes.saasApp(appId) : routes.saas);
+      }
       return route(routes.discovery(query.get("bucket") ?? "new"));
     case "support":
       return route(routes.support);

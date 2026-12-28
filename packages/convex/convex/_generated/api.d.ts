@@ -176,6 +176,8 @@ import type * as lib_warrantySettings from "../lib/warrantySettings.js";
 import type * as lib_webauthn from "../lib/webauthn.js";
 import type * as lib_webhooks from "../lib/webhooks.js";
 import type * as saas from "../saas.js";
+import type * as saasSavings from "../saasSavings.js";
+import type * as saasSavingsAnalyze from "../saasSavingsAnalyze.js";
 import type * as lib_saasGraph from "../lib/saasGraph.js";
 import type * as licenses from "../licenses.js";
 import type * as remoteReturns from "../remoteReturns.js";
@@ -407,6 +409,8 @@ declare const fullApi: ApiFromModules<{
   "lib/webauthn": typeof lib_webauthn;
   "lib/webhooks": typeof lib_webhooks;
   "saas": typeof saas;
+  "saasSavings": typeof saasSavings;
+  "saasSavingsAnalyze": typeof saasSavingsAnalyze;
   "lib/saasGraph": typeof lib_saasGraph;
   licenses: typeof licenses;
   remoteReturns: typeof remoteReturns;

@@ -60,6 +60,7 @@ function AiPage() {
 type Settings = {
   invoiceReading: boolean;
   contractReading: boolean;
+  saasSavings: boolean;
   askNidus: boolean;
   askRates: { input: number; output: number } | null;
   askUsage: { requests: number; metered: number; input: number; output: number } | null;
@@ -78,6 +79,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const test = useAction(api.aiTest.testConnection);
   const [invoiceReading, setInvoiceReading] = useState(settings.invoiceReading);
   const [contractReading, setContractReading] = useState(settings.contractReading);
+  const [saasSavings, setSaasSavings] = useState(settings.saasSavings);
   const [askNidus, setAskNidus] = useState(settings.askNidus);
   const [inputPrice, setInputPrice] = useState(settings.askRates?.input.toString() ?? "");
   const [outputPrice, setOutputPrice] = useState(settings.askRates?.output.toString() ?? "");
@@ -90,7 +92,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const savedKeyFits = settings.keyProvider === provider && settings.keyLast4;
   const canTest =
     settings.enabled &&
-    (invoiceReading || contractReading || askNidus) &&
+    (invoiceReading || contractReading || saasSavings || askNidus) &&
     provider === settings.provider &&
     !apiKey.trim() &&
     model.trim() === (settings.model ?? "");
@@ -102,7 +104,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
       title="AI features"
       description={
         <div className="space-y-3 text-sm text-muted-foreground">
-          <p>Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. GUS sends your question and keeps matching records in Nidus.</p>
+          <p>Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. SaaS overlap and savings review sends anonymized license and Entra app summaries (no employee names or emails). GUS sends your question and keeps matching records in Nidus.</p>
           {settings.enabled && <p>Using <span className="font-mono">{settings.readBy}</span></p>}
           {usage && <div>
             <p>GUS · {usage.requests} requests with this model · {usage.metered} with token counts</p>
@@ -120,6 +122,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
           void save({
             invoiceReading,
             contractReading,
+            saasSavings,
             askNidus,
             askRates: inputPrice && outputPrice ? { input: Number(inputPrice), output: Number(outputPrice) } : null,
             provider,
@@ -149,6 +152,11 @@ function SettingsForm({ settings }: { settings: Settings }) {
             htmlFor="ai-contract-reading"
             title="Let people read contracts with AI"
             control={<Switch id="ai-contract-reading" checked={contractReading} onCheckedChange={setContractReading} />}
+          />
+          <SettingsRow
+            htmlFor="ai-saas-savings"
+            title="Let managers analyze SaaS overlap and savings with AI"
+            control={<Switch id="ai-saas-savings" checked={saasSavings} onCheckedChange={setSaasSavings} />}
           />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -253,7 +261,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
               <ConfirmDialog
                 destructive
                 title="Remove saved AI key?"
-                description="This removes the saved API key and turns off GUS, invoice reading, and contract reading for this company. You can add a new key at any time."
+                description="This removes the saved API key and turns off GUS, invoice reading, contract reading, and SaaS overlap review for this company. You can add a new key at any time."
                 confirmLabel="Remove key"
                 trigger={
                   <Button type="button" variant="ghost" className="text-destructive">

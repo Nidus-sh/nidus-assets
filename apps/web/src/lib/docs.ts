@@ -915,6 +915,9 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "A failed sync keeps the last complete list. Turning off SaaS discovery removes synced activity and keeps your review decisions and license links for the same directory.",
           ),
+          p(
+            "With **Software licenses** turned on, choose **Overlap & savings** to compare linked apps, assigned seats, sign-in evidence, renewal dates, and license costs (see [Overlapping SaaS and savings](/doc/licenses#saas-savings)).",
+          ),
         ],
       },
       {
@@ -1082,6 +1085,24 @@ export const DOC_PAGES: readonly DocPage[] = [
         blocks: [
           p(
             "Set **Renews or ends on** and the weekly **Renewals due** alert lists the license during the 30 days before (see [Contracts and renewals](/doc/contracts#renewals)). The list shows what renews in the next 30 days and a yearly cost: monthly prices count twelve times, one-time purchases are left out.",
+          ),
+        ],
+      },
+      {
+        id: "saas-savings",
+        heading: "Overlapping SaaS subscriptions and potential savings",
+        blocks: [
+          p(
+            "Open **Licenses → Overlap & savings** (or **Discovery → SaaS apps → Overlap & savings** on web or mobile) to compare active software licenses, linked and unlinked Entra apps, assigned seats, shared seat holders, 30-day sign-in evidence, renewal dates, and recorded license prices.",
+          ),
+          p(
+            "To run an AI review, an admin turns on **Let managers analyze SaaS overlap and savings with AI** under **Administration → AI** with the company's Anthropic, OpenAI, or Google Gemini API key. This opt-in is separate from GUS, invoice reading, and contract reading, and Nidus supplies no AI of its own.",
+          ),
+          list(
+            "**Permissions and privacy:** requires **Software licenses** and **Discovery**, discovery approval and asset edit permissions, and access to all locations. Nidus checks company status, roles, and location scope before sharing anything with the provider, and sends only anonymized license and app counts (no employee names, emails, or Entra IDs).",
+            "**Traceable suggestions and separated savings:** every suggestion explains why it was raised and links to the underlying licenses and Entra apps. Possible savings are calculated from your recorded license prices with currencies and billing periods kept separate (monthly, yearly, and one-time are never mixed, and summary totals avoid double-counting the same license).",
+            "**Missing or stale activity is not inactivity:** if Entra sync is off, older than 48 hours, or failed, or if a license has no linked app or only device/non-Entra seats, Nidus marks activity as **Missing** or **Stale** and never flags seats as potentially unused.",
+            "**Human review only:** record **Open**, **Planned**, or **Dismissed** and add manual notes on any suggestion. Nidus never cancels a subscription or releases a seat automatically. If the AI provider fails, your licenses, seats, Entra decisions, manual notes, and earlier completed reviews stay intact and you can retry.",
           ),
         ],
       },
@@ -1512,7 +1533,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           list(
             "**Alerts**: alert rules, the Teams webhook, and the default reorder point.",
             "**Finance** sets depreciation, the fiscal year start and hardware refresh policies.",
-            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for GUS and invoice reading. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
+            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for GUS, invoice reading, contract reading, and SaaS overlap and savings review. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
             "**Branding**: company name, logo, colors, and favicon, used on your address and installed app.",
             "**Templates**: customize the wording of checkout, check-in, receipt request, and signed receipt emails plus the printable receipt and acceptance form, using placeholders such as `{{person}}`, `{{assets}}`, `{{date}}`, and `{{company}}`, with live preview and reset to default.",
             "**Audit**: every change, who made it, and when, plus a recovery check.",

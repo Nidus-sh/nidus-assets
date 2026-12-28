@@ -105,6 +105,15 @@ function Apps() {
             />
           ) : null}
         </Section>
+        {canLink ? (
+          <Section title="Overlap and savings">
+            <NavRow
+              title="Review overlapping SaaS & savings"
+              subtitle="Compare licenses, seats, sign-ins, renewals, and recorded costs"
+              onPress={() => router.push(routes.saasSavings())}
+            />
+          </Section>
+        ) : null}
         {asOf ? (
           <Section title={status === "Exhausted" ? `${apps.length} apps` : "Loading apps…"}>
             <Field placeholder="App, publisher, license or scope" onChangeText={setSearch} />
