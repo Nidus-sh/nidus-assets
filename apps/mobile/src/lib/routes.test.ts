@@ -23,6 +23,10 @@ describe("linkTarget", () => {
     expect(linkTarget("/budgets")).toEqual({ kind: "route", href: routes.saleProceeds });
     expect(linkTarget("/ask")).toEqual({ kind: "route", href: routes.ask });
     expect(linkTarget("/discovery?view=saas")).toEqual({ kind: "route", href: routes.saas });
+    expect(linkTarget("/discovery?view=saas&appId=app-42")).toEqual({ kind: "route", href: routes.saasApp("app-42") });
+    expect(linkTarget("/licenses/savings")).toEqual({ kind: "route", href: routes.saasSavings() });
+    expect(linkTarget("/licenses/savings?runId=run-7")).toEqual({ kind: "route", href: routes.saasSavings("run-7") });
+    expect(linkTarget("/licenses")).toEqual({ kind: "route", href: routes.saas });
     expect(linkTarget("/discovery?bucket=matched")).toEqual({ kind: "route", href: routes.discovery("matched") });
     expect(linkTarget("/receipts/mine")).toEqual({ kind: "route", href: routes.receipts });
     expect(linkTarget("/receipts/r5")).toEqual({ kind: "route", href: routes.receipt("r5") });

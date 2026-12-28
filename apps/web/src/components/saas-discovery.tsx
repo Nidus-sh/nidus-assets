@@ -4,7 +4,7 @@ import { filterSaasApps, readConvexError, SAAS_FILTERS, SAAS_SETUP } from "@itam
 import { Link } from "@tanstack/react-router";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "~/components/confirm-dialog";
 import { PageSkeleton } from "~/components/loading";
@@ -29,7 +29,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~
 
 type App = FunctionReturnType<typeof api.saas.list>["page"][number];
 
-export function SaasDiscovery() {
+export function SaasDiscovery({ initialAppId }: { initialAppId?: string } = {}) {
   const state = useQuery(api.saas.status, {});
   const sync = useMutation(api.saas.setSync);
   const { results, status, loadMore } = usePaginatedQuery(api.saas.list, state?.asOf ? { asOf: state.asOf } : "skip", {
@@ -41,12 +41,21 @@ export function SaasDiscovery() {
   const [selected, setSelected] = useState<App>();
   const [saving, setSaving] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
+  const openedInitialRef = useRef<string | null>(null);
   useEffect(() => {
     if (status === "CanLoadMore") loadMore(150);
   }, [status, loadMore]);
+  const ready = state?.asOf !== null && state?.asOf !== undefined && status === "Exhausted";
+  useEffect(() => {
+    if (!ready || !initialAppId || openedInitialRef.current === initialAppId) return;
+    const match = results.find((row) => row.appId === initialAppId);
+    if (match) {
+      openedInitialRef.current = initialAppId;
+      setSelected(match);
+    }
+  }, [ready, initialAppId, results]);
   if (!state) return <PageSkeleton variant="list" label="Loading SaaS discovery…" />;
   const apps = filterSaasApps(results, filter, search);
-  const ready = state.asOf !== null && status === "Exhausted";
   async function toggle(enabled: boolean) {
     setSaving(true);
     try {
@@ -72,24 +81,31 @@ export function SaasDiscovery() {
         title="SaaS apps"
         description="Enterprise apps, OAuth consent and successful Entra sign-ins over the last 30 days."
         actions={
-          state.canAdmin ? (
-            <>
-              {state.enabled ? (
-                <Button variant="outline" disabled={saving} onClick={() => setConfirmStop(true)}>
-                  Turn off
-                </Button>
-              ) : null}
-              {state.configured ? (
-                <Button disabled={saving || state.running} onClick={() => void toggle(true)}>
-                  {state.running ? "Syncing…" : state.enabled ? "Sync now" : "Enable daily sync"}
-                </Button>
-              ) : (
-                <Button asChild>
-                  <Link to="/admin/entra">Configure Entra</Link>
-                </Button>
-              )}
-            </>
-          ) : null
+          <>
+            {state.canLink ? (
+              <Button asChild variant="outline">
+                <Link to="/licenses/savings">Overlap & savings</Link>
+              </Button>
+            ) : null}
+            {state.canAdmin ? (
+              <>
+                {state.enabled ? (
+                  <Button variant="outline" disabled={saving} onClick={() => setConfirmStop(true)}>
+                    Turn off
+                  </Button>
+                ) : null}
+                {state.configured ? (
+                  <Button disabled={saving || state.running} onClick={() => void toggle(true)}>
+                    {state.running ? "Syncing…" : state.enabled ? "Sync now" : "Enable daily sync"}
+                  </Button>
+                ) : (
+                  <Button asChild>
+                    <Link to="/admin/entra">Configure Entra</Link>
+                  </Button>
+                )}
+              </>
+            ) : null}
+          </>
         }
       />
       {!state.enabled || state.error ? (

@@ -23,6 +23,7 @@ export const settings = query({
     return {
       invoiceReading: row?.invoiceReading ?? false,
       contractReading: row?.contractReading ?? false,
+      saasSavings: row?.saasSavings ?? false,
       askNidus: row?.askNidus ?? false,
       askRates: row?.askRates ?? null,
       askUsage: row?.askUsage ?? null,
@@ -48,6 +49,7 @@ export const save = mutation({
   args: {
     invoiceReading: v.boolean(),
     contractReading: v.optional(v.boolean()),
+    saasSavings: v.optional(v.boolean()),
     askNidus: v.optional(v.boolean()),
     askRates: v.optional(v.union(v.null(), v.object({ input: v.number(), output: v.number() }))),
     provider: aiProvider,
@@ -75,18 +77,20 @@ export const save = mutation({
         : { apiKey: undefined, apiKeyProvider: undefined, apiKeyLast4: undefined };
     const sameModel = existing?.provider === args.provider && existing.model === model;
     const contractReading = args.contractReading ?? existing?.contractReading ?? false;
+    const saasSavings = args.saasSavings ?? existing?.saasSavings ?? false;
     const askNidus = args.askNidus ?? existing?.askNidus ?? false;
     const rates = args.askRates === undefined ? (sameModel ? existing?.askRates : undefined) : args.askRates ?? undefined;
     if (rates && Object.values(rates).some((n) => !Number.isFinite(n) || n < 0 || n > 1_000_000)) {
       throw itamError("BAD_REQUEST", "Enter valid non-negative token prices.");
     }
-    if ((args.invoiceReading || contractReading || askNidus) && !key.apiKey) {
+    if ((args.invoiceReading || contractReading || saasSavings || askNidus) && !key.apiKey) {
       throw itamError("BAD_REQUEST", `Enter ${args.provider === "gemini" ? "a" : "an"} ${AI_PROVIDER_LABELS[args.provider]} API key to enable AI.`);
     }
     const next = {
       tenantId,
       invoiceReading: args.invoiceReading,
       contractReading,
+      saasSavings,
       askNidus,
       askRates: rates,
       askUsage: sameModel ? existing?.askUsage : undefined,
@@ -110,6 +114,7 @@ export const save = mutation({
       beforeJson: JSON.stringify({
         invoiceReading: existing?.invoiceReading ?? false,
         contractReading: existing?.contractReading ?? false,
+        saasSavings: existing?.saasSavings ?? false,
         askNidus: existing?.askNidus ?? false,
         provider: existing?.provider ?? null,
         model: existing?.model ?? null,
@@ -118,6 +123,7 @@ export const save = mutation({
       afterJson: JSON.stringify({
         invoiceReading: next.invoiceReading,
         contractReading,
+        saasSavings,
         askNidus,
         provider: next.provider,
         model: next.model ?? DEFAULT_AI_MODELS[next.provider],
@@ -142,6 +148,7 @@ export const removeKey = mutation({
       apiKeyLast4: undefined,
       invoiceReading: false,
       contractReading: false,
+      saasSavings: false,
       askNidus: false,
       updatedByUserId: access.user._id,
       updatedAt: Date.now(),

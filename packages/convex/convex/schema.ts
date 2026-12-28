@@ -1039,6 +1039,27 @@ export default defineSchema({
   }).index("by_app", ["tenantId", "directoryId", "appId"])
     .index("by_license", ["tenantId", "directoryId", "licenseId"]),
 
+  /**
+   * AI-assisted SaaS overlap and potential savings review (#215). Stores an
+   * anonymized company snapshot (licenses, linked Entra apps, seat counts,
+   * activity freshness) before calling the AI provider, plus per-suggestion
+   * manual review dispositions/notes preserved across retries and failures.
+   */
+  saasSavingsRuns: defineTable({
+    tenantId: v.id("tenants"),
+    status: v.union(v.literal("running"), v.literal("ready"), v.literal("failed")),
+    /** e.g. "anthropic:claude-opus-5-5", recorded when the run starts. */
+    readBy: v.optional(v.string()),
+    error: v.optional(v.string()),
+    snapshotJson: v.string(),
+    resultJson: v.optional(v.string()),
+    manualNotes: v.optional(v.string()),
+    reviewsJson: v.optional(v.string()),
+    requestedByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company_created", ["tenantId", "createdAt"]),
+
   discoveryCandidates: defineTable({
     tenantId: v.id("tenants"),
     source: externalSource,
@@ -2007,6 +2028,7 @@ export default defineSchema({
     tenantId: v.id("tenants"),
     invoiceReading: v.boolean(),
     contractReading: v.optional(v.boolean()),
+    saasSavings: v.optional(v.boolean()),
     askNidus: v.optional(v.boolean()),
     askRates: v.optional(v.object({ input: v.number(), output: v.number() })),
     askUsage: v.optional(v.object({
