@@ -1,9 +1,16 @@
-import { normalizeSerial } from "@itam/shared";
+import {
+  isNetworkDeviceType,
+  isNetworkDiscoveryMethod,
+  normalizeIpAddress,
+  normalizeMacAddress,
+  normalizeSerial,
+  type ExternalSource,
+  type NetworkDeviceType,
+  type NetworkDiscoveryMethod,
+} from "@itam/shared";
 
 export const DISCOVERY_DEVICE_CAP = 200;
 export const DISCOVERY_PAGE_CAP = 5;
-
-import type { ExternalSource } from "@itam/shared";
 
 export type DiscoveryProvider = ExternalSource;
 
@@ -28,6 +35,14 @@ export type SourceDevice = {
   webRemoteUrl?: string;
   /** Fetch-time only: a Datto agent whose hardware audit has the serial. Removed before ingest. */
   dattoAuditable?: boolean;
+  /** Network scanner fields (#157). */
+  ipAddress?: string;
+  macAddress?: string;
+  deviceType?: NetworkDeviceType;
+  discoveryMethods?: NetworkDiscoveryMethod[];
+  scannerName?: string;
+  locationHint?: string;
+  mdnsServices?: string[];
 };
 
 export type NormalizedDevice = {
@@ -43,6 +58,13 @@ export type NormalizedDevice = {
   consoleDeviceId?: string | null;
   portalUrl?: string | null;
   webRemoteUrl?: string | null;
+  ipAddress?: string | null;
+  macAddress?: string | null;
+  deviceType?: NetworkDeviceType | null;
+  discoveryMethods?: NetworkDiscoveryMethod[];
+  scannerName?: string | null;
+  locationHint?: string | null;
+  mdnsServices?: string[];
 };
 
 export type DiscoveryBucket = "new" | "proposed" | "conflict" | "ignored" | "approved" | "absent";
@@ -78,6 +100,17 @@ export function normalizeDevice(device: SourceDevice): NormalizedDevice | null {
     consoleDeviceId: dattoConsoleDeviceId(device.consoleDeviceId),
     portalUrl: dattoPortalUrl(device.portalUrl),
     webRemoteUrl: dattoPortalUrl(device.webRemoteUrl),
+    ipAddress: normalizeIpAddress(device.ipAddress),
+    macAddress: normalizeMacAddress(device.macAddress),
+    deviceType: isNetworkDeviceType(device.deviceType) ? device.deviceType : null,
+    discoveryMethods: Array.isArray(device.discoveryMethods)
+      ? [...new Set(device.discoveryMethods.filter((method): method is NetworkDiscoveryMethod => isNetworkDiscoveryMethod(method)))]
+      : undefined,
+    scannerName: cleanText(device.scannerName, 80),
+    locationHint: cleanText(device.locationHint, 120),
+    mdnsServices: Array.isArray(device.mdnsServices)
+      ? [...new Set(device.mdnsServices.map((s) => cleanText(s, 60)).filter((s): s is string => Boolean(s)))].slice(0, 12)
+      : undefined,
   };
 }
 
@@ -95,7 +128,55 @@ export function sourcePayload(source: DiscoveryProvider, device: NormalizedDevic
     ...(device.consoleDeviceId ? { consoleDeviceId: device.consoleDeviceId } : {}),
     ...(device.portalUrl ? { portalUrl: device.portalUrl } : {}),
     ...(device.webRemoteUrl ? { webRemoteUrl: device.webRemoteUrl } : {}),
+    ...(device.ipAddress ? { ipAddress: device.ipAddress } : {}),
+    ...(device.macAddress ? { macAddress: device.macAddress } : {}),
+    ...(device.deviceType ? { deviceType: device.deviceType } : {}),
+    ...(device.discoveryMethods?.length ? { discoveryMethods: device.discoveryMethods } : {}),
+    ...(device.scannerName ? { scannerName: device.scannerName } : {}),
+    ...(device.locationHint ? { locationHint: device.locationHint } : {}),
+    ...(device.mdnsServices?.length ? { mdnsServices: device.mdnsServices } : {}),
   });
+}
+
+export type NetworkPayloadMeta = {
+  ipAddress: string | null;
+  macAddress: string | null;
+  deviceType: NetworkDeviceType | null;
+  discoveryMethods: NetworkDiscoveryMethod[];
+  scannerName: string | null;
+  locationHint: string | null;
+  mdnsServices: string[];
+};
+
+export function parseNetworkPayload(payloadJson: string): NetworkPayloadMeta {
+  const empty: NetworkPayloadMeta = {
+    ipAddress: null,
+    macAddress: null,
+    deviceType: null,
+    discoveryMethods: [],
+    scannerName: null,
+    locationHint: null,
+    mdnsServices: [],
+  };
+  try {
+    const raw = JSON.parse(payloadJson) as Record<string, unknown>;
+    if (!raw || typeof raw !== "object") return empty;
+    return {
+      ipAddress: typeof raw.ipAddress === "string" ? normalizeIpAddress(raw.ipAddress) : null,
+      macAddress: typeof raw.macAddress === "string" ? normalizeMacAddress(raw.macAddress) : null,
+      deviceType: typeof raw.deviceType === "string" && isNetworkDeviceType(raw.deviceType) ? raw.deviceType : null,
+      discoveryMethods: Array.isArray(raw.discoveryMethods)
+        ? raw.discoveryMethods.filter((m): m is NetworkDiscoveryMethod => typeof m === "string" && isNetworkDiscoveryMethod(m))
+        : [],
+      scannerName: typeof raw.scannerName === "string" ? cleanText(raw.scannerName, 80) : null,
+      locationHint: typeof raw.locationHint === "string" ? cleanText(raw.locationHint, 120) : null,
+      mdnsServices: Array.isArray(raw.mdnsServices)
+        ? raw.mdnsServices.filter((s): s is string => typeof s === "string").slice(0, 12)
+        : [],
+    };
+  } catch {
+    return empty;
+  }
 }
 
 function comparable(value: string | null | undefined) {
@@ -168,7 +249,14 @@ export function classifyOpenCandidate(input: {
   };
 }
 
-const TAG_PREFIX: Record<DiscoveryProvider, string> = { intune: "INT", datto: "DAT", jamf: "JMF", kandji: "KDJ", google: "GWS" };
+const TAG_PREFIX: Record<DiscoveryProvider, string> = {
+  intune: "INT",
+  datto: "DAT",
+  jamf: "JMF",
+  kandji: "KDJ",
+  google: "GWS",
+  network: "NET",
+};
 
 export function suggestAssetTag(source: DiscoveryProvider, device: NormalizedDevice, suffix: number) {
   const prefix = TAG_PREFIX[source];
@@ -242,6 +330,37 @@ export const SAMPLE_DEVICES: Record<DiscoveryProvider, SourceDevice[]> = {
       manufacturer: "Acer",
       model: "Chromebook 314",
       operatingSystem: "ChromeOS 130",
+    },
+  ],
+  network: [
+    {
+      externalId: "mac:10:60:4b:11:22:33",
+      name: "NPI112233-COPYROOM",
+      serialRaw: "VNB3R12345",
+      manufacturer: "HP",
+      model: "LaserJet Pro M404dn",
+      operatingSystem: "HP ETHERNET MULTI-ENVIRONMENT",
+      ipAddress: "10.0.10.42",
+      macAddress: "10:60:4B:11:22:33",
+      deviceType: "printer",
+      discoveryMethods: ["arp", "snmp", "mdns"],
+      scannerName: "HQ Office",
+      locationHint: "2nd Floor Copy Room",
+      mdnsServices: ["_ipp._tcp", "_http._tcp"],
+    },
+    {
+      externalId: "mac:74:83:c2:44:55:66",
+      name: "USW-PRO-24-MDF",
+      serialRaw: "7483C2445566",
+      manufacturer: "Ubiquiti",
+      model: "USW-Pro-24-PoE",
+      operatingSystem: "UniFi Switch 7.0.50",
+      ipAddress: "10.0.10.2",
+      macAddress: "74:83:C2:44:55:66",
+      deviceType: "switch",
+      discoveryMethods: ["arp", "snmp"],
+      scannerName: "HQ Office",
+      locationHint: "Main IDF Rack 1",
     },
   ],
 };

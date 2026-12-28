@@ -186,6 +186,7 @@ import type * as mcpOAuth from "../mcpOAuth.js";
 import type * as mileage from "../mileage.js";
 import type * as mileageRoute from "../mileageRoute.js";
 import type * as monthEndReport from "../monthEndReport.js";
+import type * as networkScanners from "../networkScanners.js";
 import type * as notifications from "../notifications.js";
 import type * as onboarding from "../onboarding.js";
 import type * as operations from "../operations.js";
@@ -414,6 +415,7 @@ declare const fullApi: ApiFromModules<{
   mileage: typeof mileage;
   mileageRoute: typeof mileageRoute;
   monthEndReport: typeof monthEndReport;
+  networkScanners: typeof networkScanners;
   notifications: typeof notifications;
   onboarding: typeof onboarding;
   operations: typeof operations;

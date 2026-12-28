@@ -1,5 +1,9 @@
 import { api } from "@itam/convex/api";
-import { EXTERNAL_SOURCE_LABELS } from "@itam/shared";
+import {
+  EXTERNAL_SOURCE_LABELS,
+  NETWORK_DEVICE_TYPE_LABELS,
+  PULL_EXTERNAL_SOURCES,
+} from "@itam/shared";
 import { Picker } from "@expo/ui";
 import { useLocalSearchParams, Stack } from "expo-router";
 import { useEffect, useState } from "react";
@@ -46,11 +50,13 @@ export default function DiscoveryScreen() {
   const sources = Object.entries(queue.data?.health ?? {})
     .filter(([, health]) => !!health && (health as { enabled: boolean }).enabled && (health as { configured: boolean }).configured)
     .map(([provider, health]) => ({
-    provider,
-    name: sourceLabel(provider),
-    health: health as { enabled: boolean; configured: boolean; problem: string | null; lastStatus: string | null; lastStartedAt: number | null; lastFinishedAt: number | null; lastError: string | null },
-  }));
-  const showSync = (can("admin.access") && sources.length > 0) || (queue.data?.sampleSyncAllowed && can("discovery.approve"));
+      provider,
+      name: sourceLabel(provider),
+      pushOnly: !(PULL_EXTERNAL_SOURCES as readonly string[]).includes(provider),
+      health: health as { enabled: boolean; configured: boolean; problem: string | null; lastStatus: string | null; lastStartedAt: number | null; lastFinishedAt: number | null; lastError: string | null },
+    }));
+  const pullSources = sources.filter((source) => !source.pushOnly);
+  const showSync = (can("admin.access") && pullSources.length > 0) || (queue.data?.sampleSyncAllowed && can("discovery.approve"));
   const count = (key: Bucket) => (queue.data?.counts ? queue.data.counts[key] : undefined);
 
   return (
@@ -58,14 +64,14 @@ export default function DiscoveryScreen() {
       <ScreenOptions
         options={{
           title: "Discovery",
-          headerSearchBarOptions: { placeholder: "Name, serial, make or model", onChangeText: (event) => setQuery(event.nativeEvent.text) },
+          headerSearchBarOptions: { placeholder: "Name, serial, IP, MAC, or model", onChangeText: (event) => setQuery(event.nativeEvent.text) },
         }}
       />
       {showSync ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Menu icon={toolbarIcons.more()} accessibilityLabel="Sync">
             {can("admin.access")
-              ? sources.map((source) => (
+              ? pullSources.map((source) => (
                   <Stack.Toolbar.MenuAction
                     key={source.provider}
                     disabled={!(source.health.enabled && source.health.configured)}
@@ -115,8 +121,10 @@ export default function DiscoveryScreen() {
                         ? "Failed"
                         : h.lastStatus === "succeeded"
                           ? "OK"
-                          : "Never synced";
-                const detail = h.problem ?? (h.lastStatus === "failed" ? h.lastError : null) ?? ((h.lastFinishedAt ?? h.lastStartedAt) ? `Last sync ${relativeTime(h.lastFinishedAt ?? h.lastStartedAt)}` : null);
+                          : source.pushOnly
+                            ? "Listening"
+                            : "Never synced";
+                const detail = h.problem ?? (h.lastStatus === "failed" ? h.lastError : null) ?? ((h.lastFinishedAt ?? h.lastStartedAt) ? `${source.pushOnly ? "Last scan" : "Last sync"} ${relativeTime(h.lastFinishedAt ?? h.lastStartedAt)}` : null);
                 return <NavRow key={source.provider} title={source.name} subtitle={detail ?? undefined} value={status} />;
               })}
             </Section>
@@ -130,7 +138,15 @@ export default function DiscoveryScreen() {
                 iconColor={device.conflictFlags?.length ? theme.warning : undefined}
                 title={device.displayName}
                 subtitle={[
-                  [device.manufacturer, device.model, device.serialRaw].filter(Boolean).join(" · "),
+                  [
+                    device.deviceType ? NETWORK_DEVICE_TYPE_LABELS[device.deviceType] : null,
+                    device.manufacturer,
+                    device.model,
+                    device.serialRaw,
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                  [device.ipAddress, device.macAddress, device.scannerName].filter(Boolean).join(" · ") || null,
                   device.proposedAssetTag ? `Matches ${device.proposedAssetTag} ${device.proposedAssetName ?? ""}` : null,
                   device.conflictFlags?.length ? device.conflictFlags.map((flag) => flag.replace(/_/g, " ")).join(", ") : null,
                 ]

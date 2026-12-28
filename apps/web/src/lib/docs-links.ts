@@ -166,7 +166,7 @@ export const DOC_PAGE_META: readonly DocPageMeta[] = [
     slug: "discovery",
     title: "Device and SaaS discovery",
     summary:
-      "Review devices from Intune, Datto, Jamf, Kandji or Google Workspace. Discover SaaS apps in Microsoft Entra and match them to software licenses.",
+      "Review devices from Intune, Datto, Jamf, Kandji, Google Workspace, or your own LAN network scanners. Discover SaaS apps in Microsoft Entra and match them to software licenses.",
   },
   {
     slug: "support",

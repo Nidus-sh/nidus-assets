@@ -150,7 +150,7 @@ function ApiKeys() {
           Send as <span className="font-mono">Authorization: Bearer nds_…</span> (120 req/min). Endpoints:{" "}
           <span className="font-mono">/assets</span>, <span className="font-mono">/people</span>, <span className="font-mono">/stock</span>,{" "}
           <span className="font-mono">/licenses</span>, <span className="font-mono">/contracts</span>, <span className="font-mono">/locations</span>,{" "}
-          <span className="font-mono">/categories</span>.
+          <span className="font-mono">/categories</span>, and <span className="font-mono">POST /discovery/network</span>.
         </p>
         <TableFrame>
           <Table>

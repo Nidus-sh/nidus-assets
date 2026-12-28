@@ -1,4 +1,5 @@
 import {
+  NETWORK_SCANNER_TOKEN_PREFIX,
   canonicalAssetTag,
   isCompanySlug,
   isTicketingProvider,
@@ -656,6 +657,50 @@ function apiJson(status: number, body: unknown) {
   });
 }
 
+async function apiDiscoveryNetwork(
+  ctx: ActionCtx,
+  request: Request,
+  token: string,
+) {
+  const text = await request.text();
+  if (text.length > 256_000) return apiJson(413, { error: "Scan report is too large. Send at most 200 devices per request." });
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return apiJson(400, { error: "Send JSON." });
+  }
+  if (token.startsWith(NETWORK_SCANNER_TOKEN_PREFIX) && token.length <= 120) {
+    const auth = await ctx.runMutation(internal.networkScanners.authorizeScanner, {
+      tokenHash: await sha256Hex(new TextEncoder().encode(token)),
+    });
+    if (!auth.ok) return apiJson(auth.status, { error: auth.message });
+    const result = await ctx.runMutation(internal.networkScanners.ingestReport, {
+      tenantId: auth.tenantId,
+      scannerId: auth.scannerId,
+      scannerName: auth.scannerName,
+      ...(auth.locationName ? { locationName: auth.locationName } : {}),
+      body,
+    });
+    return apiJson(result.status, result.body);
+  }
+  if (token.startsWith("nds_") && token.length <= 100) {
+    const auth = await ctx.runMutation(internal.publicApi.authorize, {
+      keyHash: await sha256Hex(new TextEncoder().encode(token)),
+    });
+    if (!auth.ok) return apiJson(auth.status, { error: auth.message });
+    if (!auth.scopes.includes("discovery.write")) {
+      return apiJson(403, { error: "This API key needs the discovery.write scope to report network devices." });
+    }
+    const result = await ctx.runMutation(internal.networkScanners.ingestReport, {
+      tenantId: auth.tenantId,
+      body,
+    });
+    return apiJson(result.status, result.body);
+  }
+  return apiJson(401, { error: "Send a scanner token (nscan_…) or API key (nds_…) as Authorization: Bearer <token>." });
+}
+
 async function apiWrite(
   ctx: Parameters<Parameters<typeof httpAction>[0]>[0],
   request: Request,
@@ -663,14 +708,17 @@ async function apiWrite(
 ) {
   const header = request.headers.get("authorization") ?? "";
   const key = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
-  if (!key.startsWith("nds_") || key.length > 100) return apiJson(401, { error: "Send an API key as Authorization: Bearer nds_…" });
-  const auth = await ctx.runMutation(internal.publicApi.authorize, { keyHash: await sha256Hex(new TextEncoder().encode(key)) });
-  if (!auth.ok) return apiJson(auth.status, { error: auth.message });
   const url = new URL(request.url);
   const parts = apiPathParts(url.pathname);
   if (!parts) return apiJson(400, { error: "The path is not valid." });
   const [resource = "", id] = parts;
-  if (resource !== "assets") return apiJson(405, { error: "Only assets can be created or changed." });
+  if (method === "POST" && resource === "discovery" && id === "network" && parts.length === 2) {
+    return apiDiscoveryNetwork(ctx, request, key);
+  }
+  if (!key.startsWith("nds_") || key.length > 100) return apiJson(401, { error: "Send an API key as Authorization: Bearer nds_…" });
+  const auth = await ctx.runMutation(internal.publicApi.authorize, { keyHash: await sha256Hex(new TextEncoder().encode(key)) });
+  if (!auth.ok) return apiJson(auth.status, { error: auth.message });
+  if (resource !== "assets") return apiJson(405, { error: "Only assets and discovery/network accept writes." });
   const text = await request.text();
   if (text.length > 50_000) return apiJson(413, { error: "Request is too large." });
   let body: unknown;

@@ -89,11 +89,13 @@ jobs:
           pnpm --filter @itam/convex typecheck
           pnpm --filter @itam/web typecheck
           pnpm --filter @itam/mobile typecheck
+          pnpm --filter @itam/network-scanner typecheck
       - name: Test
         run: |
           pnpm --filter @itam/convex test
           pnpm --filter @itam/web test
           pnpm --filter @itam/mobile test
+          pnpm --filter @itam/network-scanner test
 
       - name: Guard dev deploy key targets dev deployment
         env:
