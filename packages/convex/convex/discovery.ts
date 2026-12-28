@@ -1,7 +1,10 @@
 import {
   assetSearchText,
   canonicalAssetTag,
+  NETWORK_DEVICE_TYPE_LABELS,
+  PULL_EXTERNAL_SOURCES,
   validateCustomFields,
+  type ExtraField,
   type FieldSpec,
 } from "@itam/shared";
 import { v } from "convex/values";
@@ -36,6 +39,7 @@ import {
   dattoDeviceUrl,
   dattoWebRemoteUrl,
   intuneDeviceUrl,
+  parseNetworkPayload,
   sampleDevices,
   suggestAssetTag,
   type DiscoveryBucket,
@@ -68,7 +72,6 @@ import { itamError } from "./lib/errors";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { discoveryDecision } from "./validators";
 import { sealSecret } from "./lib/secretBox";
-import { EXTERNAL_SOURCES } from "@itam/shared";
 import { fetchMdmDevices } from "./lib/mdmFetch";
 import { describeMdmRow, mdmRow, mdmRuntimeFromRow } from "./lib/mdmSources";
 import { entitlementFor, isMdmSource } from "./lib/mdmEntitlement";
@@ -443,15 +446,24 @@ export const queue = query({
       .take(DEVICE_CAP);
     const inThisBucket = rows.filter((row) => inBucket(row, args.bucket));
     const term = args.search?.trim().toLowerCase().slice(0, 100) ?? "";
-    const filtered = inThisBucket.filter(
-      (row) =>
-        (!args.source || row.source === args.source) &&
-        (!args.manufacturer || row.manufacturer === args.manufacturer) &&
-        (!term ||
-          [row.displayName, row.serialRaw, row.manufacturer, row.model, row.externalId].some((field) =>
-            field?.toLowerCase().includes(term),
-          )),
-    );
+    const filtered = inThisBucket.filter((row) => {
+      if (args.source && row.source !== args.source) return false;
+      if (args.manufacturer && row.manufacturer !== args.manufacturer) return false;
+      if (!term) return true;
+      const net = row.source === "network" ? parseNetworkPayload(row.payloadJson) : null;
+      return [
+        row.displayName,
+        row.serialRaw,
+        row.manufacturer,
+        row.model,
+        row.externalId,
+        net?.ipAddress,
+        net?.macAddress,
+        net?.deviceType ? NETWORK_DEVICE_TYPE_LABELS[net.deviceType] : null,
+        net?.scannerName,
+        net?.locationHint,
+      ].some((field) => field?.toLowerCase().includes(term));
+    });
     const page = filtered.slice(0, LIST_CAP);
     const candidates = [];
     for (const row of page) {
@@ -474,6 +486,7 @@ export const queue = query({
         jamf: await providerHealth(ctx, access.company, "jamf"),
         kandji: await providerHealth(ctx, access.company, "kandji"),
         google: await providerHealth(ctx, access.company, "google"),
+        network: await providerHealth(ctx, access.company, "network"),
       },
       sampleSyncAllowed: localDevBypassEnabled(),
     };
@@ -655,10 +668,17 @@ export const loadSample = mutation({
       seenAt,
       seenAssetIds,
     });
+    const network = await ingestSourceDevices(ctx, {
+      tenantId: access.company._id,
+      source: "network",
+      devices: sampleDevices("network"),
+      seenAt,
+      seenAssetIds,
+    });
     const assetsCreated = await autoApprovePending(ctx, access.company._id, seenAssetIds);
     await applyIntuneSuggestionsIfEnabled(ctx, access.company._id);
     await scheduleWarrantyLookupForAssets(ctx, access.company._id, seenAssetIds);
-    return { intune, datto, assetsCreated };
+    return { intune, datto, network, assetsCreated };
   },
 });
 
@@ -666,6 +686,12 @@ export const syncNow = mutation({
   args: { provider: providerValidator },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
+    if (args.provider === "network") {
+      throw itamError(
+        "BAD_REQUEST",
+        "Network scanners push discoveries from your local network. Run the scanner on your network to send a new scan.",
+      );
+    }
     await requireEntitlement(ctx, access.company, entitlementFor(args.provider));
     const configured = await providerIsEnabled(ctx, access.company, args.provider);
     if (!configured) {
@@ -787,7 +813,7 @@ export const syncAll = internalMutation({
   args: { providerIndex: v.optional(v.number()), cursor: v.optional(v.union(v.string(), v.null())) },
   handler: async (ctx, args): Promise<{ scheduled: number }> => {
     const index = args.providerIndex ?? 0;
-    const provider = EXTERNAL_SOURCES[index];
+    const provider = PULL_EXTERNAL_SOURCES[index];
     if (!provider) return { scheduled: 0 };
     const page = await ctx.db
       .query("integrationConfigs")
@@ -803,7 +829,7 @@ export const syncAll = internalMutation({
     }
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.discovery.syncAll, { providerIndex: index, cursor: page.continueCursor });
-    } else if (index + 1 < EXTERNAL_SOURCES.length) {
+    } else if (index + 1 < PULL_EXTERNAL_SOURCES.length) {
       await ctx.scheduler.runAfter(0, internal.discovery.syncAll, { providerIndex: index + 1, cursor: null });
     }
     return { scheduled };
@@ -819,6 +845,9 @@ export const loadRuntime = internalQuery({
     const company = await ctx.db.get(args.tenantId);
     if (!company || company.status !== "active") {
       return { ok: false as const, error: "Company was not found." };
+    }
+    if (args.provider === "network") {
+      return { ok: false as const, error: "Network scanner is a push-only source." };
     }
     if (isMdmSource(args.provider)) {
       const row = await mdmRow(ctx, company._id, args.provider);
@@ -967,6 +996,38 @@ async function publicDatto(ctx: Reader, company: Doc<"tenants">): Promise<Public
 }
 
 async function providerHealth(ctx: Reader, company: Doc<"tenants">, provider: DiscoveryProvider) {
+  if (provider === "network") {
+    const configRows = (
+      await ctx.db
+        .query("integrationConfigs")
+        .withIndex("by_company_and_provider", (q) => q.eq("tenantId", company._id).eq("provider", "network"))
+        .take(5)
+    ).sort((left, right) => right.updatedAt - left.updatedAt);
+    const config = configRows[0] ?? null;
+    const scanners = (
+      await ctx.db
+        .query("networkScanners")
+        .withIndex("by_company", (q) => q.eq("tenantId", company._id))
+        .take(50)
+    ).filter((row) => !row.revokedAt);
+    const runs = await ctx.db
+      .query("integrationSyncRuns")
+      .withIndex("by_company_provider_started", (q) => q.eq("tenantId", company._id).eq("provider", "network"))
+      .order("desc")
+      .take(1);
+    const run = runs[0] ?? null;
+    return {
+      enabled: config?.enabled ?? false,
+      configured: scanners.length > 0 || Boolean(run),
+      source: config || scanners.length > 0 ? ("database" as const) : ("unconfigured" as const),
+      problem: null as string | null,
+      lastStatus: run?.status ?? null,
+      lastStartedAt: run?.startedAt ?? null,
+      lastFinishedAt: run?.finishedAt ?? null,
+      lastError: run?.error ?? null,
+      lastStats: run?.statsJson ?? null,
+    };
+  }
   if (isMdmSource(provider)) {
     const row = await mdmRow(ctx, company._id, provider);
     const described = describeMdmRow(provider, row);
@@ -1082,6 +1143,7 @@ async function presentCandidate(ctx: Reader, row: Doc<"discoveryCandidates">) {
     }
   }
   const sourceRecord = await sourceRecordForCandidate(ctx, row);
+  const net = row.source === "network" ? parseNetworkPayload(row.payloadJson) : null;
   return {
     id: row._id,
     source: row.source,
@@ -1100,13 +1162,20 @@ async function presentCandidate(ctx: Reader, row: Doc<"discoveryCandidates">) {
     assetDeletedAt: row.assetDeletedAt ?? null,
     lastSeenAt: row.lastSeenAt,
     linkedAssetId: sourceRecord?.assetId && sourceRecord.tenantId === row.tenantId ? sourceRecord.assetId : null,
+    ipAddress: net?.ipAddress ?? null,
+    macAddress: net?.macAddress ?? null,
+    deviceType: net?.deviceType ?? null,
+    discoveryMethods: net?.discoveryMethods ?? [],
+    scannerName: net?.scannerName ?? null,
+    locationHint: net?.locationHint ?? null,
+    mdnsServices: net?.mdnsServices ?? [],
     recordKind: "external_source" as const,
   };
 }
 
 const AUTO_APPROVE_BATCH = 30;
 
-async function autoApprovePending(
+export async function autoApprovePending(
   ctx: MutationCtx,
   tenantId: Id<"tenants">,
   seenAssetIds?: Set<Id<"assets">>,
@@ -1380,6 +1449,26 @@ async function createFromCandidate(
   if (!tenets.catalog.serialOptional && !device.serialNormalized) {
     throw itamError("BAD_REQUEST", "A serial number is required for this company.");
   }
+  let locationId: Id<"locations"> | undefined;
+  let extraFields: ExtraField[] | undefined;
+  if (args.candidate.source === "network") {
+    if (args.candidate.scannerId) {
+      const scanner = await ctx.db.get(args.candidate.scannerId);
+      if (scanner && scanner.tenantId === args.companyId && scanner.locationId) {
+        const location = await ctx.db.get(scanner.locationId);
+        if (location && location.tenantId === args.companyId && !location.isArchived) {
+          locationId = location._id;
+        }
+      }
+    }
+    const net = parseNetworkPayload(args.candidate.payloadJson);
+    const fieldsList: ExtraField[] = [];
+    if (net.ipAddress) fieldsList.push({ label: "IP address", value: net.ipAddress });
+    if (net.macAddress) fieldsList.push({ label: "MAC address", value: net.macAddress });
+    if (net.deviceType) fieldsList.push({ label: "Device type", value: NETWORK_DEVICE_TYPE_LABELS[net.deviceType] });
+    if (net.locationHint) fieldsList.push({ label: "Network location", value: net.locationHint });
+    if (fieldsList.length > 0) extraFields = fieldsList;
+  }
   const assetId = await ctx.db.insert("assets", {
     tenantId: args.companyId,
     assetTag,
@@ -1388,7 +1477,9 @@ async function createFromCandidate(
     discoveryName: device.name,
     condition: "unknown",
     status: "in_stock",
+    ...(locationId ? { locationId } : {}),
     customFields: custom.values,
+    ...(extraFields ? { extraFields } : {}),
     searchText: assetSearchText(
       {
         assetTag,
@@ -1396,6 +1487,7 @@ async function createFromCandidate(
         make: device.manufacturer,
         model: device.model,
         customFields: custom.values,
+        extraFields,
       },
       device.serialRaw ? [device.serialRaw] : [],
     ),
@@ -1642,6 +1734,15 @@ async function saveProvider(
 }
 
 async function providerIsEnabled(ctx: Reader, company: Doc<"tenants">, provider: DiscoveryProvider) {
+  if (provider === "network") {
+    const rows = (
+      await ctx.db
+        .query("integrationConfigs")
+        .withIndex("by_company_and_provider", (q) => q.eq("tenantId", company._id).eq("provider", "network"))
+        .take(5)
+    ).sort((left, right) => right.updatedAt - left.updatedAt);
+    return Boolean(rows[0]?.enabled);
+  }
   if (isMdmSource(provider)) {
     const row = await mdmRow(ctx, company._id, provider);
     return Boolean(row?.enabled && mdmRuntimeFromRow(provider, row));

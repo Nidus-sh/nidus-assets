@@ -573,6 +573,7 @@ export default defineSchema({
     assetId: v.optional(v.id("assets")),
     source: externalSource,
     externalId: v.string(),
+    scannerId: v.optional(v.id("networkScanners")),
     payloadJson: v.string(),
     lastSeenAt: v.number(),
     absentSince: v.optional(v.number()),
@@ -1042,6 +1043,7 @@ export default defineSchema({
     tenantId: v.id("tenants"),
     source: externalSource,
     externalId: v.string(),
+    scannerId: v.optional(v.id("networkScanners")),
     serialNormalized: v.optional(v.string()),
     proposedAssetId: v.optional(v.id("assets")),
     status: discoveryStatus,
@@ -1901,6 +1903,27 @@ export default defineSchema({
   })
     .index("by_company_provider_started", ["tenantId", "provider", "startedAt"])
     .index("by_status", ["status"]),
+
+  /** Customer-run LAN scanners (#157) pushing unmanaged devices over the API. */
+  networkScanners: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    locationId: v.optional(v.id("locations")),
+    subnets: v.optional(v.array(v.string())),
+    tokenPrefix: v.string(),
+    tokenHash: v.string(),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    revokedAt: v.optional(v.number()),
+    lastSeenAt: v.optional(v.number()),
+    lastScannerVersion: v.optional(v.string()),
+    lastReportStatsJson: v.optional(v.string()),
+    lastError: v.optional(v.string()),
+    rateWindowStart: v.optional(v.number()),
+    rateWindowCount: v.optional(v.number()),
+  })
+    .index("by_company", ["tenantId"])
+    .index("by_hash", ["tokenHash"]),
 
   attachments: defineTable({
     tenantId: v.id("tenants"),

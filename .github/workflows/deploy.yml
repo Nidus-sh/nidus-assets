@@ -71,18 +71,20 @@ jobs:
         # Ignored advisories and why: package.json pnpm.auditConfig and DECISIONS.md.
         run: pnpm audit --prod --audit-level high
 
-      - name: Typecheck (shared, convex, web, mobile)
+      - name: Typecheck (shared, convex, web, mobile, network-scanner)
         run: |
           pnpm --filter @itam/shared typecheck
           pnpm --filter @itam/convex typecheck
           pnpm --filter @itam/web typecheck
           pnpm --filter @itam/mobile typecheck
+          pnpm --filter @itam/network-scanner typecheck
 
-      - name: Test (convex, web, mobile)
+      - name: Test (convex, web, mobile, network-scanner)
         run: |
           pnpm --filter @itam/convex test
           pnpm --filter @itam/web test
           pnpm --filter @itam/mobile test
+          pnpm --filter @itam/network-scanner test
 
   deploy-convex:
     name: Deploy Convex prod

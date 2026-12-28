@@ -1,5 +1,6 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
+import { NETWORK_DEVICE_TYPE_LABELS, NETWORK_DISCOVERY_METHOD_LABELS } from "@itam/shared";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { ActionRow, FormScreen, InfoRow, Loading, Message, NavRow, Section } from "~/components/ui";
 import { useLive, useMutation, useRun } from "~/lib/data";
@@ -36,6 +37,17 @@ export default function DiscoveryDeviceScreen() {
           {device.manufacturer ? <InfoRow label="Manufacturer" value={device.manufacturer} /> : null}
           {device.model ? <InfoRow label="Model" value={device.model} /> : null}
           {device.serialRaw ? <InfoRow label="Serial" value={device.serialRaw} /> : null}
+          {device.deviceType ? <InfoRow label="Device type" value={NETWORK_DEVICE_TYPE_LABELS[device.deviceType]} /> : null}
+          {device.ipAddress ? <InfoRow label="IP address" value={device.ipAddress} /> : null}
+          {device.macAddress ? <InfoRow label="MAC address" value={device.macAddress} /> : null}
+          {device.discoveryMethods?.length ? (
+            <InfoRow
+              label="Found via"
+              value={device.discoveryMethods.map((m) => NETWORK_DISCOVERY_METHOD_LABELS[m]).join(" + ")}
+            />
+          ) : null}
+          {device.scannerName ? <InfoRow label="Scanner" value={device.scannerName} /> : null}
+          {device.locationHint ? <InfoRow label="Network location" value={device.locationHint} /> : null}
           <InfoRow label="Last seen" value={relativeTime(device.lastSeenAt)} />
           {device.absentSince ? <InfoRow label="Missing since" value={formatDate(device.absentSince)} /> : null}
         </Section>

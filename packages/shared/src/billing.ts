@@ -106,7 +106,7 @@ export const ADDONS: Record<AddonKey, { label: string; description: string; enti
   },
   datto: {
     label: "Device management",
-    description: "Device discovery from Datto RMM, Jamf Pro, Kandji and Google Workspace (ChromeOS devices).",
+    description: "Device discovery from Datto RMM, Jamf Pro, Kandji, Google Workspace (ChromeOS devices), and network scanners.",
     entitlements: ["datto"],
   },
   freshdesk: {

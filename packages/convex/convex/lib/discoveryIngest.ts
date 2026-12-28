@@ -35,6 +35,9 @@ export async function ingestSourceDevices(
     devices: SourceDevice[];
     seenAt: number;
     seenAssetIds?: Set<Id<"assets">>;
+    scannerId?: Id<"networkScanners">;
+    /** Set false for partial/incremental pushes so unseen devices are not flagged absent. */
+    markMissing?: boolean;
   },
 ): Promise<IngestStats> {
   const company = await ctx.db.get(args.tenantId);
@@ -56,7 +59,7 @@ export async function ingestSourceDevices(
   const touchedAssets = new Set<string>();
 
   for (const device of incoming.values()) {
-    const outcome = await upsertDevice(ctx, args.tenantId, args.source, device, args.seenAt);
+    const outcome = await upsertDevice(ctx, args.tenantId, args.source, device, args.seenAt, args.scannerId);
     upserted += 1;
     if (outcome.status === "conflict") {
       conflicts += 1;
@@ -70,7 +73,10 @@ export async function ingestSourceDevices(
     }
   }
 
-  const flaggedAbsent = await flagMissing(ctx, args.tenantId, args.source, incoming, args.seenAt, touchedAssets);
+  const flaggedAbsent =
+    args.markMissing === false
+      ? 0
+      : await flagMissing(ctx, args.tenantId, args.source, incoming, args.seenAt, touchedAssets, args.scannerId);
   for (const assetId of touchedAssets) {
     await refreshAssetAbsence(ctx, args.tenantId, assetId as Id<"assets">);
   }
@@ -92,6 +98,7 @@ async function upsertDevice(
   source: DiscoveryProvider,
   device: NormalizedDevice,
   seenAt: number,
+  scannerId?: Id<"networkScanners">,
 ) {
   const sourceRecord = await findSourceRecord(ctx, tenantId, source, device.externalId);
   if (source === "intune" && sourceRecord?.assetId) {
@@ -137,6 +144,7 @@ async function upsertDevice(
     payloadJson,
     lastSeenAt: seenAt,
     absentSince: undefined,
+    ...(scannerId ? { scannerId } : {}),
   };
   if (existing) {
     await ctx.db.patch(existing._id, patch);
@@ -155,12 +163,14 @@ async function upsertDevice(
       payloadJson,
       lastSeenAt: seenAt,
       absentSince: undefined,
+      ...(scannerId ? { scannerId } : {}),
     });
   } else {
     await ctx.db.insert("assetSourceRecords", {
       tenantId,
       source,
       externalId: device.externalId,
+      ...(scannerId ? { scannerId } : {}),
       payloadJson,
       lastSeenAt: seenAt,
     });
@@ -272,6 +282,7 @@ async function flagMissing(
   incoming: Map<string, NormalizedDevice>,
   seenAt: number,
   touchedAssets: Set<string>,
+  scannerId?: Id<"networkScanners">,
 ) {
   let flagged = 0;
   const candidates = await ctx.db
@@ -279,6 +290,9 @@ async function flagMissing(
     .withIndex("by_company_source_external", (q) => q.eq("tenantId", tenantId).eq("source", source))
     .take(DISCOVERY_DEVICE_CAP);
   for (const candidate of candidates) {
+    if (scannerId && candidate.scannerId !== scannerId) {
+      continue;
+    }
     if (incoming.has(candidate.externalId) || candidate.absentSince) {
       continue;
     }
@@ -290,6 +304,9 @@ async function flagMissing(
     .withIndex("by_company_source_external", (q) => q.eq("tenantId", tenantId).eq("source", source))
     .take(DISCOVERY_DEVICE_CAP);
   for (const record of records) {
+    if (scannerId && record.scannerId !== scannerId) {
+      continue;
+    }
     if (incoming.has(record.externalId)) {
       if (record.assetId) {
         touchedAssets.add(record.assetId);

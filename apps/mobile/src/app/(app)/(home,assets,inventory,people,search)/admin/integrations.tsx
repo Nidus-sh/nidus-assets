@@ -1,9 +1,11 @@
 import { api } from "@itam/convex/api";
+import type { Id } from "@itam/convex/dataModel";
 import { TICKETING_PROVIDER_META, type MdmSource, type TicketingProvider } from "@itam/shared";
 import { Picker, Switch } from "@expo/ui";
 import * as Clipboard from "expo-clipboard";
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
+import { Alert } from "react-native";
 import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, Loading, Message, Note, RouteError, Section, SectionFooter } from "~/components/ui";
 import { errorMessage, useAction, useLive, useMutation } from "~/lib/data";
 import { formatDateTime } from "~/lib/format";
@@ -414,16 +416,206 @@ function TicketingIntegrationsSection({
   );
 }
 
+type NetworkScannerRow = {
+  id: Id<"networkScanners">;
+  name: string;
+  locationName: string | null;
+  subnets: string[];
+  tokenPrefix: string;
+  lastSeenAt: number | null;
+  lastScannerVersion: string | null;
+  lastReportStats: { seen: number; assetsLinked: number } | null;
+};
+
+function NetworkScannerSection({
+  enabled,
+  entitled,
+  scanners,
+  siteUrl,
+  onToggle,
+  onCreate,
+  onRevoke,
+}: {
+  enabled: boolean;
+  entitled: boolean;
+  scanners: readonly NetworkScannerRow[];
+  siteUrl: string;
+  onToggle: (next: boolean) => Promise<void>;
+  onCreate: (name: string, subnets: string[]) => Promise<{ token: string }>;
+  onRevoke: (scannerId: Id<"networkScanners">) => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [subnets, setSubnets] = useState("");
+  const [issuedToken, setIssuedToken] = useState<string | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const pushUrl = buildEndpointUrl(siteUrl, "/api/v1/discovery/network");
+
+  return (
+    <Section title="Network scanner">
+      {!entitled ? (
+        <SectionFooter>
+          <Note>Comes with the Device management add-on or the Business plan.</Note>
+        </SectionFooter>
+      ) : (
+        <>
+          <Switch
+            label="Accept network scanner reports"
+            value={enabled}
+            onValueChange={(next) =>
+              void (async () => {
+                setBusy(true);
+                setError(null);
+                setNotice(null);
+                try {
+                  await onToggle(next);
+                  setNotice(next ? "Network scanner turned on." : "Network scanner turned off.");
+                } catch (caught) {
+                  setError(errorMessage(caught));
+                } finally {
+                  setBusy(false);
+                }
+              })()
+            }
+          />
+          {scanners.map((scanner) => (
+            <ActionRow
+              key={scanner.id}
+              label={`${scanner.name} (${scanner.tokenPrefix}…)`}
+              destructive
+              disabled={busy}
+              onPress={() =>
+                Alert.alert(
+                  `Revoke ${scanner.name}?`,
+                  `${[
+                    scanner.locationName,
+                    scanner.subnets.length ? scanner.subnets.join(", ") : null,
+                    scanner.lastSeenAt ? `Last scan ${formatDateTime(scanner.lastSeenAt)}` : "Waiting for first scan",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}\n\nRevoking stops this token immediately.`,
+                  [
+                    { text: "Cancel", style: "cancel" },
+                    {
+                      text: "Revoke",
+                      style: "destructive",
+                      onPress: () =>
+                        void (async () => {
+                          setBusy(true);
+                          setError(null);
+                          setNotice(null);
+                          try {
+                            await onRevoke(scanner.id);
+                            setNotice(`${scanner.name} revoked.`);
+                          } catch (caught) {
+                            setError(errorMessage(caught));
+                          } finally {
+                            setBusy(false);
+                          }
+                        })(),
+                    },
+                  ],
+                )
+              }
+            />
+          ))}
+          <Field
+            key={`net-name-${formKey}`}
+            label="New scanner name"
+            placeholder="HQ Office"
+            defaultValue={name}
+            onChangeText={setName}
+          />
+          <Field
+            key={`net-subnets-${formKey}`}
+            label="Subnets (optional)"
+            placeholder="10.0.10.0/24, 192.168.1.0/24"
+            defaultValue={subnets}
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={setSubnets}
+          />
+          <ActionRow
+            label={busy ? "Creating…" : "Add network scanner"}
+            disabled={busy || !name.trim()}
+            onPress={() =>
+              void (async () => {
+                setBusy(true);
+                setError(null);
+                setNotice(null);
+                try {
+                  const list = subnets
+                    .split(/[,\n]+/)
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                  const res = await onCreate(name.trim(), list);
+                  setIssuedToken(res.token);
+                  setName("");
+                  setSubnets("");
+                  setFormKey((k) => k + 1);
+                  setNotice("Scanner created. Copy the token now — it is shown once.");
+                } catch (caught) {
+                  setError(errorMessage(caught));
+                } finally {
+                  setBusy(false);
+                }
+              })()
+            }
+          />
+          {issuedToken ? (
+            <ActionRow
+              icon="key"
+              label="Copy new scanner token"
+              onPress={() =>
+                void (async () => {
+                  await Clipboard.setStringAsync(issuedToken);
+                  setNotice("Scanner token copied.");
+                })()
+              }
+            />
+          ) : null}
+          {pushUrl ? (
+            <ActionRow
+              icon="link"
+              label="Copy push API URL"
+              onPress={() =>
+                void (async () => {
+                  await Clipboard.setStringAsync(pushUrl);
+                  setNotice("Push API URL copied.");
+                })()
+              }
+            />
+          ) : null}
+          <SectionFooter>
+            <Note tone={error ? "danger" : "secondary"}>
+              {error ??
+                notice ??
+                "Run the Nidus network scanner on your LAN (ARP, SNMP, mDNS) to find printers, switches, APs, cameras, and IoT. Tap a scanner above to inspect or revoke it."}
+            </Note>
+          </SectionFooter>
+        </>
+      )}
+    </Section>
+  );
+}
+
 export default function AdminIntegrationsScreen() {
   const session = useSession();
   const discovery = useLive(api.discovery.getSettings, {});
   const deviceSources = useLive(api.deviceSources.getSettings, {});
+  const networkScanner = useLive(api.networkScanners.getSettings, {});
   const ticketing = useLive(api.support.listProviderSettings, {});
 
   const updateIntune = useMutation(api.discovery.updateIntune);
   const updateDatto = useMutation(api.discovery.updateDatto);
   const syncDiscovery = useMutation(api.discovery.syncNow);
   const saveDeviceSource = useMutation(api.deviceSources.saveSettings);
+  const setNetworkEnabled = useMutation(api.networkScanners.setEnabled);
+  const createNetworkScanner = useMutation(api.networkScanners.createScanner);
+  const revokeNetworkScanner = useMutation(api.networkScanners.revokeScanner);
   const saveTicketing = useMutation(api.support.saveProviderSettings);
   const testTicketing = useAction(api.support.testProviderConnection);
   const syncTicketing = useMutation(api.support.syncProviderNow);
@@ -623,6 +815,24 @@ export default function AdminIntegrationsScreen() {
             }}
           />
         ))}
+
+        {networkScanner.status === "ready" ? (
+          <NetworkScannerSection
+            enabled={networkScanner.data.enabled}
+            entitled={networkScanner.data.entitled}
+            scanners={networkScanner.data.scanners}
+            siteUrl={session.backend.siteUrl}
+            onToggle={async (next) => {
+              await setNetworkEnabled({ enabled: next });
+            }}
+            onCreate={async (name, subnets) =>
+              await createNetworkScanner({ name, ...(subnets.length > 0 ? { subnets } : {}) })
+            }
+            onRevoke={async (scannerId) => {
+              await revokeNetworkScanner({ scannerId });
+            }}
+          />
+        ) : null}
 
         {ticketing.status === "ready" ? (
           <TicketingIntegrationsSection

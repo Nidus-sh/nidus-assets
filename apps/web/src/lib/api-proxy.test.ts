@@ -39,6 +39,29 @@ test("forwardPublicApi returns 503 when siteUrl is missing and 413 on oversized 
     { siteUrl: "https://example.convex.site", getProof: async () => "proof" },
   );
   assert.equal(oversized.status, 413);
+
+  const networkBatchOk = await forwardPublicApi(
+    new Request("https://nidus.sh/api/v1/discovery/network", {
+      method: "POST",
+      headers: { authorization: "Bearer nscan_demo" },
+      body: "x".repeat(80_000),
+    }),
+    {
+      siteUrl: "https://example.convex.site",
+      getProof: async () => "proof",
+      fetchImpl: (async () => new Response(JSON.stringify({ ok: true }), { status: 200 })) as typeof fetch,
+    },
+  );
+  assert.equal(networkBatchOk.status, 200);
+
+  const networkBatchTooBig = await forwardPublicApi(
+    new Request("https://nidus.sh/api/v1/discovery/network", {
+      method: "POST",
+      body: "x".repeat(256_001),
+    }),
+    { siteUrl: "https://example.convex.site", getProof: async () => "proof" },
+  );
+  assert.equal(networkBatchTooBig.status, 413);
 });
 
 test("forwardPublicApi strips cookies, attaches proof + IP + authorization, and sets no-store/noindex", async () => {

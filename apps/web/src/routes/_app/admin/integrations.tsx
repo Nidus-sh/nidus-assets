@@ -13,6 +13,7 @@ import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { BlockSkeleton, PageSkeleton } from "~/components/loading";
 import { MdmSourceForm } from "~/components/mdm-source-form";
+import { NetworkScannerForm } from "~/components/network-scanner-form";
 import { OptionSelect } from "~/components/option-select";
 import { Page, PageHeader } from "~/components/page-kit";
 import { SettingsActions, SettingsSection } from "~/components/settings-section";
@@ -96,6 +97,7 @@ function IntegrationsPage() {
   const settings = useQuery(api.discovery.getSettings, allowed ? {} : "skip");
   const ticketing = useQuery(api.support.listProviderSettings, allowed ? {} : "skip");
   const sources = useQuery(api.deviceSources.getSettings, allowed ? {} : "skip");
+  const networkScanner = useQuery(api.networkScanners.getSettings, allowed ? {} : "skip");
   const warranty = useQuery(api.warranty.getSettings, allowed ? {} : "skip");
 
   if (access === undefined || (allowed && (settings === undefined || ticketing === undefined))) {
@@ -122,7 +124,8 @@ function IntegrationsPage() {
   const discoveryActive =
     (settings.intune.enabled && intuneConfigured ? 1 : 0) +
     (settings.datto.enabled && dattoConfigured ? 1 : 0) +
-    mdmList.filter((source) => source.enabled && source.secretConfigured).length;
+    mdmList.filter((source) => source.enabled && source.secretConfigured).length +
+    (networkScanner?.enabled && networkScanner.scanners.length > 0 ? 1 : 0);
   const ticketingActive = ticketing.providers.filter(
     (provider) => provider.enabled && providerCredentialsReady(provider.provider, provider.secretsConfigured),
   ).length;
@@ -214,6 +217,28 @@ function IntegrationsPage() {
                   <MdmSourceForm embedded settings={source} />
                 </IntegrationRow>
               ))
+            )}
+            {networkScanner === undefined ? (
+              <div className="p-5">
+                <BlockSkeleton bordered={false} lines={2} label="Loading network scanners…" />
+              </div>
+            ) : (
+              <IntegrationRow
+                title="Network scanner"
+                summary={
+                  networkScanner.scanners.length > 0
+                    ? `${networkScanner.scanners.length} ${networkScanner.scanners.length === 1 ? "scanner" : "scanners"} · ARP, SNMP, and mDNS for unmanaged devices`
+                    : "Scan local subnets for printers, switches, access points, cameras, and IoT"
+                }
+                status={statusFor({
+                  enabled: networkScanner.enabled,
+                  configured: networkScanner.scanners.length > 0,
+                  problem: null,
+                })}
+                addonBadge={!networkScanner.entitled ? "Needs the Device management add-on" : null}
+              >
+                <NetworkScannerForm settings={networkScanner} />
+              </IntegrationRow>
             )}
           </SettingsSection>
         </TabsContent>

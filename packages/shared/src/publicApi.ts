@@ -22,6 +22,7 @@ export const API_SCOPES = [
   "contracts.read",
   "contracts.write",
   "loaners.read",
+  "discovery.write",
 ] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 
@@ -40,6 +41,7 @@ export const API_SCOPE_LABELS: Record<ApiScope, string> = {
   "contracts.read": "Read contracts",
   "contracts.write": "Create contracts",
   "loaners.read": "Read loaners & active loans",
+  "discovery.write": "Report discovered network devices",
 };
 
 export const API_READ_SCOPES: readonly ApiScope[] = API_SCOPES.filter((scope) => scope.endsWith(".read"));

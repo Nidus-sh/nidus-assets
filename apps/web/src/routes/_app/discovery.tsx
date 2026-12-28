@@ -2,7 +2,16 @@ import { api } from "@itam/convex/api";
 import { SaasDiscovery } from "~/components/saas-discovery";
 import { useScoped } from "~/components/scope-notice";
 import { useMyAccess } from "~/components/access-gate";
-import { readConvexError, EXTERNAL_SOURCES, EXTERNAL_SOURCE_LABELS, type ExternalSource } from "@itam/shared";
+import {
+  readConvexError,
+  EXTERNAL_SOURCES,
+  EXTERNAL_SOURCE_LABELS,
+  NETWORK_DEVICE_TYPE_LABELS,
+  NETWORK_DISCOVERY_METHOD_LABELS,
+  PULL_EXTERNAL_SOURCES,
+  type ExternalSource,
+  type PullExternalSource,
+} from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useRef, useState, type ReactNode } from "react";
@@ -168,8 +177,11 @@ function DiscoveryQueue({
   );
 
   const scoped = useScoped();
-  // Only sources that are turned on and fully set up get a sync button and a status tile.
+  // Only sources that are turned on and fully set up get a status tile; pull sources also get a Sync button.
   const activeSources = EXTERNAL_SOURCES.filter((source) => queue.health[source].enabled && queue.health[source].configured);
+  const pullActiveSources = activeSources.filter((source): source is PullExternalSource =>
+    (PULL_EXTERNAL_SOURCES as readonly string[]).includes(source),
+  );
   const totalDevices = Object.values(queue.counts).reduce((sum, count) => sum + count, 0);
   const triggerLoadSample = () => {
     void loadSample({})
@@ -178,7 +190,7 @@ function DiscoveryQueue({
   };
   const syncButtons = canAdmin ? (
     <>
-      {activeSources.map((source) => (
+      {pullActiveSources.map((source) => (
         <Tip key={source} label={`Fetch devices from ${EXTERNAL_SOURCE_LABELS[source]} now instead of waiting for the hourly sync`}>
           <Button
             type="button"
@@ -203,7 +215,7 @@ function DiscoveryQueue({
     <Page>
       <PageHeader
         title="Discovery"
-        description="Devices reported by your MDM and RMM tools. Nothing becomes an asset until someone approves it."
+        description="Devices reported by your MDM, RMM, and LAN network scanners. Nothing becomes an asset until someone approves it."
         actions={
           <>
             {!scoped ? (
@@ -249,7 +261,12 @@ function DiscoveryQueue({
           active={bucket === "conflict"}
         />
         {activeSources.map((source) => (
-          <HealthTile key={source} title={EXTERNAL_SOURCE_LABELS[source]} health={queue.health[source]} />
+          <HealthTile
+            key={source}
+            title={EXTERNAL_SOURCE_LABELS[source]}
+            health={queue.health[source]}
+            pushSource={source === "network"}
+          />
         ))}
       </StatGrid>
 
@@ -290,7 +307,7 @@ function DiscoveryQueue({
           <SearchInput
             value={filters.search}
             onChange={(search) => onFilters({ ...filters, search })}
-            placeholder="Search name, serial, make, or model"
+            placeholder="Search name, serial, IP, MAC, or model"
           />
           <FilterSelect
             ariaLabel="Source"
@@ -350,10 +367,30 @@ function DiscoveryQueue({
                 queue.candidates.map((candidate) => (
                   <TableRow key={candidate.id}>
                     <TableCell>
-                      <div className="font-medium">{candidate.displayName}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                        <span>{candidate.displayName}</span>
+                        {candidate.deviceType ? (
+                          <ToneBadge tone="neutral">{NETWORK_DEVICE_TYPE_LABELS[candidate.deviceType]}</ToneBadge>
+                        ) : null}
+                      </div>
                       <div className="text-xs text-muted-foreground">
                         {[candidate.manufacturer, candidate.model].filter(Boolean).join(" ") || "No model"}
                       </div>
+                      {candidate.ipAddress || candidate.macAddress || candidate.scannerName || candidate.locationHint ? (
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                          {candidate.ipAddress ? <span className="font-mono">{candidate.ipAddress}</span> : null}
+                          {candidate.macAddress ? <span className="font-mono">{candidate.macAddress}</span> : null}
+                          {candidate.discoveryMethods?.length ? (
+                            <span>
+                              {candidate.discoveryMethods
+                                .map((m) => NETWORK_DISCOVERY_METHOD_LABELS[m])
+                                .join(" + ")}
+                            </span>
+                          ) : null}
+                          {candidate.scannerName ? <span>{candidate.scannerName}</span> : null}
+                          {candidate.locationHint ? <span>{candidate.locationHint}</span> : null}
+                        </div>
+                      ) : null}
                     </TableCell>
                     <TableCell className="hidden font-mono text-xs md:table-cell">{candidate.serialRaw ?? "—"}</TableCell>
                     <TableCell className="hidden sm:table-cell">
@@ -679,6 +716,7 @@ function CandidateActions({
 function HealthTile({
   title,
   health,
+  pushSource = false,
 }: {
   title: string;
   health: {
@@ -690,6 +728,7 @@ function HealthTile({
     lastFinishedAt: number | null;
     lastError: string | null;
   };
+  pushSource?: boolean;
 }) {
   const failed = health.lastStatus === "failed" || Boolean(health.problem);
   const value = !health.configured
@@ -702,13 +741,19 @@ function HealthTile({
           ? "Syncing"
           : health.lastStatus === "succeeded"
             ? "Healthy"
-            : "No sync yet";
+            : pushSource
+              ? "Listening"
+              : "No sync yet";
   return (
     <StatTile
       label={title}
       value={<span className="text-lg">{value}</span>}
       tone={failed ? "bad" : health.lastStatus === "succeeded" && health.enabled ? "good" : undefined}
-      hint={health.lastFinishedAt ? `Last sync ${formatTime(health.lastFinishedAt)}` : sourceLabel(health.source)}
+      hint={
+        health.lastFinishedAt
+          ? `${pushSource ? "Last scan" : "Last sync"} ${formatTime(health.lastFinishedAt)}`
+          : sourceLabel(health.source)
+      }
     />
   );
 }

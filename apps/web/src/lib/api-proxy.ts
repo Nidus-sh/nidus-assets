@@ -32,7 +32,8 @@ export async function forwardPublicApi(request: Request, deps: ProxyDeps): Promi
   }
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
-  const body = method === "GET" ? undefined : await readLimitedText(request, 50_000);
+  const maxBytes = method === "POST" && url.pathname.replace(/\/+$/, "") === "/api/v1/discovery/network" ? 256_000 : 50_000;
+  const body = method === "GET" ? undefined : await readLimitedText(request, maxBytes);
   if (body === null) {
     return new Response(JSON.stringify({ error: "Request is too large." }), {
       status: 413,

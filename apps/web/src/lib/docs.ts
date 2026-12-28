@@ -861,7 +861,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     group: "data",
     title: "Device and SaaS discovery",
     summary:
-      "Review devices from Intune, Datto, Jamf, Kandji or Google Workspace. Discover SaaS apps in Microsoft Entra and match them to software licenses.",
+      "Review devices from Intune, Datto, Jamf, Kandji, Google Workspace, or your own LAN network scanners. Discover SaaS apps in Microsoft Entra and match them to software licenses.",
     sections: [
       {
         id: "how",
@@ -875,6 +875,21 @@ export const DOC_PAGES: readonly DocPage[] = [
             "A new device can be approved as a new asset, named and tagged after its device name.",
             "Two matches, no serial, or a field that disagrees stays in the queue for a person to decide.",
             "**Ignore** hides a device you don't track.",
+          ),
+        ],
+      },
+      {
+        id: "network-scanning",
+        heading: "Network scanning for unmanaged devices",
+        blocks: [
+          p(
+            "Find gear that no MDM manages — printers, switches, access points, firewalls, IP cameras, UPS units, NAS appliances, VoIP phones, and IoT devices — by running the small Nidus network scanner inside your LAN.",
+          ),
+          list(
+            "Open **Administration → Integrations → Device discovery → Network scanner**, turn it on, and click **Add scanner** for each office or VLAN. Copy the one-time `nscan_…` token.",
+            "Run the scanner with Node 22+ or Docker (`--network host`). It discovers devices via **ARP**, **mDNS**, and **SNMP v1/v2c** (Printer-MIB, Entity-MIB, MIB-2) and pushes batches to `POST /api/v1/discovery/network`.",
+            "Devices land in the same **Discovery** queue with IP address, MAC address, device type, and discovery method. Approving a new device automatically copies its IP, MAC, and scanner site location onto the asset.",
+            "Each scanner tracks its own missing devices independently, so multi-office scanners never mark another site's equipment absent.",
           ),
         ],
       },
@@ -1503,6 +1518,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "`GET /api/v1/people`, `/users`, `/stock`, `/licenses`, `/contracts`, `/categories`, `/models`, and `/locations` return active values in `customFields`. Stock also returns `categoryFields`. User accounts use the people read scope. Categories, models, and locations use the assets read scope.",
             "Lists take `?limit=` (up to 200) and return `nextCursor`; pass it back as `?cursor=`. `?archived=true` lists archived records.",
             "With **Create and update assets**, `POST /api/v1/assets` creates an asset (`assetTag`, `name`, `category` by name, optional `serials`, `location`, `status`, `purchaseDate`, `warrantyExpires`, `ownership` (`owned`, `leased`, `rented` or `vendor_managed`), `customFields`) and `PATCH /api/v1/assets/{tag}` changes only the fields you send. The same rules as the app apply, and changes are logged as the admin who created the key.",
+            "With **Report discovered network devices** (`discovery.write`), `POST /api/v1/discovery/network` accepts up to 200 discovered devices (`devices[]` with `ipAddress`, `macAddress`, `serial`, `name`, `manufacturer`, `model`, `deviceType`, `discoveryMethods`, `locationHint`) from custom scripts or monitoring tools, in addition to dedicated `nscan_…` scanner tokens.",
             "Keys are limited to 120 requests a minute. Revoke a key at any time.",
           ),
         ],
@@ -1569,7 +1585,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Add-ons",
         blocks: [
           p(
-            "On Free, Starter, and Team you can add **Microsoft Entra** (single sign-on, directory sync, and Intune discovery, together), **Device management** (Datto RMM, Jamf Pro, Kandji, and Google Workspace ChromeOS devices), and **Ticketing** (Freshdesk, HaloPSA, ConnectWise, Autotask, Zendesk, and Jira Service Management) for $20 a month or $200 a year each. Business and Enterprise include all three.",
+            "On Free, Starter, and Team you can add **Microsoft Entra** (single sign-on, directory sync, and Intune discovery, together), **Device management** (Datto RMM, Jamf Pro, Kandji, Google Workspace ChromeOS devices, and LAN network scanners), and **Ticketing** (Freshdesk, HaloPSA, ConnectWise, Autotask, Zendesk, and Jira Service Management) for $20 a month or $200 a year each. Business and Enterprise include all three.",
           ),
           note("Without an add-on its settings stay saved, but nothing syncs and its pages are hidden. Turn it back on and it picks up where it left off."),
         ],
