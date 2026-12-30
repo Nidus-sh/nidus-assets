@@ -20,6 +20,7 @@ export default function AdminAiScreen() {
   const [invoiceReading, setInvoiceReading] = useState(false);
   const [contractReading, setContractReading] = useState(false);
   const [saasSavings, setSaasSavings] = useState(false);
+  const [assetPhotoReading, setAssetPhotoReading] = useState(false);
   const [provider, setProvider] = useState<AiProvider>("anthropic");
   const [model, setModel] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -37,6 +38,7 @@ export default function AdminAiScreen() {
     setInvoiceReading(row.invoiceReading);
     setContractReading(row.contractReading);
     setSaasSavings(row.saasSavings);
+    setAssetPhotoReading(row.assetPhotoReading);
     setProvider(row.provider);
     setModel(row.model ?? "");
     setApiKey("");
@@ -64,7 +66,7 @@ export default function AdminAiScreen() {
   const savedKeyFits = row.keyProvider === provider && row.keyLast4;
   const canTest =
     row.enabled &&
-    (invoiceReading || contractReading || saasSavings || askNidus) &&
+    (invoiceReading || contractReading || saasSavings || assetPhotoReading || askNidus) &&
     provider === row.provider &&
     !apiKey.trim() &&
     model.trim() === (row.model ?? "");
@@ -78,6 +80,7 @@ export default function AdminAiScreen() {
         invoiceReading,
         contractReading,
         saasSavings,
+        assetPhotoReading,
         askNidus,
         provider,
         model: model.trim() || null,
@@ -111,7 +114,7 @@ export default function AdminAiScreen() {
   function confirmRemoveKey() {
     Alert.alert(
       "Remove saved AI key?",
-      "This removes the saved API key and turns off GUS, invoice reading, contract reading, and SaaS overlap review for this company.",
+      "This removes the saved API key and turns off GUS, invoice reading, contract reading, SaaS overlap review, and equipment photo reading for this company.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -154,9 +157,10 @@ export default function AdminAiScreen() {
           <Switch label="Read invoices with AI" value={invoiceReading} onValueChange={setInvoiceReading} />
           <Switch label="Read contracts with AI" value={contractReading} onValueChange={setContractReading} />
           <Switch label="Analyze SaaS overlap & savings (AI)" value={saasSavings} onValueChange={setSaasSavings} />
+          <Switch label="Read equipment & label photos (AI)" value={assetPhotoReading} onValueChange={setAssetPhotoReading} />
           <SectionFooter>
             <Note>
-              Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. SaaS overlap review sends anonymized license and Entra app summaries (no employee names or emails). GUS keeps matching records in Nidus.
+              Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. Equipment photo reading sends the photo and asset category names. SaaS overlap review sends anonymized license and Entra app summaries (no employee names or emails). GUS keeps matching records in Nidus.
             </Note>
           </SectionFooter>
         </Section>

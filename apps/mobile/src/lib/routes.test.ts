@@ -15,6 +15,7 @@ describe("linkTarget", () => {
   it("maps record detail and query-bearing paths to in-app routes", () => {
     expect(linkTarget("/assets/a123")).toEqual({ kind: "route", href: routes.asset("a123") });
     expect(linkTarget("/asset/a123")).toEqual({ kind: "route", href: routes.asset("a123") });
+    expect(linkTarget("/assets/new?photo=1")).toEqual({ kind: "route", href: routes.newAsset({ photo: "1" }) });
     expect(linkTarget("/inventory/s9")).toEqual({ kind: "route", href: routes.stock("s9") });
     expect(linkTarget("/locations/l4")).toEqual({ kind: "route", href: routes.location("l4") });
     expect(linkTarget("/people/u7")).toEqual({ kind: "route", href: routes.person("u7") });

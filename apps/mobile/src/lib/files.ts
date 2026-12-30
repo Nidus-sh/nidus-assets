@@ -21,14 +21,21 @@ export async function uploadToSignedUrl(uploadUrl: string, fileUri: string, cont
   return stored.storageId;
 }
 
-/** Longest side at most 1600 px as JPEG (matches web photo uploads), so uploads stay small. */
-export async function preparePhoto(uri: string, width?: number, height?: number) {
+/** Resizes a photo as JPEG (default 1600 px / 0.72, or higher for label reading), so uploads stay small and sharp. */
+export async function preparePhoto(
+  uri: string,
+  width?: number,
+  height?: number,
+  options?: { maxEdge?: number; quality?: number },
+) {
+  const maxEdge = options?.maxEdge ?? 1600;
+  const quality = options?.quality ?? 0.72;
   const longest = Math.max(width ?? 0, height ?? 0);
   const context = ImageManipulator.manipulate(uri);
-  if (longest > 1600) {
-    context.resize(width && height && width >= height ? { width: 1600 } : { height: 1600 });
+  if (longest > maxEdge) {
+    context.resize(width && height && width >= height ? { width: maxEdge } : { height: maxEdge });
   }
   const image = await context.renderAsync();
-  const saved = await image.saveAsync({ compress: 0.72, format: SaveFormat.JPEG });
+  const saved = await image.saveAsync({ compress: quality, format: SaveFormat.JPEG });
   return saved.uri;
 }

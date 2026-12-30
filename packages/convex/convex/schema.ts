@@ -2029,6 +2029,7 @@ export default defineSchema({
     invoiceReading: v.boolean(),
     contractReading: v.optional(v.boolean()),
     saasSavings: v.optional(v.boolean()),
+    assetPhotoReading: v.optional(v.boolean()),
     askNidus: v.optional(v.boolean()),
     askRates: v.optional(v.object({ input: v.number(), output: v.number() })),
     askUsage: v.optional(v.object({
@@ -2478,6 +2479,32 @@ export default defineSchema({
   })
     .index("by_company_created", ["tenantId", "createdAt"])
     .index("by_company_contract", ["tenantId", "contractId"]),
+
+  /**
+   * One AI read of an uploaded equipment or label photo (#216). Proposed
+   * manufacturer, model, category, and serial numbers stay here until IT
+   * reviews them, checks duplicate serials, and saves through New asset.
+   */
+  assetPhotoExtractions: defineTable({
+    tenantId: v.id("tenants"),
+    locationId: v.optional(v.id("locations")),
+    fileKey: v.optional(v.string()),
+    storageId: v.optional(v.id("_storage")),
+    fileName: v.string(),
+    contentType: v.string(),
+    contentSha256: v.string(),
+    status: v.union(v.literal("reading"), v.literal("ready"), v.literal("failed"), v.literal("applied")),
+    readBy: v.optional(v.string()),
+    error: v.optional(v.string()),
+    resultJson: v.optional(v.string()),
+    requestedByUserId: v.id("users"),
+    appliedAssetId: v.optional(v.id("assets")),
+    appliedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_created", ["tenantId", "createdAt"])
+    .index("by_company_requester_created", ["tenantId", "requestedByUserId", "createdAt"]),
 
   /** An asset covered by a contract. */
   contractAssets: defineTable({

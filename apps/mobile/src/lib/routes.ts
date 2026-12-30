@@ -20,7 +20,7 @@ export const routes = {
     buyerHasAccount?: string;
   }) => h({ pathname: "/request-sale-receipt", params }),
   myEquipment: h("/my-equipment"),
-  newAsset: (params?: { stockItemId?: string; tag?: string; serial?: string }) =>
+  newAsset: (params?: { stockItemId?: string; tag?: string; serial?: string; photo?: string }) =>
     h({ pathname: "/asset-form", params: params ?? {} }),
   stock: (id: string) => h(`/stock/${id}`),
   newStock: h("/stock/new"),
@@ -107,6 +107,9 @@ export function linkTarget(href: string | null | undefined): LinkTarget | null {
       return route(routes.myEquipment);
     case "asset":
     case "assets":
+      if (id === "new" && (query.get("photo") === "1" || query.get("photo") === "true")) {
+        return route(routes.newAsset({ photo: "1" }));
+      }
       return id && id !== "new" ? route(routes.asset(id)) : { kind: "tab", tab: "assets" };
     case "inventory":
       return id ? route(routes.stock(id)) : { kind: "tab", tab: "inventory" };

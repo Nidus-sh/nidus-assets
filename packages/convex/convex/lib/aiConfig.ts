@@ -7,7 +7,7 @@ type Reader = QueryCtx | MutationCtx;
 
 export type AiCall = { provider: AiProvider; model: string; apiKey: string };
 
-export type AiFeature = "invoice" | "ask" | "contract" | "saasSavings" | "test";
+export type AiFeature = "invoice" | "ask" | "contract" | "saasSavings" | "assetPhoto" | "test";
 
 export type AiResolution =
   | { enabled: true; call: AiCall }
@@ -35,10 +35,20 @@ export function resolveAi(row: Doc<"aiSettings"> | null, feature: AiFeature = "i
   if (feature === "saasSavings" && !row?.saasSavings) {
     return { enabled: false, reason: "SaaS overlap and savings review is off. An admin can turn it on with a provider API key in Administration → AI." };
   }
+  if (feature === "assetPhoto" && !row?.assetPhotoReading) {
+    return { enabled: false, reason: "Equipment photo reading is off. An admin can turn it on with a provider API key in Administration → AI." };
+  }
   if (feature === "invoice" && !row?.invoiceReading) {
     return { enabled: false, reason: "Invoice reading is off. An admin can turn it on with a provider API key in Administration → AI." };
   }
-  if (feature === "test" && !row?.invoiceReading && !row?.askNidus && !row?.contractReading && !row?.saasSavings) {
+  if (
+    feature === "test" &&
+    !row?.invoiceReading &&
+    !row?.askNidus &&
+    !row?.contractReading &&
+    !row?.saasSavings &&
+    !row?.assetPhotoReading
+  ) {
     return { enabled: false, reason: "Turn on an AI feature with a provider API key in Administration → AI." };
   }
   if (!row || !row.apiKey || row.apiKeyProvider !== row.provider) {

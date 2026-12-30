@@ -5,23 +5,32 @@ import {
   ASSET_CONDITIONS,
   ASSET_OWNERSHIP,
   ASSET_OWNERSHIP_LABELS,
+  ASSET_PHOTO_MAX_SERIALS,
   ASSET_STATUS_LABELS,
   ASSET_STATUSES,
+  countAssetPhotoReviewFlags,
+  mergePhotoReadIntoAssetDraft,
+  normalizeSerial,
   type AssetCondition,
   type AssetOwnership,
+  type AssetPhotoDraftField,
+  type AssetPhotoField,
+  type AssetSerialDraft,
   type AssetStatus,
 } from "@itam/shared";
 import { Picker, Row, Switch, Text } from "@expo/ui";
 import { useConvex } from "convex/react";
 import * as DocumentPicker from "expo-document-picker";
+import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { DateRow } from "~/components/date-row";
 import { LocationPicker } from "~/components/pickers";
 import { SheetHeader } from "~/components/sheet";
-import { ActionRow, ErrorNote, Field, FormScreen, Loading, NavRow, Note, Section, SectionFooter } from "~/components/ui";
+import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, Loading, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { errorMessage, useLive, useMutation } from "~/lib/data";
+import { preparePhoto, uploadToSignedUrl } from "~/lib/files";
 import { localDayFromUtc, minorToInput, parseMoneyToMinor, utcMidnight } from "~/lib/format";
 import { INVOICE_MAX_BYTES, type PickedFile, uploadInvoice } from "~/lib/invoices";
 import { routes } from "~/lib/routes";
@@ -43,10 +52,10 @@ type ExtraRow = { label: string; value: string };
 
 /**
  * New asset (pull from inventory first, or standalone) and Edit asset.
- * `?id=` edits; `?stockItemId=`, `?tag=`, `?serial=` prefill a new one (scan, discovery).
+ * `?id=` edits; `?stockItemId=`, `?tag=`, `?serial=`, `?photo=1` prefill a new one.
  */
 export default function AssetFormSheet() {
-  const params = useLocalSearchParams<{ id?: string; stockItemId?: string; tag?: string; serial?: string }>();
+  const params = useLocalSearchParams<{ id?: string; stockItemId?: string; tag?: string; serial?: string; photo?: string }>();
   const editing = params.id ? (params.id as Id<"assets">) : null;
   const existing = useLive(api.assets.get, editing ? { assetId: editing } : "skip");
   if (editing && !existing.data) return <Loading />;
@@ -55,18 +64,24 @@ export default function AssetFormSheet() {
 
 type Existing = NonNullable<ReturnType<typeof useLive<typeof api.assets.get>>["data"]>;
 
-function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: { stockItemId?: string; tag?: string; serial?: string } }) {
+function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: { stockItemId?: string; tag?: string; serial?: string; photo?: string } }) {
   const router = useRouter();
   const convex = useConvex();
   const { can, has } = useSession();
   const theme = useTheme();
   const categories = useLive(api.categories.list, {});
+  const locations = useLive(api.locations.list, existing ? "skip" : {});
   const stock = useLive(api.stock.list, existing ? "skip" : {});
   const create = useMutation(api.assets.create);
   const update = useMutation(api.assets.update);
   const createStock = useMutation(api.stock.create);
+  const generatePhotoUploadUrl = useMutation(api.assetPhotoImport.generateUploadUrl);
+  const startPhotoRead = useMutation(api.assetPhotoImport.start);
+  const retryPhotoRead = useMutation(api.assetPhotoImport.retry);
+  const markPhotoApplied = useMutation(api.assetPhotoImport.markApplied);
 
   const primarySerial = existing?.serials.find((serial) => serial.isPrimary)?.serialRaw ?? "";
+  const secondarySerials = (existing?.serials ?? []).filter((serial) => !serial.isPrimary).map((serial) => serial.serialRaw);
   const [formKey, setFormKey] = useState(0);
   const [tag, setTag] = useState(existing?.assetTag ?? prefill.tag ?? "");
   const [name, setName] = useState(existing?.name ?? "");
@@ -77,6 +92,7 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
   const [make, setMake] = useState(existing?.make ?? "");
   const [model, setModel] = useState(existing?.model ?? "");
   const [serial, setSerial] = useState(primarySerial || prefill.serial || "");
+  const [extraSerials, setExtraSerials] = useState<string[]>(secondarySerials);
   const [vendor, setVendor] = useState(existing?.vendor ?? "");
   const [cost, setCost] = useState(minorToInput(existing?.purchaseCostMinor));
   const [currency, setCurrency] = useState(existing?.purchaseCurrency ?? "");
@@ -95,11 +111,52 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
   const [invoiceFile, setInvoiceFile] = useState<PickedFile | null>(null);
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [stockItemId, setStockItemId] = useState<string | null>(null);
-  const [standalone, setStandalone] = useState(false);
+  const [standalone, setStandalone] = useState(() => !existing && (prefill.photo === "1" || prefill.photo === "true"));
   const [creatingStock, setCreatingStock] = useState(false);
   const [stockSearch, setStockSearch] = useState("");
+  const [photoExtractionId, setPhotoExtractionId] = useState<Id<"assetPhotoExtractions"> | null>(null);
+  const [attachPhoto, setAttachPhoto] = useState(true);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoRetrying, setPhotoRetrying] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [touchedPhotoFields, setTouchedPhotoFields] = useState<Set<AssetPhotoDraftField>>(() => new Set());
+  const [uncertainFields, setUncertainFields] = useState<Set<AssetPhotoDraftField>>(() => new Set());
+  const [selectedPhotoSerials, setSelectedPhotoSerials] = useState<string[]>([]);
+  const [primaryPhotoSerial, setPrimaryPhotoSerial] = useState<string | null>(null);
+  const [duplicateConfirmedSig, setDuplicateConfirmedSig] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const photoAppliedStampRef = useRef<string | null>(null);
+  const photoStatus = useLive(
+    api.assetPhotoImport.status,
+    existing ? "skip" : locationId ? { locationId: locationId as Id<"locations"> } : {},
+  );
+  const photoExtractionData = useLive(
+    api.assetPhotoImport.get,
+    !existing && photoExtractionId ? { extractionId: photoExtractionId } : "skip",
+  );
+  const allEnteredSerials = useMemo(() => {
+    const raw = [serial, ...extraSerials].map((s) => s.trim()).filter((s) => normalizeSerial(s).length > 0);
+    return [...new Set(raw)];
+  }, [serial, extraSerials]);
+  const serialCheck = useLive(
+    api.assetPhotoImport.checkSerials,
+    !existing && allEnteredSerials.length > 0 ? { serials: allEnteredSerials } : "skip",
+  );
+  const duplicateMatches = serialCheck.data?.matches ?? [];
+  const duplicateSig = useMemo(
+    () =>
+      [...duplicateMatches]
+        .sort((a, b) => a.serialNormalized.localeCompare(b.serialNormalized))
+        .map((group) => `${group.serialNormalized}:${group.assets.map((a) => a.assetId).sort().join(",")}`)
+        .join("|"),
+    [duplicateMatches],
+  );
+  const activeLocations = useMemo(
+    () => (locations.data?.locations ?? []).filter((loc) => !loc.isArchived),
+    [locations.data],
+  );
 
   const selectedStock = useLive(api.stock.get, stockItemId ? { stockItemId: stockItemId as Id<"stockItems"> } : "skip");
   const categoryDetail = useLive(api.categories.get, categoryId ? { categoryId: categoryId as Id<"categories"> } : "skip");
@@ -121,6 +178,88 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
   const statusChoices = held || status === "assigned" ? ASSET_STATUSES : EDITABLE_STATUSES;
   const defaultCurrency = existing?.purchaseCurrency ?? deviceCurrency();
   const showInventoryStep = !existing && !stockItemId && !standalone;
+
+  function markFieldTouched(field: AssetPhotoDraftField) {
+    setTouchedPhotoFields((prev) => {
+      if (prev.has(field)) return prev;
+      const next = new Set(prev);
+      next.add(field);
+      return next;
+    });
+    setUncertainFields((prev) => {
+      if (!prev.has(field)) return prev;
+      const next = new Set(prev);
+      next.delete(field);
+      return next;
+    });
+  }
+
+  function markFieldUncertain(field: AssetPhotoDraftField, uncertain: boolean) {
+    setUncertainFields((prev) => {
+      const next = new Set(prev);
+      if (uncertain) next.add(field);
+      else next.delete(field);
+      return next;
+    });
+  }
+
+  // Auto-select the single active in-scope location for scoped technicians.
+  useEffect(() => {
+    if (existing || !photoStatus.data?.scopedLocationRequired || locationId || activeLocations.length !== 1) return;
+    setLocationId(activeLocations[0]!.id);
+  }, [existing, photoStatus.data?.scopedLocationRequired, locationId, activeLocations]);
+
+  // Non-destructively apply clear suggestions once per completed photo read.
+  const photoExtraction = photoExtractionData.data?.extraction ?? null;
+  const photoResult = photoExtraction?.result ?? null;
+  const photoMatchedCategoryId = photoExtractionData.data?.matchedCategoryId ?? null;
+  const photoDuplicateMatches = photoExtractionData.data?.duplicateMatches ?? [];
+  useEffect(() => {
+    if (existing || !photoExtraction || photoExtraction.status !== "ready" || !photoResult) return;
+    const stamp = `${photoExtraction.id}:${photoExtraction.updatedAt}`;
+    if (photoAppliedStampRef.current === stamp) return;
+    photoAppliedStampRef.current = stamp;
+
+    const duplicateSet = new Set(photoDuplicateMatches.map((group) => group.serialNormalized));
+    const nonDuplicate = photoResult.serials.filter((item) => !duplicateSet.has(item.normalized));
+    const initialSerialSelection =
+      photoResult.serials.length === 1
+        ? [photoResult.serials[0]!.value]
+        : (nonDuplicate.length > 0 ? nonDuplicate : photoResult.serials).map((item) => item.value);
+    setSelectedPhotoSerials(initialSerialSelection);
+    setPrimaryPhotoSerial(initialSerialSelection[0] ?? null);
+
+    const currentSerials: AssetSerialDraft[] = [
+      ...(serial.trim() ? [{ serialRaw: serial, isPrimary: true }] : []),
+      ...extraSerials.filter((s) => s.trim()).map((s) => ({ serialRaw: s, isPrimary: false })),
+    ];
+    const merged = mergePhotoReadIntoAssetDraft({
+      current: {
+        name,
+        make,
+        model,
+        categoryId: categoryId ?? "",
+        serials: currentSerials,
+      },
+      touched: touchedPhotoFields,
+      result: photoResult,
+      matchedCategoryId: photoMatchedCategoryId ? String(photoMatchedCategoryId) : null,
+      duplicateNormalizedSerials: duplicateSet,
+    });
+    if (merged.appliedFields.length > 0) {
+      if (merged.appliedFields.includes("name")) setName(merged.next.name);
+      if (merged.appliedFields.includes("make")) setMake(merged.next.make);
+      if (merged.appliedFields.includes("model")) setModel(merged.next.model);
+      if (merged.appliedFields.includes("categoryId")) setCategoryId(merged.next.categoryId || null);
+      if (merged.appliedFields.includes("serials") && merged.next.serials.length > 0) {
+        const primaryRow = merged.next.serials.find((s) => s.isPrimary) ?? merged.next.serials[0]!;
+        setSerial(primaryRow.serialRaw);
+        setExtraSerials(merged.next.serials.filter((s) => s !== primaryRow).map((s) => s.serialRaw));
+      }
+      setFormKey((key) => key + 1);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [existing, photoExtraction, photoResult, photoMatchedCategoryId, photoDuplicateMatches]);
 
   // A category change starts its fields over, with the field defaults.
   useEffect(() => {
@@ -174,7 +313,7 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
     setTag(prefill.tag ?? "");
     setName("");
     setCategoryId(null);
-    setLocationId(null);
+    setLocationId(photoStatus.data?.scopedLocationRequired && activeLocations.length === 1 ? activeLocations[0]!.id : null);
     setCondition("good");
     setCost("");
     setCurrency("");
@@ -183,11 +322,95 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
     setFormKey((key) => key + 1);
   }
 
+  async function captureEquipmentPhoto(camera: boolean) {
+    setPhotoError(null);
+    if (photoStatus.data?.scopedLocationRequired && !locationId) {
+      setPhotoError("Choose a location under State below before reading an equipment photo with AI.");
+      return;
+    }
+    const permission = camera
+      ? await ImagePicker.requestCameraPermissionsAsync()
+      : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      setPhotoError(camera ? "Turn on Camera for Nidus in Settings." : "Turn on Photos for Nidus in Settings.");
+      return;
+    }
+    const picked = camera
+      ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.9 })
+      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.9 });
+    if (picked.canceled) return;
+    const image = picked.assets[0];
+    setPhotoUploading(true);
+    try {
+      const preparedUri = await preparePhoto(image.uri, image.width, image.height, { maxEdge: 2048, quality: 0.82 });
+      const { uploadUrl } = await generatePhotoUploadUrl(
+        locationId ? { locationId: locationId as Id<"locations"> } : {},
+      );
+      const storageId = await uploadToSignedUrl(uploadUrl, preparedUri, "image/jpeg");
+      const started = await startPhotoRead({
+        storageId,
+        fileName: `equipment-${Date.now()}.jpg`,
+        contentType: "image/jpeg",
+        ...(locationId ? { locationId: locationId as Id<"locations"> } : {}),
+      });
+      photoAppliedStampRef.current = null;
+      setPhotoExtractionId(started.extractionId);
+    } catch (caught) {
+      setPhotoError(errorMessage(caught));
+    } finally {
+      setPhotoUploading(false);
+    }
+  }
+
+  async function retryEquipmentPhoto() {
+    if (!photoExtractionId) return;
+    setPhotoRetrying(true);
+    setPhotoError(null);
+    try {
+      photoAppliedStampRef.current = null;
+      await retryPhotoRead({ extractionId: photoExtractionId });
+    } catch (caught) {
+      setPhotoError(errorMessage(caught));
+    } finally {
+      setPhotoRetrying(false);
+    }
+  }
+
+  function applySelectedPhotoSerials() {
+    const clean: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of selectedPhotoSerials) {
+      const trimmed = raw.trim();
+      const norm = normalizeSerial(trimmed);
+      if (!norm || seen.has(norm)) continue;
+      seen.add(norm);
+      clean.push(trimmed);
+      if (clean.length >= ASSET_PHOTO_MAX_SERIALS) break;
+    }
+    if (clean.length === 0) return;
+    const primaryNorm = primaryPhotoSerial ? normalizeSerial(primaryPhotoSerial) : "";
+    const primaryIdx = primaryNorm ? clean.findIndex((raw) => normalizeSerial(raw) === primaryNorm) : 0;
+    const chosen = primaryIdx >= 0 ? primaryIdx : 0;
+    const primaryVal = clean[chosen]!;
+    const rest = clean.filter((_, idx) => idx !== chosen);
+    setSerial(primaryVal);
+    setExtraSerials(rest);
+    markFieldTouched("serials");
+    const hasUncertain = Boolean(
+      photoResult?.serials.some((item) => selectedPhotoSerials.includes(item.value) && item.status === "uncertain"),
+    );
+    markFieldUncertain("serials", hasUncertain);
+    setFormKey((key) => key + 1);
+  }
+
   async function scanInto(target: "tag" | "serial") {
     const code = await pickCode(router, target === "tag" ? "Scan asset tag" : "Scan serial");
     if (!code) return;
     if (target === "tag") setTag(code);
-    else setSerial(code);
+    else {
+      setSerial(code);
+      markFieldTouched("serials");
+    }
     setFormKey((key) => key + 1);
   }
 
@@ -243,9 +466,20 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
     if (costMinor != null && code.length !== 3) return setError("Currency must be a 3-letter code, like USD.");
     if (!existing && invoiceNumber.trim() && !invoiceFile) return setError("Choose the invoice file, or clear the invoice number.");
 
-    const serials = (existing?.serials ?? []).filter((s) => !s.isPrimary).map((s) => ({ serialRaw: s.serialRaw, isPrimary: false }));
-    if (serial.trim()) serials.unshift({ serialRaw: serial.trim(), isPrimary: true });
-    else if (serials[0]) serials[0] = { ...serials[0], isPrimary: true };
+    if (!existing && duplicateMatches.length > 0 && duplicateConfirmedSig !== duplicateSig) {
+      return setError("Review the matching existing equipment below and turn on confirmation before saving.");
+    }
+
+    const seenSerials = new Set<string>();
+    const serials: Array<{ serialRaw: string; isPrimary: boolean }> = [];
+    for (const raw of [serial, ...extraSerials]) {
+      const trimmed = raw.trim();
+      const norm = normalizeSerial(trimmed);
+      if (!norm || seenSerials.has(norm)) continue;
+      seenSerials.add(norm);
+      serials.push({ serialRaw: trimmed, isPrimary: serials.length === 0 });
+      if (serials.length >= ASSET_PHOTO_MAX_SERIALS) break;
+    }
 
     const common = {
       assetTag: tag.trim(),
@@ -279,6 +513,16 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
         costCenter: costCenter.trim() || undefined,
         stockItemId: (stockItemId ?? undefined) as Id<"stockItems"> | undefined,
       });
+      if (photoExtractionId) {
+        try {
+          await markPhotoApplied({ extractionId: photoExtractionId, assetId: id, attachPhoto });
+        } catch (caught) {
+          Alert.alert(
+            "The asset was created, but the photo wasn't attached",
+            `${errorMessage(caught)} You can attach photos from the asset page.`,
+          );
+        }
+      }
       if (invoiceFile) {
         try {
           await uploadInvoice(convex, invoiceFile, { invoiceNumber: invoiceNumber.trim() || undefined, assetId: id });
@@ -342,6 +586,14 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
             </SectionFooter>
           </Section>
           <Section>
+            {photoStatus.data?.enabled ? (
+              <NavRow
+                icon="camera"
+                title="Read equipment or label photo (AI)"
+                subtitle="Take or pick a photo to suggest make, model, category, and serials."
+                onPress={startStandalone}
+              />
+            ) : null}
             <NavRow icon="tag" title="Standalone asset" onPress={startStandalone} />
             <SectionFooter>
               <Note>For one-off, fixed, or leased gear that isn't tracked by quantity in inventory.</Note>
@@ -366,9 +618,20 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
     : null;
   const categoryName = allCategories.find((c) => c.id === categoryId)?.name ?? "Category";
 
+  const photoNeedsLocation = Boolean(!existing && photoStatus.data?.scopedLocationRequired && !locationId);
+  const photoFlagCount = photoResult ? countAssetPhotoReviewFlags(photoResult) : 0;
+  const photoDuplicateMap = new Map(photoDuplicateMatches.map((group) => [group.serialNormalized, group]));
+  const duplicateBlocksSave = !existing && duplicateMatches.length > 0 && duplicateConfirmedSig !== duplicateSig;
+
   return (
     <>
-      <SheetHeader title={existing ? "Edit asset" : "New asset"} confirm="Save" busy={busy} disabled={missing.length > 0} onConfirm={() => void save()} />
+      <SheetHeader
+        title={existing ? "Edit asset" : "New asset"}
+        confirm="Save"
+        busy={busy}
+        disabled={missing.length > 0 || duplicateBlocksSave}
+        onConfirm={() => void save()}
+      />
       <FormScreen key={formKey}>
         {!existing ? (
           <Section title="Inventory item">
@@ -388,19 +651,279 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
           </Section>
         ) : null}
 
+        {!existing ? (
+          <Section title="Equipment or label photo (AI)">
+            {photoStatus.data && !photoStatus.data.enabled ? (
+              <NavRow
+                icon="warning"
+                iconColor={theme.warning}
+                title="AI photo reading is off"
+                subtitle={photoStatus.data.disabledReason ?? "An admin can turn it on in Administration → AI."}
+              />
+            ) : (
+              <>
+                {photoNeedsLocation ? (
+                  <NavRow
+                    icon="warning"
+                    iconColor={theme.warning}
+                    title="Choose a location first"
+                    subtitle="Pick an in-scope location under State below before reading a photo with AI."
+                  />
+                ) : null}
+                <ActionRow
+                  icon="camera"
+                  label={photoUploading ? "Uploading photo…" : "Take equipment photo"}
+                  disabled={photoUploading || photoNeedsLocation}
+                  onPress={() => void captureEquipmentPhoto(true)}
+                />
+                <ActionRow
+                  icon="photo"
+                  label="Choose label photo"
+                  disabled={photoUploading || photoNeedsLocation}
+                  onPress={() => void captureEquipmentPhoto(false)}
+                />
+                {photoExtraction ? (
+                  <>
+                    <InfoRow label="Photo" value={photoExtraction.fileName} />
+                    {photoExtraction.hasStoredPhoto ? (
+                      <Switch label="Attach photo to asset" value={attachPhoto} onValueChange={setAttachPhoto} />
+                    ) : null}
+                    {photoExtraction.status === "reading" ? (
+                      <InfoRow label="Status" value="Reading photo…" />
+                    ) : null}
+                    {photoExtraction.status === "failed" ? (
+                      <>
+                        <NavRow
+                          icon="warning"
+                          iconColor={theme.danger}
+                          title="Could not read photo"
+                          subtitle={`${photoExtraction.error ?? "Provider error."} Your manual edits below are kept.`}
+                        />
+                        <ActionRow
+                          icon="refresh"
+                          label={photoRetrying ? "Retrying…" : "Try again"}
+                          disabled={photoRetrying}
+                          onPress={() => void retryEquipmentPhoto()}
+                        />
+                      </>
+                    ) : null}
+                    {photoExtraction.status === "ready" && photoResult ? (
+                      <>
+                        {photoResult.readability === "unreadable" ? (
+                          <NavRow
+                            icon="warning"
+                            iconColor={theme.warning}
+                            title="Label could not be read"
+                            subtitle={photoResult.photoNotes.join(" ") || "Take a sharper photo or enter details manually."}
+                          />
+                        ) : (
+                          <InfoRow
+                            label="Photo review"
+                            value={
+                              photoFlagCount > 0
+                                ? `${photoFlagCount} ${photoFlagCount === 1 ? "item" : "items"} to verify`
+                                : "Clear read"
+                            }
+                          />
+                        )}
+                        <PhotoFieldSuggestionRow
+                          label="Manufacturer"
+                          field={photoResult.manufacturer}
+                          currentValue={make}
+                          onApply={(value, uncertain) => {
+                            setMake(value);
+                            markFieldTouched("make");
+                            markFieldUncertain("make", uncertain);
+                            setFormKey((key) => key + 1);
+                          }}
+                        />
+                        <PhotoFieldSuggestionRow
+                          label="Model"
+                          field={photoResult.model}
+                          currentValue={model}
+                          missingNote="No model name found on this photo. Enter it manually if known."
+                          onApply={(value, uncertain) => {
+                            setModel(value);
+                            markFieldTouched("model");
+                            markFieldUncertain("model", uncertain);
+                            setFormKey((key) => key + 1);
+                          }}
+                        />
+                        <PhotoFieldSuggestionRow
+                          label="Category"
+                          field={photoResult.categoryName}
+                          currentValue={allCategories.find((c) => c.id === categoryId)?.name ?? ""}
+                          missingNote="No active category matched. Choose one below."
+                          onApply={
+                            photoMatchedCategoryId
+                              ? (_val, uncertain) => {
+                                  setCategoryId(String(photoMatchedCategoryId));
+                                  markFieldTouched("categoryId");
+                                  markFieldUncertain("categoryId", uncertain);
+                                }
+                              : undefined
+                          }
+                        />
+                        {photoResult.multipleSerialsNote ? (
+                          <NavRow
+                            icon="warning"
+                            iconColor={theme.warning}
+                            title="Multiple serials found"
+                            subtitle={photoResult.multipleSerialsNote}
+                          />
+                        ) : null}
+                        {photoResult.serials.map((candidate) => {
+                          const included = selectedPhotoSerials.includes(candidate.value);
+                          const isPrimary = primaryPhotoSerial === candidate.value;
+                          const dup = photoDuplicateMap.get(candidate.normalized);
+                          const parts = [
+                            candidate.label,
+                            candidate.status === "uncertain" ? "Uncertain — verify" : "Clear",
+                            photoResult.serials.length > 1 && isPrimary ? "Primary" : null,
+                            dup ? `Duplicate of ${dup.assets.map((a) => a.assetTag).join(", ")}` : null,
+                            candidate.note,
+                          ].filter(Boolean);
+                          return (
+                            <NavRow
+                              key={candidate.normalized}
+                              icon={dup || candidate.status === "uncertain" ? "warning" : included ? "checkCircle" : "sparkles"}
+                              iconColor={dup || candidate.status === "uncertain" ? theme.warning : theme.tint}
+                              title={candidate.value}
+                              subtitle={parts.join(" · ")}
+                              value={included ? (isPrimary && photoResult.serials.length > 1 ? "Primary" : "Selected") : "Add"}
+                              onPress={() => {
+                                const buttons: Array<{ text: string; style?: "cancel" | "destructive"; onPress?: () => void }> = [];
+                                if (included) {
+                                  if (photoResult.serials.length > 1 && !isPrimary) {
+                                    buttons.push({ text: "Make primary", onPress: () => setPrimaryPhotoSerial(candidate.value) });
+                                  }
+                                  buttons.push({
+                                    text: "Exclude serial",
+                                    style: "destructive",
+                                    onPress: () => {
+                                      setSelectedPhotoSerials((curr) => {
+                                        const next = curr.filter((s) => s !== candidate.value);
+                                        if (primaryPhotoSerial === candidate.value) setPrimaryPhotoSerial(next[0] ?? null);
+                                        return next;
+                                      });
+                                    },
+                                  });
+                                } else {
+                                  buttons.push({
+                                    text: "Include serial",
+                                    onPress: () => {
+                                      setSelectedPhotoSerials((curr) => [...curr, candidate.value]);
+                                      if (!primaryPhotoSerial) setPrimaryPhotoSerial(candidate.value);
+                                    },
+                                  });
+                                }
+                                if (dup?.assets[0]) {
+                                  const firstAsset = dup.assets[0];
+                                  buttons.push({
+                                    text: `Open ${firstAsset.assetTag}`,
+                                    onPress: () => router.push(routes.asset(firstAsset.assetId)),
+                                  });
+                                }
+                                buttons.push({ text: "Cancel", style: "cancel" });
+                                Alert.alert(candidate.value, parts.join("\n"), buttons);
+                              }}
+                            />
+                          );
+                        })}
+                        {photoResult.serials.length > 0 ? (
+                          <ActionRow
+                            icon="sparkles"
+                            label={
+                              selectedPhotoSerials.length <= 1
+                                ? "Use selected serial"
+                                : `Use ${selectedPhotoSerials.length} selected serials`
+                            }
+                            disabled={selectedPhotoSerials.length === 0}
+                            onPress={applySelectedPhotoSerials}
+                          />
+                        ) : null}
+                        <ActionRow
+                          icon="refresh"
+                          label={photoRetrying ? "Reading…" : "Read again"}
+                          disabled={photoRetrying}
+                          onPress={() => void retryEquipmentPhoto()}
+                        />
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
+              </>
+            )}
+            <ErrorNote message={photoError} />
+            {photoResult?.photoNotes.length && photoResult.readability !== "unreadable" ? (
+              <SectionFooter>
+                <Note>{photoResult.photoNotes.join(" ")}</Note>
+              </SectionFooter>
+            ) : null}
+          </Section>
+        ) : null}
+
+        {!existing && duplicateMatches.length > 0 ? (
+          <Section title="Duplicate serial found">
+            {duplicateMatches.flatMap((group) =>
+              group.assets.map((asset) => (
+                <NavRow
+                  key={`${group.serialNormalized}:${asset.assetId}`}
+                  icon="warning"
+                  iconColor={theme.warning}
+                  title={`${asset.assetTag} · ${asset.name}`}
+                  subtitle={[
+                    `Serial ${group.serialRaw}`,
+                    asset.locationName,
+                    asset.isArchived ? "Archived" : ASSET_STATUS_LABELS[asset.status],
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  onPress={() => router.push(routes.asset(asset.assetId))}
+                />
+              )),
+            )}
+            <Switch
+              label="Create anyway after reviewing duplicate"
+              value={duplicateConfirmedSig === duplicateSig}
+              onValueChange={(checked) => setDuplicateConfirmedSig(checked ? duplicateSig : null)}
+            />
+            <SectionFooter>
+              <Note>Tap an existing asset above to inspect it before saving a duplicate serial.</Note>
+            </SectionFooter>
+          </Section>
+        ) : null}
+
         <Section title="Identity">
           <Row spacing={8} alignment="center">
             <Field placeholder="Asset tag" defaultValue={tag} onChangeText={setTag} autoCapitalize="characters" autoCorrect={false} />
             <ActionRow icon="scan" label="Scan" onPress={() => void scanInto("tag")} />
           </Row>
-          <Field placeholder="Name, e.g. Priya's MacBook Pro" defaultValue={name} onChangeText={setName} />
-          <Picker selectedValue={categoryId ?? ""} onValueChange={(value) => setCategoryId(value ? String(value) : null)}>
+          <Field
+            placeholder="Name, e.g. Priya's MacBook Pro"
+            defaultValue={name}
+            onChangeText={(value) => {
+              setName(value);
+              markFieldTouched("name");
+            }}
+          />
+          <Picker
+            selectedValue={categoryId ?? ""}
+            onValueChange={(value) => {
+              setCategoryId(value ? String(value) : null);
+              markFieldTouched("categoryId");
+            }}
+          >
             <Picker.Item label="Category: choose…" value="" />
             {assetCategories.map((category) => (
               <Picker.Item key={category.id} label={`Category: ${category.name}`} value={category.id} />
             ))}
           </Picker>
-          {missing.length > 0 ? (
+          {uncertainFields.has("categoryId") ? (
+            <SectionFooter>
+              <Note>Category came from an uncertain photo suggestion — verify before saving.</Note>
+            </SectionFooter>
+          ) : missing.length > 0 ? (
             <SectionFooter>
               <Note>{`Add ${missing.join(", ")} to save.`}</Note>
             </SectionFooter>
@@ -480,12 +1003,86 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
         </Section>
 
         <Section title="Hardware">
-          <Field label="Make" defaultValue={make} onChangeText={setMake} />
-          <Field label="Model" defaultValue={model} onChangeText={setModel} />
+          <Field
+            label={uncertainFields.has("make") ? "Make (verify)" : "Make"}
+            defaultValue={make}
+            onChangeText={(value) => {
+              setMake(value);
+              markFieldTouched("make");
+            }}
+          />
+          <Field
+            label={uncertainFields.has("model") ? "Model (verify)" : "Model"}
+            defaultValue={model}
+            onChangeText={(value) => {
+              setModel(value);
+              markFieldTouched("model");
+            }}
+          />
           <Row spacing={8} alignment="center">
-            <Field placeholder="Serial number" defaultValue={serial} onChangeText={setSerial} autoCapitalize="characters" autoCorrect={false} />
+            <Field
+              placeholder={uncertainFields.has("serials") ? "Primary serial (verify)" : "Primary serial number"}
+              defaultValue={serial}
+              onChangeText={(value) => {
+                setSerial(value);
+                markFieldTouched("serials");
+              }}
+              autoCapitalize="characters"
+              autoCorrect={false}
+            />
             <ActionRow icon="scan" label="Scan" onPress={() => void scanInto("serial")} />
           </Row>
+          {extraSerials.map((extraSerial, index) => (
+            <Row key={index} spacing={8} alignment="center">
+              <Field
+                placeholder={`Additional serial ${index + 1}`}
+                defaultValue={extraSerial}
+                onChangeText={(value) => {
+                  setExtraSerials((rows) => rows.map((row, i) => (i === index ? value : row)));
+                  markFieldTouched("serials");
+                }}
+                autoCapitalize="characters"
+                autoCorrect={false}
+              />
+              <ActionRow
+                icon="check"
+                label="Primary"
+                onPress={() => {
+                  const promoted = extraSerials[index] ?? "";
+                  const prevPrimary = serial;
+                  setSerial(promoted);
+                  setExtraSerials((rows) => rows.map((row, i) => (i === index ? prevPrimary : row)));
+                  markFieldTouched("serials");
+                  setFormKey((key) => key + 1);
+                }}
+              />
+              <ActionRow
+                icon="remove"
+                label=""
+                destructive
+                onPress={() => {
+                  setExtraSerials((rows) => rows.filter((_, i) => i !== index));
+                  markFieldTouched("serials");
+                  setFormKey((key) => key + 1);
+                }}
+              />
+            </Row>
+          ))}
+          {1 + extraSerials.length < ASSET_PHOTO_MAX_SERIALS ? (
+            <ActionRow
+              icon="add"
+              label="Add another serial"
+              onPress={() => {
+                setExtraSerials((rows) => [...rows, ""]);
+                markFieldTouched("serials");
+              }}
+            />
+          ) : null}
+          {uncertainFields.has("make") || uncertainFields.has("model") || uncertainFields.has("serials") ? (
+            <SectionFooter>
+              <Note>Fields marked (verify) came from an uncertain photo suggestion. Double-check characters before saving.</Note>
+            </SectionFooter>
+          ) : null}
         </Section>
 
         <Section title="Ownership and purchase">
@@ -669,6 +1266,48 @@ function NewStockStep({
         </Section>
       </FormScreen>
     </>
+  );
+}
+
+/** One suggested field row inside the mobile photo review section. */
+function PhotoFieldSuggestionRow({
+  label,
+  field,
+  currentValue,
+  missingNote,
+  onApply,
+}: {
+  label: string;
+  field: AssetPhotoField<string>;
+  currentValue: string;
+  missingNote?: string;
+  onApply?: (value: string, uncertain: boolean) => void;
+}) {
+  const theme = useTheme();
+  const applied = Boolean(field.value && currentValue.trim() === field.value);
+  const statusText =
+    field.status === "clear" ? "Clear" : field.status === "uncertain" ? "Uncertain — verify" : "Not found";
+  const subtitle = [
+    statusText,
+    field.sourceText ? `Label: “${field.sourceText}”` : null,
+    field.note ?? (!field.value ? missingNote : null),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <NavRow
+      icon={field.status === "uncertain" ? "warning" : applied ? "checkCircle" : "sparkles"}
+      iconColor={field.status === "uncertain" ? theme.warning : applied ? theme.success : theme.secondaryText}
+      title={`${label}: ${field.value ?? "Not visible"}`}
+      subtitle={subtitle}
+      value={field.value && onApply ? (applied ? "In form" : field.status === "uncertain" ? "Use & verify" : "Use") : undefined}
+      onPress={
+        field.value && onApply && !applied
+          ? () => onApply(field.value!, field.status === "uncertain")
+          : undefined
+      }
+    />
   );
 }
 
