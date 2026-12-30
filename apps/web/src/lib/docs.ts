@@ -1252,15 +1252,24 @@ export const DOC_PAGES: readonly DocPage[] = [
         blocks: [
           steps(
             "On **Assets** or **Inventory**, choose **Import CSV**.",
-            "Download the template. It has a column for every field, including your custom fields.",
-            "Fill it in and upload it. Nidus checks every row first and shows any problems by row number.",
-            "If every row is fine, commit. Either the whole file is saved or nothing is.",
+            "Download the template or upload any spreadsheet CSV file (up to 500 rows).",
+            "If the columns do not match the template—or need date, currency, or label cleanup—Nidus opens **Map & clean columns** before the dry run. You can also open it anytime to adjust mappings.",
+            "Review suggested mappings, ambiguous headers, per-column cleanup rules, before-and-after values, and likely duplicate flags. Override any column mapping, date format, or individual cell before running the dry run.",
+            "Run the dry run to check every row against current company data. If every row is fine, commit. Either the whole file is saved or nothing is.",
           ),
           list(
             "Assets match by tag and stock by SKU. A match updates; anything else is created.",
             "A blank cell leaves the stored value alone, so an import never clears a field.",
+            "Leading zeros on asset tags, SKUs, serial numbers, and locations (such as `00123`) are always preserved as exact text. Nidus warns if a spreadsheet already saved long numbers in scientific notation.",
+            "Differing date formats (`MM/DD/YYYY`, `DD/MM/YYYY`, `YYYY/MM/DD`, or month names) can be normalized to `YYYY-MM-DD`. Ambiguous dates such as `03/04/2026` are flagged so you can choose the column's format or override individual cells instead of guessing.",
             "For stock, `quantity` sets on hand at that location and is recorded as an adjustment.",
             "Up to 500 rows per file.",
+          ),
+          p(
+            "To suggest column mappings and per-column cleanup with AI, an admin turns on **Let people map and clean up CSV imports with AI** under **Administration → AI** and saves the company's Anthropic, OpenAI, or Google Gemini API key. This opt-in is separate from other AI features, and Nidus supplies no AI of its own.",
+          ),
+          p(
+            "AI mapping enforces the same company, role, module, and all-locations rules as CSV imports before sharing any data. Only the uploaded column headers, up to 10 sample rows, and your allowed import column names (including custom fields) are sent to your provider; full files and existing inventory records stay in Nidus. If the provider fails, your manual mappings, cleanup settings, and cell overrides remain intact.",
           ),
         ],
       },
