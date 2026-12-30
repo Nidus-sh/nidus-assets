@@ -2031,6 +2031,7 @@ export default defineSchema({
     saasSavings: v.optional(v.boolean()),
     assetPhotoReading: v.optional(v.boolean()),
     hardwareReplacements: v.optional(v.boolean()),
+    csvImportAssist: v.optional(v.boolean()),
     askNidus: v.optional(v.boolean()),
     askRates: v.optional(v.object({ input: v.number(), output: v.number() })),
     askUsage: v.optional(v.object({
@@ -2528,6 +2529,27 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_company_created", ["tenantId", "createdAt"]),
+
+  /**
+   * One AI CSV column mapping and cleanup suggestion run (#218). Only headers,
+   * up to 10 sample rows, and allowed import target columns are stored and sent
+   * to the company's AI provider. Never writes inventory directly.
+   */
+  csvImportAssistRuns: defineTable({
+    tenantId: v.id("tenants"),
+    kind: v.union(v.literal("assets"), v.literal("stock")),
+    fileName: v.optional(v.string()),
+    status: v.union(v.literal("running"), v.literal("ready"), v.literal("failed")),
+    readBy: v.optional(v.string()),
+    error: v.optional(v.string()),
+    sampleJson: v.string(),
+    resultJson: v.optional(v.string()),
+    requestedByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_created", ["tenantId", "createdAt"])
+    .index("by_company_user_created", ["tenantId", "requestedByUserId", "createdAt"]),
 
   /** An asset covered by a contract. */
   contractAssets: defineTable({

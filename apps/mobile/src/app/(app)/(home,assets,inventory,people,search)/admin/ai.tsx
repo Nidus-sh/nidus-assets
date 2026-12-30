@@ -22,6 +22,7 @@ export default function AdminAiScreen() {
   const [saasSavings, setSaasSavings] = useState(false);
   const [assetPhotoReading, setAssetPhotoReading] = useState(false);
   const [hardwareReplacements, setHardwareReplacements] = useState(false);
+  const [csvImportAssist, setCsvImportAssist] = useState(false);
   const [provider, setProvider] = useState<AiProvider>("anthropic");
   const [model, setModel] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -41,6 +42,7 @@ export default function AdminAiScreen() {
     setSaasSavings(row.saasSavings);
     setAssetPhotoReading(row.assetPhotoReading);
     setHardwareReplacements(row.hardwareReplacements);
+    setCsvImportAssist(row.csvImportAssist);
     setProvider(row.provider);
     setModel(row.model ?? "");
     setApiKey("");
@@ -68,7 +70,7 @@ export default function AdminAiScreen() {
   const savedKeyFits = row.keyProvider === provider && row.keyLast4;
   const canTest =
     row.enabled &&
-    (invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || askNidus) &&
+    (invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || csvImportAssist || askNidus) &&
     provider === row.provider &&
     !apiKey.trim() &&
     model.trim() === (row.model ?? "");
@@ -84,6 +86,7 @@ export default function AdminAiScreen() {
         saasSavings,
         assetPhotoReading,
         hardwareReplacements,
+        csvImportAssist,
         askNidus,
         provider,
         model: model.trim() || null,
@@ -117,7 +120,7 @@ export default function AdminAiScreen() {
   function confirmRemoveKey() {
     Alert.alert(
       "Remove saved AI key?",
-      "This removes the saved API key and turns off GUS, invoice reading, contract reading, SaaS overlap review, equipment photo reading, and hardware replacement recommendations for this company.",
+      "This removes the saved API key and turns off GUS, invoice reading, contract reading, SaaS overlap review, equipment photo reading, hardware replacement recommendations, and CSV import mapping for this company.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -162,9 +165,10 @@ export default function AdminAiScreen() {
           <Switch label="Analyze SaaS overlap & savings (AI)" value={saasSavings} onValueChange={setSaasSavings} />
           <Switch label="Read equipment & label photos (AI)" value={assetPhotoReading} onValueChange={setAssetPhotoReading} />
           <Switch label="Prioritize hardware replacements (AI)" value={hardwareReplacements} onValueChange={setHardwareReplacements} />
+          <Switch label="Map & clean CSV imports (AI)" value={csvImportAssist} onValueChange={setCsvImportAssist} />
           <SectionFooter>
             <Note>
-              Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. Equipment photo reading sends the photo and asset category names. Hardware replacement recommendations send anonymized age, warranty, repair, and ticket summaries (no employee names, emails, or serial numbers). SaaS overlap review sends anonymized license and Entra app summaries (no employee names or emails). GUS keeps matching records in Nidus.
+              Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. Equipment photo reading sends the photo and asset category names. Hardware replacement recommendations send anonymized age, warranty, repair, and ticket summaries (no employee names, emails, or serial numbers). CSV import mapping sends uploaded CSV headers, up to 10 sample rows, and allowed import column names (never the full file or existing inventory records). SaaS overlap review sends anonymized license and Entra app summaries (no employee names or emails). GUS keeps matching records in Nidus.
             </Note>
           </SectionFooter>
         </Section>

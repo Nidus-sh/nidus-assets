@@ -310,6 +310,7 @@ const RESEED_STEPS: Array<{
   { table: "costCenterBudgets", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("costCenterBudgets").withIndex("by_company_year", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "saasSavingsRuns", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("saasSavingsRuns").withIndex("by_company_created", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "hardwareReplacementRuns", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("hardwareReplacementRuns").withIndex("by_company_created", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "csvImportAssistRuns", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("csvImportAssistRuns").withIndex("by_company_created", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "licenseSeats", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("licenseSeats").withIndex("by_company_and_user", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   { table: "softwareLicenses", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("softwareLicenses").withIndex("by_company_and_archived", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
   {

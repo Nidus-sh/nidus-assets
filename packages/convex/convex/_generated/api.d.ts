@@ -41,6 +41,8 @@ import type * as contractRead from "../contractRead.js";
 import type * as contracts from "../contracts.js";
 import type * as counts from "../counts.js";
 import type * as crons from "../crons.js";
+import type * as csvImportAssist from "../csvImportAssist.js";
+import type * as csvImportAssistAnalyze from "../csvImportAssistAnalyze.js";
 import type * as custody from "../custody.js";
 import type * as dataExports from "../dataExports.js";
 import type * as demo from "../demo.js";
@@ -278,6 +280,8 @@ declare const fullApi: ApiFromModules<{
   contracts: typeof contracts;
   counts: typeof counts;
   crons: typeof crons;
+  csvImportAssist: typeof csvImportAssist;
+  csvImportAssistAnalyze: typeof csvImportAssistAnalyze;
   custody: typeof custody;
   dataExports: typeof dataExports;
   demo: typeof demo;

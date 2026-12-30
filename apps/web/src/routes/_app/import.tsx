@@ -4,6 +4,7 @@ import {
   CSV_IMPORT_MAX_CHARS,
   CSV_IMPORT_MAX_ROWS,
   CUSTOM_FIELD_COLUMN_PREFIX,
+  csvNeedsMappingOrCleanup,
   importColumns,
   importTemplateCsv,
   readConvexError,
@@ -11,9 +12,10 @@ import {
 } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useConvex, useMutation, useQuery } from "convex/react";
-import { Download, FileUp, RefreshCw } from "lucide-react";
+import { Download, FileUp, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { CsvImportMapper } from "~/components/csv-import-mapper";
 import {
   Page,
   PageHeader,
@@ -113,7 +115,10 @@ function Importer({ kind }: { kind: ImportKind }) {
   const recent = useQuery(api.imports.recent, { kind });
   const commitAssets = useMutation(api.imports.commitAssets);
   const commitStock = useMutation(api.imports.commitStock);
-  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const [file, setFile] = useState<{ name: string; text: string; key: number } | null>(null);
+  const [activeCsv, setActiveCsv] = useState<string | null>(null);
+  const [showMapper, setShowMapper] = useState(false);
+  const [mapperDirty, setMapperDirty] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [checking, setChecking] = useState(false);
   const [committing, setCommitting] = useState(false);
@@ -122,11 +127,13 @@ function Importer({ kind }: { kind: ImportKind }) {
   const customFields = templateFields?.fields ?? [];
   const noun = kind === "assets" ? "assets" : "stock";
 
-  async function check(next: { name: string; text: string }) {
+  async function check(fileName: string, csvText: string) {
     setChecking(true);
     setPreview(null);
+    setActiveCsv(csvText);
+    setMapperDirty(false);
     try {
-      const args = { csv: next.text, fileName: next.name };
+      const args = { csv: csvText, fileName };
       const result = kind === "assets"
         ? await convex.query(api.imports.previewAssets, args)
         : await convex.query(api.imports.previewStock, args);
@@ -141,8 +148,11 @@ function Importer({ kind }: { kind: ImportKind }) {
   async function choose(picked: File | undefined) {
     setDone(null);
     setPreview(null);
+    setActiveCsv(null);
+    setMapperDirty(false);
     if (!picked) {
       setFile(null);
+      setShowMapper(false);
       return;
     }
     if (picked.size > CSV_IMPORT_MAX_CHARS * 4) {
@@ -150,16 +160,20 @@ function Importer({ kind }: { kind: ImportKind }) {
       return;
     }
     const text = await picked.text();
-    const next = { name: picked.name, text };
+    const next = { name: picked.name, text, key: Date.now() };
     setFile(next);
-    await check(next);
+    const needsMapping = csvNeedsMappingOrCleanup(kind, text);
+    setShowMapper(needsMapping);
+    if (!needsMapping) {
+      await check(next.name, next.text);
+    }
   }
 
   async function commit() {
-    if (!file) return;
+    if (!file || !activeCsv || mapperDirty) return;
     setCommitting(true);
     try {
-      const args = { csv: file.text, fileName: file.name };
+      const args = { csv: activeCsv, fileName: file.name };
       const result = kind === "assets" ? await commitAssets(args) : await commitStock(args);
       if (!result.ok) {
         setPreview(result);
@@ -170,6 +184,9 @@ function Importer({ kind }: { kind: ImportKind }) {
       setDone(result);
       setPreview(null);
       setFile(null);
+      setActiveCsv(null);
+      setShowMapper(false);
+      setMapperDirty(false);
     } catch (error) {
       toast.error(`Nothing was imported. ${readConvexError(error, "The import failed.")}`);
     } finally {
@@ -240,14 +257,32 @@ function Importer({ kind }: { kind: ImportKind }) {
       </Section>
 
       <Section
-        title="2. Choose your filled-in file"
-        description="Nidus checks it against current data right away. Checking changes nothing."
+        title="2. Choose your CSV file"
+        description="Upload a template CSV or any spreadsheet CSV to map columns, clean formats, and run a dry run before importing."
         actions={
           file ? (
-            <Button type="button" variant="outline" disabled={checking || committing} onClick={() => void check(file)}>
-              <RefreshCw />
-              Check again
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={checking || committing}
+                onClick={() => setShowMapper((open) => !open)}
+              >
+                <SlidersHorizontal />
+                {showMapper ? "Hide column mapper" : "Map & clean columns"}
+              </Button>
+              {activeCsv ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={checking || committing || mapperDirty}
+                  onClick={() => void check(file.name, activeCsv)}
+                >
+                  <RefreshCw />
+                  Check again
+                </Button>
+              ) : null}
+            </div>
           ) : null
         }
       >
@@ -255,12 +290,36 @@ function Importer({ kind }: { kind: ImportKind }) {
           id="import-file"
           accept=".csv,text/csv"
           buttonLabel={kind === "assets" ? "Choose asset CSV" : "Choose stock CSV"}
-          hint={`A .csv file saved from the template, up to ${CSV_IMPORT_MAX_ROWS} rows. Checking starts as soon as you choose it.`}
+          hint={`Any .csv file up to ${CSV_IMPORT_MAX_ROWS} rows. Template files run a dry run right away; other headers open the column mapper first.`}
           fileName={file?.name ?? null}
           disabled={checking || committing}
           onFile={(picked) => void choose(picked)}
         />
+        {file ? (
+          <div className={showMapper ? undefined : "hidden"}>
+            <CsvImportMapper
+              key={`${kind}:${file.key}`}
+              kind={kind}
+              fileName={file.name}
+              rawCsv={file.text}
+              checking={checking}
+              disabled={committing}
+              onDirtyChange={() => {
+                if (preview) setMapperDirty(true);
+              }}
+              onRunDryRun={(canonicalCsv) => void check(file.name, canonicalCsv)}
+            />
+          </div>
+        ) : null}
         {checking ? <p className="text-sm text-muted-foreground">Checking {file?.name}…</p> : null}
+        {preview && mapperDirty ? (
+          <Alert>
+            <AlertTitle>Mapping changed</AlertTitle>
+            <AlertDescription>
+              Run the dry run again with your updated column mappings, cleanup rules, or overrides before committing.
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {preview ? <PreviewResult kind={kind} preview={preview} /> : null}
       </Section>
 
@@ -268,20 +327,26 @@ function Importer({ kind }: { kind: ImportKind }) {
         <Section title="3. Import" description="Every row is written in one step. If anything fails, nothing is written.">
           {preview.ok ? (
             <div className="flex flex-wrap items-center gap-3">
-              <Button type="button" disabled={committing || changing === 0} onClick={() => void commit()}>
+              <Button type="button" disabled={committing || changing === 0 || mapperDirty} onClick={() => void commit()}>
                 <FileUp />
                 {committing
                   ? "Importing…"
-                  : changing === 0
-                    ? "Nothing to change"
-                    : `Import ${changing} ${changing === 1 ? "row" : "rows"}`}
+                  : mapperDirty
+                    ? "Run dry run again first"
+                    : changing === 0
+                      ? "Nothing to change"
+                      : `Import ${changing} ${changing === 1 ? "row" : "rows"}`}
               </Button>
               <span className="text-sm text-muted-foreground">
                 {preview.created} new, {preview.updated} updated, {preview.unchanged} unchanged.
               </span>
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">Fix the problems above in the file, then choose it again.</p>
+            <p className="text-sm text-muted-foreground">
+              {showMapper
+                ? "Adjust column mappings, cleanup rules, or cell overrides above and run the dry run again, or upload a fixed file."
+                : "Fix the problems above in the file, or open Map & clean columns to adjust headers and formats."}
+            </p>
           )}
         </Section>
       ) : null}
