@@ -7,7 +7,14 @@ type Reader = QueryCtx | MutationCtx;
 
 export type AiCall = { provider: AiProvider; model: string; apiKey: string };
 
-export type AiFeature = "invoice" | "ask" | "contract" | "saasSavings" | "assetPhoto" | "test";
+export type AiFeature =
+  | "invoice"
+  | "ask"
+  | "contract"
+  | "saasSavings"
+  | "assetPhoto"
+  | "hardwareReplacements"
+  | "test";
 
 export type AiResolution =
   | { enabled: true; call: AiCall }
@@ -38,6 +45,12 @@ export function resolveAi(row: Doc<"aiSettings"> | null, feature: AiFeature = "i
   if (feature === "assetPhoto" && !row?.assetPhotoReading) {
     return { enabled: false, reason: "Equipment photo reading is off. An admin can turn it on with a provider API key in Administration → AI." };
   }
+  if (feature === "hardwareReplacements" && !row?.hardwareReplacements) {
+    return {
+      enabled: false,
+      reason: "Hardware replacement recommendations are off. An admin can turn them on with a provider API key in Administration → AI.",
+    };
+  }
   if (feature === "invoice" && !row?.invoiceReading) {
     return { enabled: false, reason: "Invoice reading is off. An admin can turn it on with a provider API key in Administration → AI." };
   }
@@ -47,7 +60,8 @@ export function resolveAi(row: Doc<"aiSettings"> | null, feature: AiFeature = "i
     !row?.askNidus &&
     !row?.contractReading &&
     !row?.saasSavings &&
-    !row?.assetPhotoReading
+    !row?.assetPhotoReading &&
+    !row?.hardwareReplacements
   ) {
     return { enabled: false, reason: "Turn on an AI feature with a provider API key in Administration → AI." };
   }

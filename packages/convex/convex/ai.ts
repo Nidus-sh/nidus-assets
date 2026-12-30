@@ -25,6 +25,7 @@ export const settings = query({
       contractReading: row?.contractReading ?? false,
       saasSavings: row?.saasSavings ?? false,
       assetPhotoReading: row?.assetPhotoReading ?? false,
+      hardwareReplacements: row?.hardwareReplacements ?? false,
       askNidus: row?.askNidus ?? false,
       askRates: row?.askRates ?? null,
       askUsage: row?.askUsage ?? null,
@@ -52,6 +53,7 @@ export const save = mutation({
     contractReading: v.optional(v.boolean()),
     saasSavings: v.optional(v.boolean()),
     assetPhotoReading: v.optional(v.boolean()),
+    hardwareReplacements: v.optional(v.boolean()),
     askNidus: v.optional(v.boolean()),
     askRates: v.optional(v.union(v.null(), v.object({ input: v.number(), output: v.number() }))),
     provider: aiProvider,
@@ -81,12 +83,13 @@ export const save = mutation({
     const contractReading = args.contractReading ?? existing?.contractReading ?? false;
     const saasSavings = args.saasSavings ?? existing?.saasSavings ?? false;
     const assetPhotoReading = args.assetPhotoReading ?? existing?.assetPhotoReading ?? false;
+    const hardwareReplacements = args.hardwareReplacements ?? existing?.hardwareReplacements ?? false;
     const askNidus = args.askNidus ?? existing?.askNidus ?? false;
     const rates = args.askRates === undefined ? (sameModel ? existing?.askRates : undefined) : args.askRates ?? undefined;
     if (rates && Object.values(rates).some((n) => !Number.isFinite(n) || n < 0 || n > 1_000_000)) {
       throw itamError("BAD_REQUEST", "Enter valid non-negative token prices.");
     }
-    if ((args.invoiceReading || contractReading || saasSavings || assetPhotoReading || askNidus) && !key.apiKey) {
+    if ((args.invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || askNidus) && !key.apiKey) {
       throw itamError("BAD_REQUEST", `Enter ${args.provider === "gemini" ? "a" : "an"} ${AI_PROVIDER_LABELS[args.provider]} API key to enable AI.`);
     }
     const next = {
@@ -95,6 +98,7 @@ export const save = mutation({
       contractReading,
       saasSavings,
       assetPhotoReading,
+      hardwareReplacements,
       askNidus,
       askRates: rates,
       askUsage: sameModel ? existing?.askUsage : undefined,
@@ -120,6 +124,7 @@ export const save = mutation({
         contractReading: existing?.contractReading ?? false,
         saasSavings: existing?.saasSavings ?? false,
         assetPhotoReading: existing?.assetPhotoReading ?? false,
+        hardwareReplacements: existing?.hardwareReplacements ?? false,
         askNidus: existing?.askNidus ?? false,
         provider: existing?.provider ?? null,
         model: existing?.model ?? null,
@@ -130,6 +135,7 @@ export const save = mutation({
         contractReading,
         saasSavings,
         assetPhotoReading,
+        hardwareReplacements,
         askNidus,
         provider: next.provider,
         model: next.model ?? DEFAULT_AI_MODELS[next.provider],
@@ -156,6 +162,7 @@ export const removeKey = mutation({
       contractReading: false,
       saasSavings: false,
       assetPhotoReading: false,
+      hardwareReplacements: false,
       askNidus: false,
       updatedByUserId: access.user._id,
       updatedAt: Date.now(),

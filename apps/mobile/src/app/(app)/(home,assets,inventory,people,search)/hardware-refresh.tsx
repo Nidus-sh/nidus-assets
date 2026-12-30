@@ -33,6 +33,7 @@ function Forecast() {
   const router = useRouter();
   const { has } = useSession();
   const policy = useLive(api.fiscal.policy, {});
+  const replacementStatus = useLive(api.hardwareReplacements.status, {});
   const { results, status, loadMore } = usePaginatedQuery(api.fiscal.refreshForecast, {}, { initialNumItems: 250 });
   const [year, setYear] = useState<number>();
   const [quarter, setQuarter] = useState(0);
@@ -81,6 +82,20 @@ function Forecast() {
               <Picker.Item key={y} label={`FY${y}`} value={y} />
             ))}
           </Picker>
+          <NavRow
+            title="Prioritized replacements (AI)"
+            icon="sparkles"
+            subtitle={
+              replacementStatus.data?.latestRun
+                ? replacementStatus.data.latestRun.status === "ready"
+                  ? `${replacementStatus.data.latestRun.recommendationCount} prioritized · ${replacementStatus.data.latestRun.plannedCount} planned`
+                  : replacementStatus.data.latestRun.status === "running"
+                    ? "Analysis running…"
+                    : "Last run failed — tap to retry"
+                : "Weigh age, warranty, repair costs, and support tickets alongside policy dates."
+            }
+            onPress={() => router.push(routes.hardwareReplacements())}
+          />
           {has("exports") ? (
             <NavRow
               title="Export forecast"

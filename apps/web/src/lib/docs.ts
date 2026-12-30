@@ -1330,6 +1330,15 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "On mobile, open **Reports → Hardware refresh forecast** to review devices and edit policies as an admin. Use **Export forecast** to download all years. On the web, choose **Export or schedule** for a CSV or Excel file covering all years. Each row represents one device. Sum replacement costs within each currency. The annual budget repeats for each device in the same year, cost center and currency, so count it once.",
           ),
+          p(
+            "To prioritize replacements using asset age, warranty status, repair costs, and linked Freshdesk or ticketing history alongside policy dates, an admin turns on **Let managers prioritize hardware replacements with AI** under **Administration → AI** with the company's Anthropic, OpenAI, or Google Gemini key. This opt-in is separate from other AI features, and Nidus supplies no AI of its own.",
+          ),
+          list(
+            "**Access and privacy:** requires Reports and Assets access across all locations. Repair records are included only when Maintenance is on; support tickets are included only when Support is on and you can view tickets. Only anonymized device summaries (no employee names, emails, or serial numbers) go to your AI provider.",
+            "**Policy dates and supporting records:** every recommendation keeps the device's policy-based refresh date visible and links directly to its asset page, repair records, support tickets, and any open reliability review.",
+            "**Missing history vs clean records:** Nidus explicitly flags missing purchase dates, missing warranty dates, turned-off Maintenance, or unconnected ticketing so missing history is never mistaken for a clean record.",
+            "**Human planning only:** choose **Needs review**, **Plan replacement** (with an optional target quarter), or **Keep current schedule**, and record planning notes on web (**Budgets → Hardware refresh**) or mobile (**Reports → Hardware refresh → Prioritized replacements**). Nidus never edits, retires, or archives assets automatically. If the AI provider fails, your notes, decisions, and policy forecast stay intact and you can retry.",
+          ),
         ],
       },
     ],
@@ -1552,7 +1561,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           list(
             "**Alerts**: alert rules, the Teams webhook, and the default reorder point.",
             "**Finance** sets depreciation, the fiscal year start and hardware refresh policies.",
-            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for GUS, invoice reading, contract reading, SaaS overlap and savings review, and equipment and label photo reading. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
+            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for GUS, invoice reading, contract reading, SaaS overlap and savings review, equipment and label photo reading, and hardware replacement recommendations. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
             "**Branding**: company name, logo, colors, and favicon, used on your address and installed app.",
             "**Templates**: customize the wording of checkout, check-in, receipt request, and signed receipt emails plus the printable receipt and acceptance form, using placeholders such as `{{person}}`, `{{assets}}`, `{{date}}`, and `{{company}}`, with live preview and reset to default.",
             "**Audit**: every change, who made it, and when, plus a recovery check.",

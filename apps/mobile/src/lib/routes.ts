@@ -57,6 +57,8 @@ export const routes = {
   inventoryActivity: h("/inventory-activity"),
   reports: h("/reports"),
   hardwareRefresh: h("/hardware-refresh"),
+  hardwareReplacements: (runId?: string) =>
+    h(runId ? { pathname: "/hardware-replacements", params: { runId } } : "/hardware-replacements"),
   saleProceeds: h("/sale-proceeds"),
   exports: h("/exports"),
   imports: h("/imports"),
@@ -139,7 +141,11 @@ export function linkTarget(href: string | null | undefined): LinkTarget | null {
     case "support":
       return route(routes.support);
     case "budgets":
-      return query.get("view") === "refresh" ? route(routes.hardwareRefresh) : route(routes.saleProceeds);
+      if (query.get("view") === "refresh") {
+        const runId = query.get("runId");
+        return route(runId ? routes.hardwareReplacements(runId) : routes.hardwareRefresh);
+      }
+      return route(routes.saleProceeds);
     case "reports":
       return route(routes.reports);
     case "exports":
