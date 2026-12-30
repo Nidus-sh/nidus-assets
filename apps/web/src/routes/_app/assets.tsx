@@ -10,7 +10,7 @@ import {
 } from "@itam/shared";
 import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { usePaginatedQuery, useQuery } from "convex/react";
-import { ChevronRight, FileDown, FileUp, Plus } from "lucide-react";
+import { Camera, ChevronRight, FileDown, FileUp, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { InlineLoading, TableSkeleton } from "~/components/loading";
 import { ScopeNotice, useScoped } from "~/components/scope-notice";
@@ -64,6 +64,7 @@ function AssetsList() {
   // Bulk import and export cover every location, so a location-scoped person cannot use them (#66).
   const scoped = useScoped();
   const counts = useQuery(api.assets.statusCounts, {});
+  const photoStatus = useQuery(api.assetPhotoImport.status, {});
   const [term, setTerm] = useState("");
   const status: AssetStatus | "all" = searchStatus ?? "all";
   const [ownership, setOwnership] = useState<AssetOwnership | "all">("all");
@@ -163,6 +164,14 @@ function AssetsList() {
                     </Link>
                   </Button>
                 )}
+                {photoStatus?.enabled ? (
+                  <Button asChild variant="outline">
+                    <Link to="/assets/new" search={{ photo: true }}>
+                      <Camera />
+                      From photo
+                    </Link>
+                  </Button>
+                ) : null}
                 <Button asChild>
                   <Link to="/assets/new">
                     <Plus />

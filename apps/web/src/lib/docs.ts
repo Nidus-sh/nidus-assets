@@ -344,6 +344,25 @@ export const DOC_PAGES: readonly DocPage[] = [
         ],
       },
       {
+        id: "photo-read",
+        heading: "Suggesting asset details from a photo (AI)",
+        blocks: [
+          p(
+            "To suggest manufacturer, model, category, and serial numbers from a device or label photo, an admin turns on **Let people read equipment and label photos with AI** under **Administration → AI** and saves the company's Anthropic, OpenAI, or Google Gemini API key. This opt-in is separate from GUS, invoice reading, contract reading, and SaaS overlap review, and Nidus supplies no AI of its own.",
+          ),
+          steps(
+            "On web, open **Assets → From photo** (or open **New asset** and use **Read from equipment or label photo (AI)**). On iPhone, iPad, or Android, open **New asset** and choose **Take equipment photo** or **Choose label photo**.",
+            "Access checks your company, asset-creation permission, and location scope before uploading or sharing the photo with your AI provider. Location-scoped technicians choose an in-scope location first. Only the photo and your active asset category names go to the provider.",
+            "Review every suggestion before saving. Clear suggestions can pre-fill empty untouched fields without overwriting anything you already typed. Uncertain fields are highlighted to verify, missing model names stay blank, and unreadable labels are flagged so you can retake the photo or enter details by hand.",
+            "When a label contains multiple serial numbers (such as a Service Tag and Express Service Code, or a chassis serial and IMEI), pick which serials to include and choose the primary serial.",
+            "Nidus checks every suggested or entered serial against existing equipment in your access scope before saving. If a match exists, open the existing asset to verify before confirming a new record, then save through the normal **New asset** flow. You can also attach the uploaded photo to the new asset.",
+          ),
+          note(
+            "If the AI provider fails or is rate-limited, everything you typed stays intact, you can retry without re-uploading, and the uploaded photo can still attach when you save the asset manually.",
+          ),
+        ],
+      },
+      {
         id: "ownership",
         heading: "Owned and leased assets",
         blocks: [
@@ -1533,7 +1552,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           list(
             "**Alerts**: alert rules, the Teams webhook, and the default reorder point.",
             "**Finance** sets depreciation, the fiscal year start and hardware refresh policies.",
-            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for GUS, invoice reading, contract reading, and SaaS overlap and savings review. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
+            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for GUS, invoice reading, contract reading, SaaS overlap and savings review, and equipment and label photo reading. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
             "**Branding**: company name, logo, colors, and favicon, used on your address and installed app.",
             "**Templates**: customize the wording of checkout, check-in, receipt request, and signed receipt emails plus the printable receipt and acceptance form, using placeholders such as `{{person}}`, `{{assets}}`, `{{date}}`, and `{{company}}`, with live preview and reset to default.",
             "**Audit**: every change, who made it, and when, plus a recovery check.",

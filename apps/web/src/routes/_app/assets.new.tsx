@@ -1,29 +1,40 @@
 import { api } from "@itam/convex/api";
+import type { Id } from "@itam/convex/dataModel";
 import { useMyAccess } from "~/components/access-gate";
 import {
   ASSET_CONDITIONS,
   ASSET_CONDITION_LABELS,
+  ASSET_PHOTO_MAX_SERIALS,
   ASSET_STATUSES,
   ASSET_STATUS_LABELS,
   cleanExtraFields,
+  normalizeSerial,
   readConvexError,
   stockLevel,
   validateMoney,
   type AssetOwnership,
+  type AssetPhotoDraft,
+  type AssetPhotoDraftField,
+  type AssetSerialDraft,
+  type AssetStatus,
   type ExtraField,
 } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ArrowLeft, Check, PackagePlus, Tag } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, ArrowLeft, Camera, Check, ExternalLink, PackagePlus, Plus, Tag, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile, prepareInvoiceFile, INVOICE_ACCEPT } from "~/lib/invoice-file";
 import { BlockSkeleton, PageSkeleton } from "~/components/loading";
+import { AssetPhotoReader } from "~/components/asset-photo-reader";
 import { buildCustomFields, CustomFieldControl, minorUnits, shownValue, utcDateMs } from "~/components/category-fields";
+import { CheckField } from "~/components/check-field";
 import { ExtraFieldsEditor } from "~/components/extra-fields-editor";
 import { WarrantyPresetButtons } from "~/components/warranty-presets";
 import { costLabel, OwnershipField } from "~/components/asset-edit-form";
 import { track } from "~/lib/analytics";
+import { buildSubmitSerials, duplicateSerialSignature, normalizeSerialDraftList } from "~/lib/asset-photo";
+import { useDebounced } from "~/lib/use-debounced";
 import { OptionSelect } from "~/components/option-select";
 import { CategoryPicker, LocationPicker } from "~/components/catalog-pickers";
 import { ScopeNotice } from "~/components/scope-notice";
@@ -52,6 +63,8 @@ import { SettingsSection } from "~/components/settings-section";
 import { cn } from "~/lib/utils";
 
 export const Route = createFileRoute("/_app/assets/new")({
+  validateSearch: (search: Record<string, unknown>): { photo?: boolean } =>
+    search.photo === true || search.photo === "1" || search.photo === 1 ? { photo: true } : {},
   head: () => ({ meta: [{ title: "New asset · Nidus" }] }),
   component: NewAssetPage,
 });
@@ -63,15 +76,18 @@ type NewAssetStep = { kind: "pick" } | { kind: "inventory"; stockItemId: string 
 
 function NewAssetPage() {
   const navigate = useNavigate();
+  const { photo: startWithPhoto } = Route.useSearch();
   const access = useMyAccess();
   const categories = useQuery(api.categories.list, {});
   const locations = useQuery(api.locations.list, {});
   const stockList = useQuery(api.stock.list, {});
+  const photoStatus = useQuery(api.assetPhotoImport.status, {});
   const create = useMutation(api.assets.create);
   const generateUploadUrl = useMutation(api.invoices.generateUploadUrl);
   const saveInvoice = useMutation(api.invoices.save);
+  const markPhotoApplied = useMutation(api.assetPhotoImport.markApplied);
 
-  const [step, setStep] = useState<NewAssetStep>({ kind: "pick" });
+  const [step, setStep] = useState<NewAssetStep>(() => (startWithPhoto ? { kind: "standalone" } : { kind: "pick" }));
   const selectedStockItemId = step.kind === "inventory" ? step.stockItemId : null;
   const [creatingStock, setCreatingStock] = useState(false);
   const [suggestedStockName, setSuggestedStockName] = useState("");
@@ -81,7 +97,7 @@ function NewAssetPage() {
   const prefilledForId = useRef<string | null>(null);
   const tagPrefilledForId = useRef<string | null>(null);
   const assetTagInputRef = useRef<HTMLInputElement>(null);
-  const prevStepKey = useRef<string>("pick");
+  const prevStepKey = useRef<string>(startWithPhoto ? "standalone" : "pick");
 
   const [assetTag, setAssetTag] = useState("");
   const [name, setName] = useState("");
@@ -89,7 +105,12 @@ function NewAssetPage() {
   const [locationId, setLocationId] = useState("");
   const [make, setMake] = useState("");
   const [model, setModel] = useState("");
-  const [serial, setSerial] = useState("");
+  const [serials, setSerials] = useState<AssetSerialDraft[]>([{ serialRaw: "", isPrimary: true }]);
+  const [photoExtractionId, setPhotoExtractionId] = useState<Id<"assetPhotoExtractions"> | null>(null);
+  const [attachPhoto, setAttachPhoto] = useState(true);
+  const [touchedPhotoFields, setTouchedPhotoFields] = useState<Set<AssetPhotoDraftField>>(() => new Set());
+  const [uncertainFields, setUncertainFields] = useState<Set<AssetPhotoDraftField>>(() => new Set());
+  const [duplicateConfirmedSig, setDuplicateConfirmedSig] = useState<string | null>(null);
   const [condition, setCondition] = useState<(typeof ASSET_CONDITIONS)[number]>("good");
   const [status, setStatus] = useState<(typeof editableStatuses)[number]>("in_stock");
   const [ownership, setOwnership] = useState<AssetOwnership>("owned");
@@ -115,6 +136,76 @@ function NewAssetPage() {
     selectedStockItemId ? { stockItemId: selectedStockItemId as never, count: 1 } : "skip",
   );
   const category = useQuery(api.categories.get, categoryId ? { categoryId: categoryId as never } : "skip");
+  const activeLocations = useMemo(
+    () => (locations?.locations ?? []).filter((location) => !location.isArchived),
+    [locations],
+  );
+  const serialCheckInput = useMemo(
+    () => serials.map((row) => row.serialRaw.trim()).filter((raw) => normalizeSerial(raw).length > 0),
+    [serials],
+  );
+  const serialCheckKey = useDebounced(serialCheckInput.join("\n"), 250);
+  const serialCheckArgs = useMemo(
+    () => (serialCheckKey ? { serials: serialCheckKey.split("\n") } : "skip"),
+    [serialCheckKey],
+  );
+  const serialCheck = useQuery(api.assetPhotoImport.checkSerials, serialCheckArgs);
+  const duplicateMatches = useMemo(
+    () =>
+      (serialCheck?.matches ?? []).map((group) => ({
+        serialRaw: group.serialRaw,
+        serialNormalized: group.serialNormalized,
+        assets: group.assets.map((asset) => ({ ...asset, assetId: String(asset.assetId) })),
+      })),
+    [serialCheck?.matches],
+  );
+  const duplicateSig = useMemo(() => duplicateSerialSignature(duplicateMatches), [duplicateMatches]);
+
+  const markFieldTouched = useCallback((field: AssetPhotoDraftField) => {
+    setTouchedPhotoFields((prev) => {
+      if (prev.has(field)) return prev;
+      const next = new Set(prev);
+      next.add(field);
+      return next;
+    });
+    setUncertainFields((prev) => {
+      if (!prev.has(field)) return prev;
+      const next = new Set(prev);
+      next.delete(field);
+      return next;
+    });
+  }, []);
+
+  const markFieldUncertain = useCallback((field: AssetPhotoDraftField, uncertain: boolean) => {
+    setUncertainFields((prev) => {
+      const next = new Set(prev);
+      if (uncertain) next.add(field);
+      else next.delete(field);
+      return next;
+    });
+  }, []);
+
+  // Auto-select the single in-scope location for location-scoped callers when none is chosen yet.
+  useEffect(() => {
+    if (!photoStatus?.scopedLocationRequired || locationId || activeLocations.length !== 1) return;
+    setLocationId(activeLocations[0]!.id);
+  }, [photoStatus?.scopedLocationRequired, locationId, activeLocations]);
+
+  const handlePhotoAutoApply = useCallback((next: AssetPhotoDraft, applied: AssetPhotoDraftField[]) => {
+    if (applied.includes("name")) setName(next.name);
+    if (applied.includes("make")) setMake(next.make);
+    if (applied.includes("model")) setModel(next.model);
+    if (applied.includes("categoryId")) {
+      setCategoryId(next.categoryId);
+      setCustom({});
+    }
+    if (applied.includes("serials")) setSerials(normalizeSerialDraftList(next.serials));
+  }, []);
+
+  const photoDraft: AssetPhotoDraft = useMemo(
+    () => ({ name, make, model, categoryId, serials }),
+    [name, make, model, categoryId, serials],
+  );
 
   const assetCategories = useMemo(
     () => (categories?.categories ?? []).filter((item) => !item.isArchived && item.kind !== "stock"),
@@ -226,7 +317,7 @@ function NewAssetPage() {
     setAssetTag("");
     setName("");
     setCategoryId("");
-    setLocationId("");
+    setLocationId(photoStatus?.scopedLocationRequired && activeLocations.length === 1 ? activeLocations[0]!.id : "");
     setCondition("good");
     setPurchaseCost("");
     setPurchaseCurrency("");
@@ -304,6 +395,12 @@ function NewAssetPage() {
                   <Button type="button" variant="outline" onClick={() => openCreateStock()}>
                     <PackagePlus />
                     New item
+                  </Button>
+                ) : null}
+                {photoStatus?.enabled ? (
+                  <Button type="button" variant="outline" onClick={startStandalone}>
+                    <Camera />
+                    From photo (AI)
                   </Button>
                 ) : null}
                 <Button type="button" variant="outline" onClick={startStandalone}>
@@ -536,6 +633,15 @@ function NewAssetPage() {
               return;
             }
           }
+          const submitSerials = buildSubmitSerials(serials);
+          const enteredNormalized = new Set(submitSerials.map((row) => normalizeSerial(row.serialRaw)));
+          const activeDuplicateMatches = duplicateMatches.filter((group) =>
+            enteredNormalized.has(group.serialNormalized),
+          );
+          if (activeDuplicateMatches.length > 0 && duplicateConfirmedSig !== duplicateSig) {
+            toast.error("Review the matching existing equipment below and confirm before creating a duplicate serial.");
+            return;
+          }
           setPending(true);
           void create({
             assetTag,
@@ -545,7 +651,7 @@ function NewAssetPage() {
             status,
             ...(selectedStockItemId ? { stockItemId: selectedStockItemId as never } : {}),
             ...(ownership !== "owned" ? { ownership } : {}),
-            serials: serial.trim() ? [{ serialRaw: serial.trim(), isPrimary: true }] : [],
+            serials: submitSerials,
             customFields: built.values,
             ...(extraFields.values.length > 0 ? { extraFields: extraFields.values } : {}),
             ...(locationId ? { locationId: locationId as never } : {}),
@@ -565,6 +671,19 @@ function NewAssetPage() {
               const createdMessage = result.stockDeducted
                 ? "Asset created (1 pulled from inventory)"
                 : "Asset created";
+              if (photoExtractionId) {
+                try {
+                  await markPhotoApplied({
+                    extractionId: photoExtractionId,
+                    assetId: result.assetId,
+                    attachPhoto,
+                  });
+                } catch (error) {
+                  toast.error(
+                    readConvexError(error, "The asset was created, but the equipment photo could not be attached."),
+                  );
+                }
+              }
               const contentType = invoiceFile ? invoiceFileType(invoiceFile) : null;
               if (invoiceFile && contentType) {
                 try {
@@ -655,6 +774,39 @@ function NewAssetPage() {
           </SettingsSection>
         ) : null}
 
+        <AssetPhotoReader
+          locationId={locationId}
+          categories={assetCategories}
+          draft={photoDraft}
+          touched={touchedPhotoFields}
+          extractionId={photoExtractionId}
+          attachPhoto={attachPhoto}
+          onAttachPhotoChange={setAttachPhoto}
+          onExtractionChange={setPhotoExtractionId}
+          onAutoApply={handlePhotoAutoApply}
+          onApplyMake={(value, uncertain) => {
+            setMake(value);
+            markFieldTouched("make");
+            markFieldUncertain("make", uncertain);
+          }}
+          onApplyModel={(value, uncertain) => {
+            setModel(value);
+            markFieldTouched("model");
+            markFieldUncertain("model", uncertain);
+          }}
+          onApplyCategory={(nextCategoryId, uncertain) => {
+            setCategoryId(nextCategoryId);
+            setCustom({});
+            markFieldTouched("categoryId");
+            markFieldUncertain("categoryId", uncertain);
+          }}
+          onApplySerials={(nextSerials, uncertain) => {
+            setSerials(normalizeSerialDraftList(nextSerials));
+            markFieldTouched("serials");
+            markFieldUncertain("serials", uncertain);
+          }}
+        />
+
         <SettingsSection title="Identity" description="The tag is what a label and a scan look up. The name is what people read.">
           <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
             <FieldGroup className="grid gap-3 md:grid-cols-2">
@@ -682,7 +834,10 @@ function NewAssetPage() {
                     <Input
                       id="new-name"
                       value={name}
-                      onChange={(event) => setName(event.target.value)}
+                      onChange={(event) => {
+                        setName(event.target.value);
+                        markFieldTouched("name");
+                      }}
                       required
                       autoComplete="off"
                       enterKeyHint="next"
@@ -692,16 +847,28 @@ function NewAssetPage() {
                     <FieldLabel htmlFor="new-category">
                       Category <RequiredMark />
                     </FieldLabel>
-                    <CategoryPicker
-                      id="new-category"
-                      kind="asset"
-                      value={categoryId}
-                      onValueChange={(value) => {
-                        setCategoryId(value);
-                        setCustom({});
-                      }}
-                      categories={assetCategories}
-                    />
+                    <div
+                      className={cn(
+                        uncertainFields.has("categoryId") && "rounded-md ring-2 ring-amber-500/60",
+                      )}
+                    >
+                      <CategoryPicker
+                        id="new-category"
+                        kind="asset"
+                        value={categoryId}
+                        onValueChange={(value) => {
+                          setCategoryId(value);
+                          setCustom({});
+                          markFieldTouched("categoryId");
+                        }}
+                        categories={assetCategories}
+                      />
+                    </div>
+                    {uncertainFields.has("categoryId") ? (
+                      <FieldDescription className="text-amber-700 dark:text-amber-300">
+                        Uncertain suggestion from photo — confirm the right category.
+                      </FieldDescription>
+                    ) : null}
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="new-location">Location</FieldLabel>
@@ -711,29 +878,176 @@ function NewAssetPage() {
                       onValueChange={setLocationId}
                       placeholder="None"
                       noneLabel="None"
-                      locations={locations.locations.filter((location) => !location.isArchived)}
+                      locations={activeLocations}
                     />
                     {locationHint ? <FieldDescription>{locationHint}</FieldDescription> : null}
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="new-make">Make</FieldLabel>
-                    <Input id="new-make" value={make} onChange={(event) => setMake(event.target.value)} autoComplete="off" />
+                    <Input
+                      id="new-make"
+                      value={make}
+                      onChange={(event) => {
+                        setMake(event.target.value);
+                        markFieldTouched("make");
+                      }}
+                      className={cn(uncertainFields.has("make") && "border-amber-500/70 bg-amber-500/5")}
+                      autoComplete="off"
+                    />
+                    {uncertainFields.has("make") ? (
+                      <FieldDescription className="text-amber-700 dark:text-amber-300">
+                        Uncertain suggestion from photo — verify before saving.
+                      </FieldDescription>
+                    ) : null}
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="new-model">Model</FieldLabel>
-                    <Input id="new-model" value={model} onChange={(event) => setModel(event.target.value)} autoComplete="off" />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="new-serial">Serial</FieldLabel>
                     <Input
-                      id="new-serial"
-                      value={serial}
-                      onChange={(event) => setSerial(event.target.value)}
+                      id="new-model"
+                      value={model}
+                      onChange={(event) => {
+                        setModel(event.target.value);
+                        markFieldTouched("model");
+                      }}
+                      className={cn(uncertainFields.has("model") && "border-amber-500/70 bg-amber-500/5")}
                       autoComplete="off"
-                      autoCorrect="off"
-                      autoCapitalize="characters"
-                      spellCheck={false}
                     />
+                    {uncertainFields.has("model") ? (
+                      <FieldDescription className="text-amber-700 dark:text-amber-300">
+                        Uncertain suggestion from photo — verify before saving.
+                      </FieldDescription>
+                    ) : null}
+                  </Field>
+                  <Field className="md:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <FieldLabel htmlFor="new-serial-0">
+                        {serials.length > 1 ? "Serial numbers" : "Serial"}
+                      </FieldLabel>
+                      {serials.length < ASSET_PHOTO_MAX_SERIALS ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setSerials((current) => [...current, { serialRaw: "", isPrimary: false }]);
+                            markFieldTouched("serials");
+                          }}
+                        >
+                          <Plus className="size-3.5" />
+                          Add another serial
+                        </Button>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      {serials.map((row, index) => (
+                        <div key={index} className="flex flex-wrap items-center gap-2">
+                          <Input
+                            id={`new-serial-${index}`}
+                            value={row.serialRaw}
+                            onChange={(event) => {
+                              const nextVal = event.target.value;
+                              setSerials((current) =>
+                                current.map((item, i) => (i === index ? { ...item, serialRaw: nextVal } : item)),
+                              );
+                              markFieldTouched("serials");
+                            }}
+                            placeholder={index === 0 ? "Primary serial number" : "Additional serial number"}
+                            className={cn(
+                              "min-w-[12rem] flex-1 font-mono",
+                              uncertainFields.has("serials") && "border-amber-500/70 bg-amber-500/5",
+                            )}
+                            autoComplete="off"
+                            autoCorrect="off"
+                            autoCapitalize="characters"
+                            spellCheck={false}
+                          />
+                          {serials.length > 1 ? (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={row.isPrimary ? "secondary" : "outline"}
+                                onClick={() => {
+                                  setSerials((current) =>
+                                    current.map((item, i) => ({ ...item, isPrimary: i === index })),
+                                  );
+                                  markFieldTouched("serials");
+                                }}
+                              >
+                                {row.isPrimary ? "Primary" : "Make primary"}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                aria-label={`Remove serial ${index + 1}`}
+                                onClick={() => {
+                                  setSerials((current) =>
+                                    normalizeSerialDraftList(current.filter((_, i) => i !== index)),
+                                  );
+                                  markFieldTouched("serials");
+                                }}
+                              >
+                                <Trash2 className="size-4" />
+                              </Button>
+                            </>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                    {uncertainFields.has("serials") ? (
+                      <FieldDescription className="text-amber-700 dark:text-amber-300">
+                        One or more serials from the photo were uncertain — double-check characters such as 0/O and 1/I.
+                      </FieldDescription>
+                    ) : null}
+                    {duplicateMatches.length > 0 ? (
+                      <Alert className="mt-2 border-amber-500/60 bg-amber-500/5">
+                        <AlertTriangle className="size-4 text-amber-600 dark:text-amber-400" />
+                        <AlertTitle>Matching serial already exists in Nidus</AlertTitle>
+                        <AlertDescription className="flex flex-col gap-2">
+                          <p>
+                            Check the existing equipment before saving so this device is not added twice.
+                          </p>
+                          <div className="flex flex-col gap-1.5">
+                            {duplicateMatches.map((group) =>
+                              group.assets.map((asset) => (
+                                <div
+                                  key={`${group.serialNormalized}:${asset.assetId}`}
+                                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-500/40 bg-background/80 px-2.5 py-1.5 text-xs"
+                                >
+                                  <span>
+                                    <span className="font-mono font-medium">{group.serialRaw}</span> →{" "}
+                                    <span className="font-mono font-medium">{asset.assetTag}</span> · {asset.name}
+                                    {asset.locationName ? ` · ${asset.locationName}` : ""} ·{" "}
+                                    {asset.isArchived
+                                      ? "Archived"
+                                      : (ASSET_STATUS_LABELS[asset.status as AssetStatus] ?? asset.status)}
+                                  </span>
+                                  <Link
+                                    to="/assets/$assetId"
+                                    params={{ assetId: asset.assetId }}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4"
+                                  >
+                                    Open asset
+                                    <ExternalLink className="size-3" />
+                                  </Link>
+                                </div>
+                              )),
+                            )}
+                          </div>
+                          <CheckField
+                            id="new-asset-duplicate-confirm"
+                            label="I reviewed the existing equipment above and still want to create a new asset"
+                            checked={duplicateConfirmedSig === duplicateSig}
+                            onCheckedChange={(checked) =>
+                              setDuplicateConfirmedSig(checked ? duplicateSig : null)
+                            }
+                          />
+                        </AlertDescription>
+                      </Alert>
+                    ) : null}
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="new-condition">Condition</FieldLabel>
