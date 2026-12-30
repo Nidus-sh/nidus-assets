@@ -1,417 +1,465 @@
-import { afterEach, expect, test, vi } from "vitest";
+/// <reference types="vite/client" />
+import type { GusPlanSummary } from "@itam/shared";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { bootTwoCompanies, makeAsset } from "../test/kit";
 import { api } from "./_generated/api";
 import { matchAskField, normalizeAskText } from "./lib/askMatch";
 
-const config = {
+const GEMINI_CONFIG = {
   provider: "gemini",
   model: null,
   invoiceReading: false,
   askNidus: true,
+  askNidusActions: false,
   apiKey: "test-company-key-12345",
 } as const;
-const plan = {
-  source: "assets",
-  chatKind: "",
-  term: "",
-  relatedTerms: [] as string[],
-  location: "",
-  holder: "",
-  project: "",
-  group: "none",
-  status: "",
-  from: "",
-  through: "",
-};
+
 const question = "Which laptops do we have?";
 type Client = Awaited<ReturnType<typeof bootTwoCompanies>>["admin"];
-async function setup(admin: Client) {
-  await admin.mutation(api.ai.save, config);
+
+async function setup(admin: Client, overrides: { askNidusActions?: boolean; provider?: "gemini" | "anthropic" | "openai" } = {}) {
+  await admin.mutation(api.ai.save, {
+    ...GEMINI_CONFIG,
+    provider: overrides.provider ?? "gemini",
+    askNidusActions: overrides.askNidusActions ?? false,
+  });
   return { question, version: (await admin.query(api.askData.status, {})).version };
 }
-function response(p: Partial<typeof plan>) {
+
+function geminiText(text: string, prompt = 15, total = 34) {
   return Response.json({
-    candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({ ...plan, ...p }) }] } }],
-    usageMetadata: { promptTokenCount: 15, totalTokenCount: 34 },
+    candidates: [{ finishReason: "STOP", content: { role: "model", parts: [{ text }] } }],
+    usageMetadata: { promptTokenCount: prompt, totalTokenCount: total },
   });
 }
+
+function geminiToolCalls(calls: Array<{ name: string; args: Record<string, unknown> }>, prompt = 20, total = 35) {
+  return Response.json({
+    candidates: [
+      {
+        finishReason: "STOP",
+        content: {
+          role: "model",
+          parts: calls.map((c) => ({ functionCall: { name: c.name, args: c.args } })),
+        },
+      },
+    ],
+    usageMetadata: { promptTokenCount: prompt, totalTokenCount: total },
+  });
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("Ask is separate from invoice reading and fails closed on stale setup, removal and other companies", async () => {
-  const { admin, other, tech } = await bootTwoCompanies();
-  const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unexpected"));
-  await admin.mutation(api.ai.save, { ...config, invoiceReading: true, askNidus: false });
-  await expect(admin.action(api.ask.ask, { question, version: 0 })).rejects.toThrow(/enable GUS/);
-  await expect(tech.mutation(api.ai.save, config)).rejects.toThrow();
-  const args = await setup(admin);
-  expect(await admin.query(api.invoiceImport.enabled, {})).toBe(false);
-  await expect(other.action(api.ask.ask, args)).rejects.toThrow();
-  await expect(admin.action(api.ask.ask, { ...args, version: 0 })).rejects.toThrow(/changed/);
-  await expect(admin.action(api.ask.ask, { ...args, question: "x".repeat(601) })).rejects.toThrow(/600/);
-  await admin.mutation(api.ai.removeKey, {});
-  expect((await admin.query(api.askData.status, {})).enabled).toBe(false);
-  await expect(admin.action(api.ask.ask, args)).rejects.toThrow();
-  expect(fetch).not.toHaveBeenCalled();
-});
+describe("Smart GUS + approval-gated actions", () => {
+  test("GUS and GUS actions use separate opt-in toggles and fail closed on stale setup, removal, and other companies", async () => {
+    const { admin, other, tech, viewer } = await bootTwoCompanies(["inventory", "projects"]);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unexpected"));
 
-test("only the question goes to Gemini, filters respect locations, tenant, dates and currency", async () => {
-  const { admin, other, t, tech, userId } = await bootTwoCompanies(["licenses"]);
-  const args = await setup(admin);
-  const { locationId } = await admin.mutation(api.locations.create, { name: "North", kind: "office" });
-  const a = await makeAsset(admin, "SECRET-1"),
-    b = await makeAsset(admin, "SECRET-2");
-  await makeAsset(other, "FOREIGN");
-  const tim = await userId("ba-tech");
-  await t.run(async (ctx) => {
-    await ctx.db.patch(a, {
-      locationId,
-      assigneeId: tim,
-      status: "assigned",
-      purchaseCostMinor: 3050,
-      purchaseCurrency: "USD",
-      warrantyExpiresAt: Date.UTC(2027, 0, 15),
+    await admin.mutation(api.ai.save, { ...GEMINI_CONFIG, invoiceReading: true, askNidus: false, askNidusActions: true });
+    // Turning askNidus off forces askNidusActions off too.
+    expect(await admin.query(api.ai.settings, {})).toMatchObject({ askNidus: false, askNidusActions: false });
+    await expect(admin.action(api.ask.ask, { question, version: 0 })).rejects.toThrow(/enable GUS/);
+    await expect(tech.mutation(api.ai.save, GEMINI_CONFIG)).rejects.toThrow();
+
+    // Turning askNidus on without askNidusActions keeps actionsEnabled false.
+    const args = await setup(admin, { askNidusActions: false });
+    expect(await admin.query(api.askData.status, {})).toMatchObject({
+      enabled: true,
+      actionsEnabled: false,
+      companyActionsEnabled: false,
     });
-    await ctx.db.patch(b, { purchaseCostMinor: 9900, purchaseCurrency: "EUR", warrantyExpiresAt: Date.UTC(2027, 0, 16) });
-  });
-  await admin.mutation(api.companyUsers.setLocationScope, { userId: tim, locationIds: [locationId] });
-  const fetch = vi
-    .spyOn(globalThis, "fetch")
-    .mockResolvedValueOnce(response({ term: "laptop", group: "location" }))
-    .mockResolvedValueOnce(response({ source: "warranties", from: "2027-01-15", through: "2027-01-15" }))
-    .mockResolvedValueOnce(response({}))
-    .mockResolvedValueOnce(response({ holder: "tim's", status: "assigned" }))
-    .mockResolvedValueOnce(response({ source: "licenses" }));
-  const result = await admin.action(api.ask.ask, args);
-  expect(result.kind).toBe("results");
-  expect(result.reply).toContain("2 assets");
-  expect(result.count).toBe(2);
-  expect(result.notes.join(" ")).toContain("USD 30.50");
-  expect(result.notes.join(" ")).toContain("EUR 99.00");
-  expect(result.groups).toContainEqual({ label: "North", count: 1 });
-  expect(fetch).toHaveBeenCalledTimes(1);
-  const sent = String(fetch.mock.calls[0]![1]?.body);
-  expect(sent).toContain(question);
-  expect(sent).not.toMatch(/SECRET|FOREIGN|Tim Tech|test-company-key/);
-  for (const client of [admin, tech, admin]) {
-    expect((await client.action(api.ask.ask, args)).rows.map((r) => r.id)).toEqual([a]);
-  }
-  await expect(tech.action(api.ask.ask, args)).rejects.toThrow(/permissions/);
-  const settings = await admin.query(api.ai.settings, {});
-  expect(settings.askUsage).toEqual({ requests: 5, metered: 5, input: 75, output: 95 });
-  expect(JSON.stringify(settings)).not.toContain(question);
-});
+    expect(await admin.query(api.invoiceImport.enabled, {})).toBe(false);
+    await expect(other.action(api.ask.ask, args)).rejects.toThrow();
+    await expect(admin.action(api.ask.ask, { ...args, version: 0 })).rejects.toThrow(/changed/);
+    await expect(admin.action(api.ask.ask, { ...args, question: "x".repeat(1201) })).rejects.toThrow(/1200/);
 
-test("unsupported plans, invalid dates, denied modules and provider errors produce no invented answers", async () => {
-  const { admin } = await bootTwoCompanies();
-  const args = await setup(admin);
-  vi.spyOn(globalThis, "fetch")
-    .mockResolvedValueOnce(response({ source: "delete" as typeof plan.source }))
-    .mockResolvedValueOnce(response({ source: "warranties", through: "2026-02-31" }))
-    .mockResolvedValueOnce(response({ source: "licenses" }))
-    .mockRejectedValueOnce(new Error(config.apiKey));
-  await expect(admin.action(api.ask.ask, args)).rejects.toThrow(/read-only/);
-  await expect(admin.action(api.ask.ask, args)).rejects.toThrow(/read-only/);
-  await expect(admin.action(api.ask.ask, args)).rejects.toThrow(/turned off/);
-  await expect(admin.action(api.ask.ask, args)).rejects.toThrow(/could not interpret/);
-});
+    // Enabling askNidusActions enables actions for admin/tech, while viewer stays read-only!
+    await setup(admin, { askNidusActions: true });
+    expect(await admin.query(api.askData.status, {})).toMatchObject({
+      enabled: true,
+      actionsEnabled: true,
+      companyActionsEnabled: true,
+    });
+    expect(await viewer.query(api.askData.status, {})).toMatchObject({
+      enabled: true,
+      actionsEnabled: false,
+      companyActionsEnabled: true,
+      writeCapabilities: [],
+    });
 
-test("stock quantities, annual license costs and unassessed seats come from the catalog", async () => {
-  const { admin } = await bootTwoCompanies(["licenses"]);
-  const args = await setup(admin);
-  await admin.mutation(api.stock.create, { name: "Cable", sku: "HDMI" });
-  await admin.mutation(api.licenses.create, {
-    name: "Editor",
-    kind: "saas",
-    billing: "monthly",
-    costMinor: 500,
-    currency: "USD",
-    autoRenews: true,
-    renewalDay: "2027-01-03",
+    await admin.mutation(api.ai.removeKey, {});
+    expect(await admin.query(api.ai.settings, {})).toMatchObject({ askNidus: false, askNidusActions: false });
+    expect((await admin.query(api.askData.status, {})).enabled).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
-  vi.spyOn(globalThis, "fetch")
-    .mockResolvedValueOnce(response({ source: "lowStock" }))
-    .mockResolvedValueOnce(response({ source: "licenses" }))
-    .mockResolvedValueOnce(response({ source: "unused" }));
-  expect((await admin.action(api.ask.ask, args)).rows[0]).toMatchObject({ kind: "stock", title: "HDMI · Cable" });
-  expect((await admin.action(api.ask.ask, args)).rows[0]).toMatchObject({
-    kind: "license",
-    date: "2027-01-03",
-    cost: "USD 60.00",
-  });
-  expect((await admin.action(api.ask.ask, args)).notes.join(" ")).toContain("0 assessed");
-});
 
-test.each(["anthropic", "openai"] as const)("interprets structured %s answers and meters usage", async (provider) => {
-  const { admin } = await bootTwoCompanies();
-  await admin.mutation(api.ai.save, { ...config, provider });
-  const version = (await admin.query(api.askData.status, {})).version;
-  const usage = { input_tokens: 10, output_tokens: 12, total_tokens: 22 };
-  const text = JSON.stringify(plan);
-  const body =
-    provider === "anthropic"
-      ? {
+  test("multi-step tool-calling Q&A enforces location scope, tenant isolation, trace visibility, and meters tokens across Anthropic, OpenAI, and Gemini", async () => {
+    const { admin, other, t, tech, userId } = await bootTwoCompanies(["licenses", "projects", "maintenance"]);
+    const args = await setup(admin, { provider: "gemini" });
+    const { locationId } = await admin.mutation(api.locations.create, { name: "North", kind: "office" });
+    const a = await makeAsset(admin, "LAP-101");
+    const b = await makeAsset(admin, "LAP-102");
+    await makeAsset(other, "FOREIGN-1");
+    const tim = await userId("ba-tech");
+    await t.run(async (ctx) => {
+      await ctx.db.patch(a, { locationId, purchaseCostMinor: 150000, purchaseCurrency: "USD" });
+      await ctx.db.patch(b, { purchaseCostMinor: 99000, purchaseCurrency: "EUR" });
+    });
+    await admin.mutation(api.companyUsers.setLocationScope, { userId: tim, locationIds: [locationId] });
+
+    // Gemini 2-round tool loop for location-scoped tech: only sees LAP-101, never LAP-102 or FOREIGN-1!
+    const geminiFetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(geminiToolCalls([{ name: "search_assets", args: { query: "LAP" } }], 20, 35))
+      .mockResolvedValueOnce(geminiText("You have 1 laptop in your North location: LAP-101.", 45, 70));
+
+    const techRes = await tech.action(api.ask.ask, { question: "What laptops are in my location?", version: args.version });
+    expect(techRes.kind).toBe("results");
+    expect(techRes.reply).toContain("LAP-101");
+    expect(techRes.rows.map((r) => r.id)).toEqual([a]);
+    expect(techRes.steps).toHaveLength(1);
+    expect(techRes.steps[0]).toMatchObject({ tool: "search_assets", kind: "read", status: "ok" });
+    const secondCallBody = String(geminiFetch.mock.calls[1]![1]?.body);
+    expect(secondCallBody).toContain("LAP-101");
+    expect(secondCallBody).not.toContain("LAP-102");
+    expect(secondCallBody).not.toContain("FOREIGN-1");
+    expect((await admin.query(api.ai.settings, {})).askUsage).toMatchObject({ requests: 1, metered: 1, input: 65, output: 40 });
+
+    // Anthropic tool_use round-trip
+    vi.restoreAllMocks();
+    const antArgs = await setup(admin, { provider: "anthropic" });
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({
           id: "msg_1",
           type: "message",
           role: "assistant",
           model: "claude-opus-5-5",
-          content: [{ type: "text", text }],
+          content: [{ type: "tool_use", id: "tu_1", name: "nidus_overview", input: {} }],
+          stop_reason: "tool_use",
+          stop_sequence: null,
+          usage: { input_tokens: 30, output_tokens: 15 },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          id: "msg_2",
+          type: "message",
+          role: "assistant",
+          model: "claude-opus-5-5",
+          content: [{ type: "text", text: "You currently have 2 active assets in Nidus." }],
           stop_reason: "end_turn",
           stop_sequence: null,
-          usage,
-        }
-      : {
+          usage: { input_tokens: 50, output_tokens: 18 },
+        }),
+      );
+    const antRes = await admin.action(api.ask.ask, { question: "Give me a workspace overview", version: antArgs.version });
+    expect(antRes.reply).toContain("2 active assets");
+    expect(antRes.steps[0]).toMatchObject({ tool: "nidus_overview", status: "ok" });
+
+    // OpenAI Responses function_call round-trip
+    vi.restoreAllMocks();
+    const oaArgs = await setup(admin, { provider: "openai" });
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({
           id: "resp_1",
           object: "response",
           created_at: 0,
           status: "completed",
-          model: "gpt-5.5",
+          model: "gpt-5.4",
+          output: [
+            {
+              type: "function_call",
+              id: "fc_1",
+              call_id: "call_1",
+              name: "list_locations",
+              arguments: JSON.stringify({ query: "North" }),
+            },
+          ],
+          usage: { input_tokens: 25, output_tokens: 10, total_tokens: 35 },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          id: "resp_2",
+          object: "response",
+          created_at: 0,
+          status: "completed",
+          model: "gpt-5.4",
           output: [
             {
               type: "message",
-              id: "msg_1",
-              role: "assistant",
+              id: "m_2",
               status: "completed",
-              content: [{ type: "output_text", text, annotations: [] }],
+              role: "assistant",
+              content: [{ type: "output_text", text: "North is your active office location.", annotations: [] }],
             },
           ],
-          usage,
-        };
-  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json(body));
-  const result = await admin.action(api.ask.ask, { question, version });
-  expect(result.count).toBe(0);
-  expect(String(fetch.mock.calls[0]![0])).toContain("api." + provider + ".com");
-  expect((await admin.query(api.ai.settings, {})).askUsage).toMatchObject({ input: 10, output: 12 });
-});
-
-test("counts every page, skips archived rows and caps the displayed records", async () => {
-  const { admin, t } = await bootTwoCompanies();
-  const args = await setup(admin);
-  const assetId = await makeAsset(admin, "SEED");
-  await t.run(async (ctx) => {
-    const original = (await ctx.db.get(assetId))!;
-    const { _id, _creationTime, ...copy } = original;
-    await ctx.db.patch(assetId, { isArchived: true });
-    for (let i = 0; i < 155; i++) await ctx.db.insert("assets", { ...copy, name: "Unit " + i, assetTag: "T-" + i });
-  });
-  vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(response({ group: "status" }));
-  const result = await admin.action(api.ask.ask, args);
-  expect(result.count).toBe(155);
-  expect(result.groups).toEqual([{ label: "in stock", count: 155 }]);
-  expect(result.rows).toHaveLength(50);
-  expect(result.rows.some((r) => r.id === assetId)).toBe(false);
-});
-
-test("replacement estimates follow the policy and repair counts use the current location", async () => {
-  const { admin, t } = await bootTwoCompanies(["maintenance"]);
-  const args = await setup(admin);
-  const assetId = await makeAsset(admin, "REPAIR");
-  const { locationId } = await admin.mutation(api.locations.create, { name: "HQ", kind: "office" });
-  const categoryId = await t.run(async (ctx) => {
-    await ctx.db.patch(assetId, { locationId, purchaseDate: Date.UTC(2024, 2, 1) });
-    return (await ctx.db.get(assetId))!.categoryId;
-  });
-  await admin.mutation(api.fiscal.setRefreshPolicy, {
-    categoryId,
-    policy: { schedule: { basis: "purchase", months: 36 }, replacement: { amountMinor: 100000, currency: "USD" } },
-  });
-  await admin.mutation(api.maintenance.open, { assetId, kind: "repair", title: "Screen", markInRepair: false });
-  vi.spyOn(globalThis, "fetch")
-    .mockResolvedValueOnce(response({ source: "refresh", from: "2027-01-01", through: "2027-12-31" }))
-    .mockResolvedValueOnce(response({ source: "repairs", group: "location" }));
-  expect((await admin.action(api.ask.ask, args)).rows[0]).toMatchObject({
-    id: assetId,
-    date: "2027-03-01",
-    cost: "USD 1000.00",
-  });
-  expect((await admin.action(api.ask.ask, args)).groups).toEqual([{ label: "HQ", count: 1 }]);
-});
-
-test("the per-person limit blocks a request before it reaches the provider", async () => {
-  const { admin } = await bootTwoCompanies();
-  const args = await setup(admin);
-  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => response({ source: "unsupported" }));
-  vi.spyOn(Date, "now").mockReturnValue(args.version + 1);
-  for (let i = 0; i < 10; i++) await expect(admin.action(api.ask.ask, args)).rejects.toThrow(/read-only/);
-  await expect(admin.action(api.ask.ask, args)).rejects.toThrow(/Too many questions/);
-  expect(fetch).toHaveBeenCalledTimes(10);
-});
-
-test("forgiving text matcher handles possessives, apostrophes, partial names, plurals, filler words and typos", () => {
-  expect(normalizeAskText("St. Mary’s Office Move")).toBe("st mary office move");
-  expect(normalizeAskText("Jon's Laptop")).toBe("jon laptop");
-  expect(matchAskField("St. Mary's Office Move", "Mary's", "projects")).toBeGreaterThan(0);
-  expect(matchAskField("St. Mary's Office Move", "Mary’s", "projects")).toBeGreaterThan(0);
-  expect(matchAskField("St. Mary's Office Move", "St Marys", "projects")).toBeGreaterThan(0);
-  expect(matchAskField("St Marys Office Move", "St. Mary's", "projects")).toBeGreaterThan(0);
-  expect(matchAskField("2026 HQ Building A Network Refresh", "HQ refresh", "projects")).toBeGreaterThan(0);
-  expect(matchAskField("St. Mary's Office Move", "Mary's Move project", "projects")).toBeGreaterThan(0);
-  expect(matchAskField("2026 HQ Network Refresh", "refesh", "projects")).toBeGreaterThan(0);
-  expect(matchAskField(["ThinkPad X1", "Lenovo", "Laptop"], "Lenovo laptops", "assets")).toBeGreaterThan(0);
-  expect(matchAskField("Jon Colon", "Jon's", "holder")).toBeGreaterThan(0);
-  expect(matchAskField("North", "North office", "location")).toBeGreaterThan(0);
-  expect(matchAskField("East", "West", "location")).toBe(0);
-});
-
-test("projects, linked project assets, contracts, and stock locations work with fuzzy possessive matching", async () => {
-  const { admin } = await bootTwoCompanies(["projects", "projectTasks", "contracts"]);
-  const args = await setup(admin);
-  const { locationId } = await admin.mutation(api.locations.create, { name: "North", kind: "office" });
-  const { projectId } = await admin.mutation(api.projects.create, {
-    name: "St. Mary's Office Move",
-    code: "MARY-2026",
-    status: "active",
-    members: [],
-    locationIds: [locationId],
-    budgetMinor: 1500000,
-    budgetCurrency: "USD",
-  });
-  const assetId = await makeAsset(admin, "PRJ-LAPTOP-1");
-  await admin.mutation(api.projects.link, { projectId, kind: "asset", targetId: assetId, assetRole: "deployed" });
-  await admin.mutation(api.contracts.create, {
-    name: "Dell ProSupport",
-    vendor: "Dell",
-    kind: "support",
-    billing: "yearly",
-    costMinor: 250000,
-    currency: "USD",
-    autoRenews: true,
-    endDay: "2027-06-30",
-  });
-  const { stockItemId } = await admin.mutation(api.stock.create, { name: "USB-C Dock", sku: "DOCK-1" });
-  await admin.mutation(api.stock.move, {
-    stockItemId,
-    movementType: "receipt",
-    quantity: 5,
-    toLocationId: locationId,
+          usage: { input_tokens: 40, output_tokens: 12, total_tokens: 52 },
+        }),
+      );
+    const oaRes = await admin.action(api.ask.ask, { question: "List North locations", version: oaArgs.version });
+    expect(oaRes.reply).toContain("North");
+    expect(oaRes.steps[0]).toMatchObject({ tool: "list_locations", status: "ok" });
   });
 
-  vi.spyOn(globalThis, "fetch")
-    .mockResolvedValueOnce(response({ source: "projects", term: "Mary's move project" }))
-    .mockResolvedValueOnce(response({ source: "projects", term: "St Marys", status: "open" }))
-    .mockResolvedValueOnce(response({ source: "assets", project: "Mary's" }))
-    .mockResolvedValueOnce(response({ source: "contracts", term: "Dell" }))
-    .mockResolvedValueOnce(response({ source: "stock", location: "North office" }));
+  test("asks for clarification with clickable choices when people/targets are ambiguous instead of guessing", async () => {
+    const { admin, t } = await bootTwoCompanies(["inventory"]);
+    const args = await setup(admin, { askNidusActions: true });
+    const assetId = await makeAsset(admin, "LAP-404");
+    const asset = await t.run(async (ctx) => (await ctx.db.get(assetId))!);
 
-  const p1 = await admin.action(api.ask.ask, { ...args, question: "Find Mary's move project" });
-  expect(p1.count).toBe(1);
-  expect(p1.rows[0]).toMatchObject({ kind: "project", id: projectId, cost: "USD 15000.00" });
-  expect(p1.reply).toContain("Found it");
-  expect(p1.suggestions).toContain("What assets are in that project?");
+    // Seed two people named Sarah in the directory
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      await ctx.db.insert("directoryPeople", {
+        tenantId: asset.tenantId,
+        entraObjectId: "11111111-1111-4111-8111-000000000001",
+        displayName: "Sarah Chen",
+        mail: "sarah.chen@contoso.example",
+        accountEnabled: true,
+        userType: "Member",
+        status: "active",
+        excluded: false,
+        lastSyncedAt: now,
+        directoryValues: { displayName: "Sarah Chen" },
+        overrides: {},
+        createdAt: now,
+        updatedAt: now,
+      });
+      await ctx.db.insert("directoryPeople", {
+        tenantId: asset.tenantId,
+        entraObjectId: "11111111-1111-4111-8111-000000000002",
+        displayName: "Sarah Lopez",
+        mail: "sarah.lopez@contoso.example",
+        accountEnabled: true,
+        userType: "Member",
+        status: "active",
+        excluded: false,
+        lastSyncedAt: now,
+        directoryValues: { displayName: "Sarah Lopez" },
+        overrides: {},
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
 
-  const p2 = await admin.action(api.ask.ask, { ...args, question: "Open St Marys projects" });
-  expect(p2.count).toBe(1);
-  expect(p2.rows[0]!.id).toBe(projectId);
+    // Model attempts assign_asset("Sarah") -> previewWrite returns needsClarification + candidates -> model calls ask_clarification!
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(geminiToolCalls([{ name: "assign_asset", args: { assetTag: "LAP-404", assignee: "Sarah" } }]))
+      .mockResolvedValueOnce(
+        geminiToolCalls([
+          {
+            name: "ask_clarification",
+            args: {
+              question: "I found two people named Sarah — which one should get LAP-404?",
+              reason: "Both match “Sarah” in your directory.",
+              options: ["Sarah Chen (sarah.chen@contoso.example)", "Sarah Lopez (sarah.lopez@contoso.example)"],
+            },
+          },
+        ]),
+      );
 
-  const linked = await admin.action(api.ask.ask, { ...args, question: "What assets are in Mary's project?" });
-  expect(linked.count).toBe(1);
-  expect(linked.rows[0]).toMatchObject({ kind: "asset", id: assetId });
+    const res = await admin.action(api.ask.ask, { question: "Assign LAP-404 to Sarah", version: args.version });
+    expect(res.kind).toBe("clarify");
+    expect(res.reply).toContain("two people named Sarah");
+    expect(res.suggestions).toEqual([
+      "Sarah Chen (sarah.chen@contoso.example)",
+      "Sarah Lopez (sarah.lopez@contoso.example)",
+    ]);
+    expect(res.actionPlanId).toBeUndefined();
+    // Verify the model received needsClarification + both Sarah candidates from previewWrite!
+    const secondPayload = String(fetchSpy.mock.calls[1]![1]?.body);
+    expect(secondPayload).toContain("needsClarification");
+    expect(secondPayload).toContain("Sarah Chen");
+    expect(secondPayload).toContain("Sarah Lopez");
 
-  const contractRes = await admin.action(api.ask.ask, { ...args, question: "Show Dell contracts" });
-  expect(contractRes.count).toBe(1);
-  expect(contractRes.rows[0]).toMatchObject({ kind: "contract", cost: "USD 2500.00" });
-
-  const stockRes = await admin.action(api.ask.ask, { ...args, question: "Stock at North office" });
-  expect(stockRes.count).toBe(1);
-  expect(stockRes.rows[0]).toMatchObject({ kind: "stock", id: stockItemId });
-});
-
-test("multi-turn chat history passes only sanitized plans and chat intents reply with personality", async () => {
-  const { admin } = await bootTwoCompanies(["projects"]);
-  const args = await setup(admin);
-  await makeAsset(admin, "SECRET-ASSET-99");
-  const fetch = vi
-    .spyOn(globalThis, "fetch")
-    .mockResolvedValueOnce(response({ source: "chat", chatKind: "greeting" }))
-    .mockResolvedValueOnce(response({ source: "chat", chatKind: "write_request" }))
-    .mockResolvedValueOnce(response({ source: "assets", term: "laptop", status: "available" }));
-
-  const greeting = await admin.action(api.ask.ask, { ...args, question: "Hey GUS!" });
-  expect(greeting.kind).toBe("chat");
-  expect(greeting.reply).toContain("GUS");
-  expect(greeting.suggestions.length).toBeGreaterThan(0);
-
-  const writeAttempt = await admin.action(api.ask.ask, { ...args, question: "Delete laptop 1" });
-  expect(writeAttempt.kind).toBe("chat");
-  expect(writeAttempt.reply).toContain("read-only");
-
-  const priorPlan = JSON.stringify({ ...plan, source: "assets", term: "laptop" });
-  const followUp = await admin.action(api.ask.ask, {
-    ...args,
-    question: "Only the available ones",
-    history: [
-      { question: "Show laptops", plan: priorPlan },
-      { question: "Bad history", plan: "not-json" },
-    ],
-  });
-  expect(followUp.kind).toBe("results");
-  expect(followUp.filters).toContain("In stock");
-  const sentBody = String(fetch.mock.calls[2]![1]?.body);
-  expect(sentBody).toContain("Show laptops");
-  expect(sentBody).not.toContain("SECRET-ASSET-99");
-  expect(sentBody).not.toContain("not-json");
-});
-
-test("inferred brand/product relatedTerms suggest close matches like Magic Eraser -> Mr. Clean", async () => {
-  const { admin } = await bootTwoCompanies(["projects"]);
-  const args = await setup(admin);
-  const { locationId } = await admin.mutation(api.locations.create, { name: "Supply Closet", kind: "room" });
-  const { stockItemId } = await admin.mutation(api.stock.create, { name: "Mr. Clean", sku: "CLEAN-1" });
-  await admin.mutation(api.stock.move, {
-    stockItemId,
-    movementType: "receipt",
-    quantity: 4,
-    toLocationId: locationId,
-  });
-  await admin.mutation(api.projects.create, {
-    name: "St. Mary's Move",
-    status: "active",
-    members: [],
-    locationIds: [locationId],
+    // Asset MUST remain completely untouched!
+    const unchanged = await admin.query(api.assets.get, { assetId });
+    expect(unchanged.status).toBe("in_stock");
   });
 
-  vi.spyOn(globalThis, "fetch")
-    // Asking about Magic Eraser in stock infers "mr clean"
-    .mockResolvedValueOnce(
-      response({
-        source: "stock",
-        term: "magic eraser",
-        relatedTerms: ["mr clean", "melamine sponge", "sponge"],
-      }),
-    )
-    // Even if LLM guesses "assets", cross-source fallback finds Mr. Clean in stock!
-    .mockResolvedValueOnce(
-      response({
-        source: "assets",
-        term: "magic eraser",
-        relatedTerms: ["mr clean", "melamine sponge"],
-      }),
-    )
-    // Partial multi-word fallback when one extra word isn't in the project name
-    .mockResolvedValueOnce(
-      response({
-        source: "projects",
-        term: "St. Mary's Building",
-        relatedTerms: [],
-      }),
+  test("stages multi-step edits with before/after diffs, never mutates until approved, enforces owner/toggle checks, and supports selective approval & cancel", async () => {
+    const { admin, other, viewer, t, userId } = await bootTwoCompanies([
+      "maintenance",
+      "inventory",
+      "projects",
+      "projectTasks",
+      "contracts",
+      "licenses",
+    ]);
+    const args = await setup(admin, { askNidusActions: true });
+
+    const assetId = await makeAsset(admin, "LAP-200");
+    const techUserId = await userId("ba-tech");
+    await admin.mutation(api.custody.assign, { assetId, assigneeId: techUserId });
+
+    // 1) Multi-step plan: return LAP-200 + open a cracked-screen repair marking it in_repair!
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(geminiToolCalls([{ name: "get_asset", args: { assetTag: "LAP-200" } }]))
+      .mockResolvedValueOnce(
+        geminiToolCalls([
+          { name: "return_asset", args: { assetTag: "LAP-200", returnCondition: "fair" } },
+          { name: "open_repair", args: { assetTag: "LAP-200", title: "Cracked screen", markInRepair: true } },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        geminiText("I drafted 2 steps for LAP-200: check it back in, then open a cracked screen repair and mark it in repair. Review and approve below."),
+      );
+
+    const proposed = await admin.action(api.ask.ask, {
+      question: "Return LAP-200 in fair condition and open a cracked screen repair marking it in repair",
+      version: args.version,
+    });
+
+    expect(proposed.kind).toBe("proposal");
+    expect(proposed.actionPlanId).toBeTruthy();
+    expect(proposed.steps.map((s) => s.tool)).toEqual(["get_asset", "return_asset", "open_repair"]);
+
+    const plan = JSON.parse(proposed.actionPlanJson!) as GusPlanSummary;
+    expect(plan.status).toBe("pending");
+    expect(plan.actions).toHaveLength(2);
+    expect(plan.actions[0]!.changes).toContainEqual({ field: "Status", before: "assigned", after: "in_stock" });
+    expect(plan.actions[1]!.changes).toContainEqual({ field: "Asset status", before: "in_stock", after: "in_repair" });
+
+    // NOTHING has mutated yet before approval!
+    const beforeApprove = await admin.query(api.assets.get, { assetId });
+    expect(beforeApprove.status).toBe("assigned");
+    expect(beforeApprove.assigneeId).toBe(techUserId);
+
+    // Other company and viewer cannot see, approve, or cancel admin's pending plan!
+    expect(await other.query(api.gusTools.getPlan, { planId: proposed.actionPlanId! })).toBeNull();
+    expect(await viewer.query(api.gusTools.getPlan, { planId: proposed.actionPlanId! })).toBeNull();
+    await expect(other.mutation(api.gusTools.approvePlan, { planId: proposed.actionPlanId! })).rejects.toThrow(/not found/i);
+    await expect(viewer.mutation(api.gusTools.cancelPlan, { planId: proposed.actionPlanId! })).rejects.toThrow(/not found/i);
+
+    // Admin approves -> both steps execute atomically in order!
+    const approved = await admin.mutation(api.gusTools.approvePlan, { planId: proposed.actionPlanId! });
+    expect(approved.plan.status).toBe("applied");
+    expect(approved.plan.results).toHaveLength(2);
+    expect(approved.plan.results.every((r) => r.status === "applied")).toBe(true);
+
+    const afterApprove = await admin.query(api.assets.get, { assetId });
+    expect(afterApprove.status).toBe("in_repair");
+    expect(afterApprove.condition).toBe("fair");
+    expect(afterApprove.assigneeId).toBeNull();
+
+    // Re-approving an already-applied plan is rejected!
+    await expect(admin.mutation(api.gusTools.approvePlan, { planId: proposed.actionPlanId! })).rejects.toThrow(/already applied/i);
+
+    // 2) Selective step approval: propose create_project + add_project_task, approve ONLY step 1!
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        geminiToolCalls([
+          { name: "create_project", args: { name: "HQ Wi-Fi Upgrade", code: "WIFI-2026", status: "active" } },
+          { name: "add_project_task", args: { project: "HQ Wi-Fi Upgrade", title: "Order access points" } },
+        ]),
+      )
+      .mockResolvedValueOnce(geminiText("Staged project creation and initial task for your approval."));
+
+    const projProposed = await admin.action(api.ask.ask, {
+      question: "Create active project HQ Wi-Fi Upgrade (WIFI-2026) and add a task to order access points",
+      version: args.version,
+    });
+    const projPlan = JSON.parse(projProposed.actionPlanJson!) as GusPlanSummary;
+    expect(projPlan.actions).toHaveLength(2);
+
+    const partial = await admin.mutation(api.gusTools.approvePlan, {
+      planId: projProposed.actionPlanId!,
+      selectedActionIds: [projPlan.actions[0]!.id],
+    });
+    expect(partial.plan.results[0]!.status).toBe("applied");
+    expect(partial.plan.results[1]!.status).toBe("skipped");
+
+    const projectsList = await admin.query(api.projects.list, {});
+    const createdProj = projectsList.projects.find((p) => p.code === "WIFI-2026")!;
+    expect(createdProj).toBeTruthy();
+    const projTasks = await t.run(async (ctx) =>
+      ctx.db
+        .query("projectTasks")
+        .withIndex("by_project_and_sort", (q) => q.eq("projectId", createdProj.id))
+        .collect(),
     );
+    expect(projTasks).toHaveLength(0);
 
-  const res1 = await admin.action(api.ask.ask, { ...args, question: "Do we have any magic eraser?" });
-  expect(res1.count).toBe(1);
-  expect(res1.rows[0]).toMatchObject({ kind: "stock", id: stockItemId, title: "CLEAN-1 · Mr. Clean" });
-  expect(res1.reply).toContain("doesn't show");
-  expect(res1.reply).toContain("did you mean Mr. Clean?");
-  expect(res1.filters).toContain("No exact match for “magic eraser”");
-  expect(res1.suggestions).toContain("Show Mr. Clean");
+    // 3) Cancel & toggle-off safety: stage stock receipt, then cancel -> balance stays 0!
+    await admin.mutation(api.locations.create, { name: "Supply Room", kind: "room" });
+    const { stockItemId } = await admin.mutation(api.stock.create, { name: "Cat6 Cable", sku: "CAT6-10" });
 
-  const res2 = await admin.action(api.ask.ask, { ...args, question: "Any magic eraser?" });
-  expect(res2.count).toBe(1);
-  expect(res2.rows[0]).toMatchObject({ kind: "stock", id: stockItemId });
-  expect(res2.reply).toContain("did you mean Mr. Clean?");
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        geminiToolCalls([
+          {
+            name: "move_stock",
+            args: { sku: "CAT6-10", movementType: "receipt", quantity: 25, toLocation: "Supply Room", reason: "Restock" },
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(geminiText("Staged receiving 25 Cat6 Cables at Supply Room."));
 
-  const res3 = await admin.action(api.ask.ask, { ...args, question: "Find St. Mary's Building project" });
-  expect(res3.count).toBe(1);
-  expect(res3.rows[0]?.kind).toBe("project");
-  expect(res3.reply).toContain("did you mean St. Mary's Move?");
+    const stockProposed = await admin.action(api.ask.ask, {
+      question: "Receive 25 Cat6 Cables into Supply Room",
+      version: args.version,
+    });
+    const cancelled = await admin.mutation(api.gusTools.cancelPlan, { planId: stockProposed.actionPlanId! });
+    expect(cancelled.plan.status).toBe("cancelled");
+    const stockList = await admin.query(api.stock.list, {});
+    expect(stockList.items.find((i) => i.id === stockItemId)!.onHand).toBe(0);
+
+    // 4) Turning off askNidusActions before approving blocks approvePlan cleanly!
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        geminiToolCalls([
+          {
+            name: "create_contract",
+            args: { name: "Dell Support", vendor: "Dell", kind: "support", costMinor: 50000, currency: "USD", billing: "yearly" },
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(geminiText("Staged new Dell Support contract."));
+
+    const contractProposed = await admin.action(api.ask.ask, {
+      question: "Add Dell Support yearly contract for $500",
+      version: args.version,
+    });
+    await admin.mutation(api.ai.save, { ...GEMINI_CONFIG, askNidusActions: false });
+    await expect(admin.mutation(api.gusTools.approvePlan, { planId: contractProposed.actionPlanId! })).rejects.toThrow(
+      /turned off/i,
+    );
+  });
+
+  test("the per-person rate limit blocks requests before reaching the provider", async () => {
+    const { admin } = await bootTwoCompanies();
+    const args = await setup(admin);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => geminiText("Hello!"));
+    vi.spyOn(Date, "now").mockReturnValue(args.version + 1);
+    for (let i = 0; i < 10; i++) {
+      await admin.action(api.ask.ask, args);
+    }
+    await expect(admin.action(api.ask.ask, args)).rejects.toThrow(/Too many questions/);
+    expect(fetchSpy).toHaveBeenCalledTimes(10);
+  });
+
+  test("forgiving text matcher handles possessives, apostrophes, partial names, plurals, filler words and typos", () => {
+    expect(normalizeAskText("St. Mary’s Office Move")).toBe("st mary office move");
+    expect(normalizeAskText("Jon's Laptop")).toBe("jon laptop");
+    expect(matchAskField("St. Mary's Office Move", "Mary's", "projects")).toBeGreaterThan(0);
+    expect(matchAskField("St. Mary's Office Move", "Mary’s", "projects")).toBeGreaterThan(0);
+    expect(matchAskField("St. Mary's Office Move", "St Marys", "projects")).toBeGreaterThan(0);
+    expect(matchAskField("St Marys Office Move", "St. Mary's", "projects")).toBeGreaterThan(0);
+    expect(matchAskField("2026 HQ Building A Network Refresh", "HQ refresh", "projects")).toBeGreaterThan(0);
+    expect(matchAskField("St. Mary's Office Move", "Mary's Move project", "projects")).toBeGreaterThan(0);
+    expect(matchAskField("2026 HQ Network Refresh", "refesh", "projects")).toBeGreaterThan(0);
+    expect(matchAskField(["ThinkPad X1", "Lenovo", "Laptop"], "Lenovo laptops", "assets")).toBeGreaterThan(0);
+    expect(matchAskField("Jon Colon", "Jon's", "holder")).toBeGreaterThan(0);
+    expect(matchAskField("North", "North office", "location")).toBeGreaterThan(0);
+    expect(matchAskField("East", "West", "location")).toBe(0);
+  });
 });

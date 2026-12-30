@@ -2,6 +2,7 @@ import {
   AI_PROVIDER_LABELS,
   PROJECT_STATUS_LABELS,
   PROJECT_TASKS_MAX,
+  allowedGusTools,
   annualCostMinor,
   contractState,
   effectiveReorderPoint,
@@ -33,56 +34,96 @@ const CONTRACT_STATE_LABELS: Record<string, string> = {
   ended: "Ended",
 };
 
+function buildCapabilities(
+  permissions: readonly string[],
+  features: readonly string[],
+  allLocations: boolean,
+  actionsEnabled: boolean,
+) {
+  const hasFeat = (f: string) => features.includes(f);
+  const examples: string[] = [];
+  const capabilities: string[] = [];
+  const writeCapabilities: string[] = [];
+
+  if (permissions.includes("assets.read")) {
+    capabilities.push("assets", "purchases", "warranties");
+    examples.push("Which warranties expire in the next 90 days?", "How many laptops are at each location?");
+    if (allLocations && permissions.includes("reports.read") && hasFeat("reports")) {
+      capabilities.push("hardware refresh");
+      examples.push("What equipment is due for replacement next year?");
+    }
+    if (allLocations && hasFeat("licenses")) {
+      capabilities.push("software licenses");
+      examples.push("Which software licenses renew this quarter?");
+    }
+    if (hasFeat("maintenance")) {
+      capabilities.push("repairs");
+      examples.push("Which open repairs do we have right now?");
+    }
+    if (hasFeat("contracts")) {
+      capabilities.push("contracts");
+      examples.push("Which contracts end in the next 90 days?");
+    }
+    if (hasFeat("loaners")) {
+      capabilities.push("loaners");
+    }
+  }
+  if (permissions.includes("projects.read") && hasFeat("projects")) {
+    capabilities.push("projects");
+    examples.push("Which projects are currently active?");
+  }
+  if (permissions.includes("inventory.read") && hasFeat("inventory")) {
+    capabilities.push("stock");
+    examples.push("Which stock items need reordering?");
+  }
+
+  if (actionsEnabled) {
+    if (permissions.includes("assets.write")) writeCapabilities.push("create and edit assets");
+    if (permissions.includes("assets.assign")) writeCapabilities.push("assign and return assets");
+    if (permissions.includes("inventory.write") && hasFeat("inventory")) writeCapabilities.push("move stock");
+    if (permissions.includes("assets.write") && hasFeat("maintenance")) writeCapabilities.push("open and close repairs");
+    if (permissions.includes("projects.write") && hasFeat("projects")) writeCapabilities.push("manage projects and tasks");
+    if (permissions.includes("assets.write") && hasFeat("contracts")) writeCapabilities.push("create and edit contracts");
+    if (allLocations && permissions.includes("assets.write") && hasFeat("licenses")) {
+      writeCapabilities.push("create and edit licenses");
+    }
+  }
+
+  return { capabilities, writeCapabilities, examples: examples.slice(0, 6) };
+}
+
 export const status = query({
   args: {},
   returns: v.object({
     enabled: v.boolean(),
+    actionsEnabled: v.boolean(),
+    companyActionsEnabled: v.boolean(),
     provider: v.string(),
     version: v.number(),
     examples: v.array(v.string()),
     capabilities: v.array(v.string()),
+    writeCapabilities: v.array(v.string()),
   }),
   handler: async (ctx) => {
     const access = await accessFor(ctx);
     const row = await aiSettingsRow(ctx, access.company._id);
-    const examples: string[] = [];
-    const capabilities: string[] = [];
     const modules = await loadModules(ctx, access.company._id);
-    if (access.permissions.includes("assets.read")) {
-      capabilities.push("assets", "purchases", "warranties");
-      examples.push("Which warranties expire in the next 90 days?", "How many laptops are at each location?");
-      if (access.scope.all && access.permissions.includes("reports.read") && hasFeature(modules, "reports")) {
-        capabilities.push("hardware refresh");
-        examples.push("What equipment is due for replacement next year?");
-      }
-      if (access.scope.all && hasFeature(modules, "licenses")) {
-        capabilities.push("software licenses");
-        examples.push("Which software licenses renew this quarter?");
-      }
-      if (hasFeature(modules, "maintenance")) {
-        capabilities.push("repairs");
-        examples.push("Which locations have the most repairs?");
-      }
-      if (hasFeature(modules, "contracts")) {
-        capabilities.push("contracts");
-        examples.push("Which contracts end in the next 90 days?");
-      }
-      if (hasFeature(modules, "loaners")) {
-        capabilities.push("loaners");
-      }
-    }
-    if (access.permissions.includes("projects.read") && hasFeature(modules, "projects")) {
-      capabilities.push("projects");
-      examples.push("Which projects are currently active?");
-    }
-    if (access.permissions.includes("inventory.read") && hasFeature(modules, "inventory")) {
-      capabilities.push("stock");
-      examples.push("Which stock items need reordering?");
-    }
+    const enabled = !!(row?.askNidus && row.apiKey && row.apiKeyProvider === row.provider);
+    const companyActionsEnabled = enabled && Boolean(row?.askNidusActions);
+    const { capabilities, writeCapabilities, examples } = buildCapabilities(
+      access.permissions,
+      modules.features,
+      access.scope.all,
+      companyActionsEnabled,
+    );
+    const actionsEnabled = companyActionsEnabled && writeCapabilities.length > 0;
     return {
-      examples: examples.slice(0, 6),
+      examples,
       capabilities,
-      enabled: !!(row?.askNidus && row.apiKey && row.apiKeyProvider === row.provider),
+      writeCapabilities,
+      enabled,
+      actionsEnabled,
+      companyActionsEnabled,
       provider: row ? AI_PROVIDER_LABELS[row.provider] : "",
       version: row?.updatedAt ?? 0,
     };
@@ -96,8 +137,15 @@ export const begin = internalMutation({
     provider: aiProvider,
     model: v.string(),
     apiKey: v.string(),
+    companyName: v.string(),
+    userName: v.string(),
+    allLocations: v.boolean(),
+    actionsEnabled: v.boolean(),
+    companyActionsEnabled: v.boolean(),
     capabilities: v.array(v.string()),
+    writeCapabilities: v.array(v.string()),
     examples: v.array(v.string()),
+    availableTools: v.array(v.string()),
   }),
   handler: async (ctx, { version }) => {
     const access = await accessFor(ctx);
@@ -121,32 +169,33 @@ export const begin = internalMutation({
     await ctx.db.patch(row._id, { askUsage: { ...usage, requests: usage.requests + 1 } });
 
     const modules = await loadModules(ctx, tenantId);
-    const capabilities: string[] = [];
-    const examples: string[] = [];
-    if (access.permissions.includes("assets.read")) {
-      capabilities.push("assets", "warranties");
-      examples.push("Which warranties expire in the next 90 days?");
-      if (access.scope.all && access.permissions.includes("reports.read") && hasFeature(modules, "reports")) {
-        capabilities.push("refresh dates");
-      }
-      if (hasFeature(modules, "maintenance")) capabilities.push("repairs");
-      if (access.scope.all && hasFeature(modules, "licenses")) {
-        capabilities.push("licenses");
-        examples.push("Which software licenses renew this quarter?");
-      }
-      if (hasFeature(modules, "contracts")) capabilities.push("contracts");
-      if (hasFeature(modules, "loaners")) capabilities.push("loaners");
-    }
-    if (access.permissions.includes("projects.read") && hasFeature(modules, "projects")) {
-      capabilities.push("projects");
-      examples.push("Which projects are currently active?");
-    }
-    if (access.permissions.includes("inventory.read") && hasFeature(modules, "inventory")) {
-      capabilities.push("stock");
-      examples.push("Which stock items need reordering?");
-    }
+    const companyActionsEnabled = Boolean(row.askNidusActions);
+    const { capabilities, writeCapabilities, examples } = buildCapabilities(
+      access.permissions,
+      modules.features,
+      access.scope.all,
+      companyActionsEnabled,
+    );
+    const actionsEnabled = companyActionsEnabled && writeCapabilities.length > 0;
+    const availableTools = allowedGusTools(access.permissions, modules.features, access.scope.all, actionsEnabled).map(
+      (tool) => tool.name,
+    );
 
-    return { tenantId, userId, version, ...ai.call, capabilities, examples: examples.slice(0, 3) };
+    return {
+      tenantId,
+      userId,
+      version,
+      ...ai.call,
+      companyName: access.company.name,
+      userName: access.user.displayName,
+      allLocations: access.scope.all,
+      actionsEnabled,
+      companyActionsEnabled,
+      capabilities,
+      writeCapabilities,
+      examples: examples.slice(0, 3),
+      availableTools,
+    };
   },
 });
 

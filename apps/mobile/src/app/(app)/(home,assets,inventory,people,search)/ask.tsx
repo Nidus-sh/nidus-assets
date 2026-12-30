@@ -1,18 +1,26 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
+import {
+  GUS_MAX_HISTORY_TURNS,
+  GUS_MAX_MESSAGE_CHARS,
+  type GusPlanSummary,
+  type GusTargetRef,
+} from "@itam/shared";
+import { Switch } from "@expo/ui";
 import type { FunctionReturnType } from "convex/server";
 import { Stack, useRouter } from "expo-router";
-import { useState } from "react";
-import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, Loading, NavRow, Note, Section } from "~/components/ui";
-import { errorMessage, useAction, useLive } from "~/lib/data";
+import { useEffect, useState } from "react";
+import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, Loading, NavRow, Note, PrimaryButton, Section, SectionFooter } from "~/components/ui";
+import { errorMessage, useAction, useLive, useMutation } from "~/lib/data";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
+import { useTheme } from "~/lib/theme";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
 type AskAnswer = FunctionReturnType<typeof api.ask.ask>;
 type Turn =
-  | { id: string; question: string; answer: AskAnswer }
+  | { id: string; question: string; answer: AskAnswer; decisionNote?: string }
   | { id: string; question: string; error: string };
 
 export default function AskScreen() {
@@ -28,6 +36,8 @@ export default function AskScreen() {
           key={access.user?.id + "-" + status.data.version}
           examples={status.data.examples}
           capabilities={status.data.capabilities}
+          writeCapabilities={status.data.writeCapabilities}
+          actionsEnabled={status.data.actionsEnabled}
           provider={status.data.provider}
           version={status.data.version}
         />
@@ -40,16 +50,29 @@ export default function AskScreen() {
   );
 }
 
+function parsePlanJson(raw: string | undefined): GusPlanSummary | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as GusPlanSummary;
+  } catch {
+    return null;
+  }
+}
+
 function Chat({
   provider,
   version,
   examples,
   capabilities,
+  writeCapabilities,
+  actionsEnabled,
 }: {
   provider: string;
   version: number;
   examples: string[];
   capabilities: string[];
+  writeCapabilities: string[];
+  actionsEnabled: boolean;
 }) {
   const ask = useAction(api.ask.ask);
   const router = useRouter();
@@ -65,15 +88,44 @@ function Chat({
     setRevision((i) => i + 1);
   }
 
+  function openTarget(target: GusTargetRef) {
+    if (target.kind === "license") {
+      setLicenseId(target.id as Id<"softwareLicenses">);
+    } else if (target.kind === "contract") {
+      router.push(routes.contract(target.id));
+    } else if (target.kind === "project") {
+      router.push(routes.project(target.id));
+    } else if (target.kind === "stock") {
+      router.push(routes.stock(target.id));
+    } else {
+      router.push(routes.asset(target.id));
+    }
+  }
+
   async function submit(override?: string) {
     const question = (override ?? text).trim();
     if (!question || busy) return;
     setBusy(true);
     clearInput();
-    const history = turns
-      .filter((t): t is Extract<Turn, { answer: AskAnswer }> => "answer" in t && Boolean(t.answer.plan))
-      .slice(-6)
-      .map((t) => ({ question: t.question, plan: t.answer.plan }));
+
+    const history: Array<{ role: "user" | "assistant"; text: string }> = [];
+    for (const t of turns.slice(-Math.floor(GUS_MAX_HISTORY_TURNS / 2))) {
+      history.push({ role: "user", text: t.question });
+      if ("answer" in t) {
+        const parts = [t.answer.reply];
+        if (t.answer.rows.length > 0) {
+          parts.push(
+            `[Records referenced: ${t.answer.rows
+              .slice(0, 6)
+              .map((r) => `${r.kind}:${r.title}(${r.id})`)
+              .join(", ")}]`,
+          );
+        }
+        if (t.decisionNote) parts.push(`[User decision: ${t.decisionNote}]`);
+        history.push({ role: "assistant", text: parts.join(" ").slice(0, GUS_MAX_MESSAGE_CHARS) });
+      }
+    }
+
     try {
       const answer = await ask({ question, version, ...(history.length ? { history } : {}) });
       setTurns((prev) => [...prev, { id: String(Date.now()), question, answer }]);
@@ -82,6 +134,12 @@ function Chat({
     } finally {
       setBusy(false);
     }
+  }
+
+  function recordDecision(turnId: string, note: string) {
+    setTurns((prev) =>
+      prev.map((t) => (t.id === turnId && "answer" in t ? { ...t, decisionNote: note } : t)),
+    );
   }
 
   if (licenseId) {
@@ -106,16 +164,17 @@ function Chat({
   }
 
   const latest = turns[turns.length - 1];
-  const followUps = latest && "answer" in latest ? latest.answer.suggestions : [];
+  const latestOptions = latest && "answer" in latest ? latest.answer.suggestions : [];
+  const latestIsClarify = latest && "answer" in latest && latest.answer.kind === "clarify";
 
   return (
     <FormScreen>
       {turns.length === 0 ? (
         <Section title="GUS">
           <Note>
-            {`Hey! I'm GUS, your read-only IT sidekick. Ask me about ${
-              capabilities.length ? capabilities.join(", ") : "your records"
-            } — partial names, typos, and follow-ups all work.`}
+            {actionsEnabled
+              ? `Hey! I'm GUS. Ask me about ${capabilities.length ? capabilities.join(", ") : "your records"}, or ask me to ${writeCapabilities.join(", ")}. I'll show every lookup I run, ask if anything is unclear, and always get your approval before applying changes.`
+              : `Hey! I'm GUS. Ask me about ${capabilities.length ? capabilities.join(", ") : "your records"}. I'll show every lookup I run and ask if anything is unclear.`}
           </Note>
         </Section>
       ) : null}
@@ -132,42 +191,36 @@ function Chat({
         const a = turn.answer;
         return (
           <Section key={turn.id} title={`You: ${turn.question}`}>
+            {a.steps.length > 0 ? (
+              <Note>{`Checked: ${a.steps.map((s) => `${s.label}${s.detail ? ` (${s.detail})` : ""}`).join(" · ")}`}</Note>
+            ) : null}
+            {a.clarificationReason ? <Note>{a.clarificationReason}</Note> : null}
             <Note>{`GUS: ${a.reply}`}</Note>
-            {a.kind === "results" ? (
-              <>
-                <InfoRow label={a.heading} value={String(a.count)} />
-                {a.filters ? <Note>{a.filters}</Note> : null}
-                {a.groups.map((g) => (
-                  <InfoRow key={g.label} label={g.label} value={String(g.count)} />
-                ))}
-                {a.notes.map((note) => (
-                  <Note key={note}>{note}</Note>
-                ))}
-                {(isLatest ? a.rows : a.rows.slice(0, 5)).map((r, i) => (
+            {a.actionPlanId ? (
+              <MobileActionPlan
+                planId={a.actionPlanId}
+                initialPlan={parsePlanJson(a.actionPlanJson)}
+                onOpenTarget={openTarget}
+                onDecided={(note) => recordDecision(turn.id, note)}
+              />
+            ) : null}
+            {a.rows.length > 0 && a.kind !== "proposal"
+              ? (isLatest ? a.rows : a.rows.slice(0, 5)).map((r, i) => (
                   <NavRow
                     key={r.id + i}
                     title={r.title}
                     subtitle={[r.detail, r.date, r.cost].filter(Boolean).join(" · ")}
-                    onPress={
-                      r.kind === "license"
-                        ? () => setLicenseId(r.id as Id<"softwareLicenses">)
-                        : r.kind === "contract"
-                          ? () => router.push(routes.contract(r.id))
-                          : r.kind === "project"
-                            ? () => router.push(routes.project(r.id))
-                            : () => router.push(r.kind === "asset" ? routes.asset(r.id) : routes.stock(r.id))
-                    }
+                    onPress={() => openTarget({ kind: r.kind, id: r.id, label: r.title })}
                   />
-                ))}
-              </>
-            ) : null}
+                ))
+              : null}
           </Section>
         );
       })}
 
-      {followUps.length > 0 && !busy ? (
-        <Section title="Follow up">
-          {followUps.map((suggestion) => (
+      {latestOptions.length > 0 && !busy ? (
+        <Section title={latestIsClarify ? "Choose an answer" : "Follow up"}>
+          {latestOptions.map((suggestion) => (
             <ActionRow key={suggestion} label={suggestion} onPress={() => void submit(suggestion)} />
           ))}
         </Section>
@@ -177,14 +230,26 @@ function Chat({
         <Field
           key={revision}
           defaultValue={text}
-          placeholder={turns.length ? "Ask a follow-up…" : (examples[0] ?? "Ask about inventory or projects")}
-          maxLength={600}
+          placeholder={
+            turns.length
+              ? "Reply or ask a follow-up…"
+              : actionsEnabled
+                ? "Ask a question or ask GUS to draft a change…"
+                : (examples[0] ?? "Ask about inventory or projects")
+          }
+          maxLength={GUS_MAX_MESSAGE_CHARS}
           onChangeText={setText}
           editable={!busy}
         />
-        <Note>{`${provider} reads your question. Matching records stay in Nidus.`}</Note>
+        <SectionFooter>
+          <Note>
+            {actionsEnabled
+              ? `${provider} sees your chat and lookups. Every edit requires your approval before applying.`
+              : `${provider} sees your chat and lookups. Read-only.`}
+          </Note>
+        </SectionFooter>
         <ActionRow
-          label={busy ? "Digging through records…" : "Send"}
+          label={busy ? "Checking records…" : "Send"}
           disabled={busy || !text.trim()}
           onPress={() => void submit()}
         />
@@ -201,5 +266,146 @@ function Chat({
         </Section>
       ) : null}
     </FormScreen>
+  );
+}
+
+function MobileActionPlan({
+  planId,
+  initialPlan,
+  onOpenTarget,
+  onDecided,
+}: {
+  planId: Id<"gusActionPlans">;
+  initialPlan: GusPlanSummary | null;
+  onOpenTarget: (target: GusTargetRef) => void;
+  onDecided: (note: string) => void;
+}) {
+  const theme = useTheme();
+  const live = useLive(api.gusTools.getPlan, { planId });
+  const approvePlan = useMutation(api.gusTools.approvePlan);
+  const cancelPlan = useMutation(api.gusTools.cancelPlan);
+
+  const plan = live.data ?? initialPlan;
+  const [selectedIds, setSelectedIds] = useState<string[]>(() => initialPlan?.actions.map((a) => a.id) ?? []);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (plan && selectedIds.length === 0 && plan.actions.length > 0 && plan.status === "pending") {
+      setSelectedIds(plan.actions.map((a) => a.id));
+    }
+  }, [plan, selectedIds.length]);
+
+  if (!plan) return null;
+  const isPending = plan.status === "pending";
+  const multi = plan.actions.length > 1;
+  const selectedSet = new Set(selectedIds);
+
+  async function onApprove() {
+    if (!plan) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await approvePlan({
+        planId,
+        ...(multi ? { selectedActionIds: selectedIds } : {}),
+      });
+      const count = res.plan.results.filter((r) => r.status === "applied").length;
+      onDecided(`Approved and applied ${count} change(s): ${res.plan.results.map((r) => r.message).join("; ")}`);
+    } catch (caught) {
+      setErr(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCancel() {
+    setBusy(true);
+    setErr(null);
+    try {
+      await cancelPlan({ planId });
+      onDecided("Cancelled proposed changes (nothing applied).");
+    } catch (caught) {
+      setErr(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <InfoRow
+        label="Proposed changes"
+        value={
+          plan.status === "pending"
+            ? "Awaiting approval"
+            : plan.status === "applied"
+              ? "Applied"
+              : plan.status === "cancelled"
+                ? "Cancelled"
+                : "Expired"
+        }
+      />
+
+      {plan.status === "applied" && plan.results.length > 0
+        ? plan.results.map((outcome) => (
+            <NavRow
+              key={outcome.actionId}
+              icon="checkCircle"
+              iconColor={outcome.status === "applied" ? theme.success : theme.secondaryText}
+              title={outcome.message}
+              subtitle={outcome.record?.label}
+              onPress={outcome.record ? () => onOpenTarget(outcome.record!) : undefined}
+            />
+          ))
+        : plan.actions.map((action, idx) => {
+            const included = !multi || selectedSet.has(action.id);
+            return (
+              <Section key={action.id} title={`${multi ? `${idx + 1}. ` : ""}${action.title}`}>
+                {isPending && multi ? (
+                  <Switch
+                    label="Include this change"
+                    value={included}
+                    onValueChange={(v) =>
+                      setSelectedIds((prev) =>
+                        v ? (prev.includes(action.id) ? prev : [...prev, action.id]) : prev.filter((x) => x !== action.id),
+                      )
+                    }
+                  />
+                ) : null}
+                <Note>{action.summary}</Note>
+                {action.target ? (
+                  <NavRow
+                    title={`Inspect ${action.target.label}`}
+                    onPress={() => onOpenTarget(action.target!)}
+                  />
+                ) : null}
+                {action.changes.map((diff) => (
+                  <InfoRow
+                    key={diff.field}
+                    label={diff.field}
+                    value={diff.before ? `${diff.before} → ${diff.after ?? "—"}` : (diff.after ?? "—")}
+                  />
+                ))}
+                {action.warnings.map((w, i) => (
+                  <Note key={i}>{`Note: ${w}`}</Note>
+                ))}
+              </Section>
+            );
+          })}
+
+      <ErrorNote message={err} />
+
+      {isPending ? (
+        <>
+          <PrimaryButton
+            label={busy ? "Applying…" : multi ? `Approve & apply (${selectedIds.length})` : "Approve & apply"}
+            disabled={busy || (multi && selectedIds.length === 0)}
+            onPress={() => void onApprove()}
+          />
+          <ActionRow label="Cancel proposal" destructive disabled={busy} onPress={() => void onCancel()} />
+        </>
+      ) : null}
+    </>
   );
 }

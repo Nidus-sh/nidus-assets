@@ -65,6 +65,7 @@ type Settings = {
   hardwareReplacements: boolean;
   csvImportAssist: boolean;
   askNidus: boolean;
+  askNidusActions: boolean;
   askRates: { input: number; output: number } | null;
   askUsage: { requests: number; metered: number; input: number; output: number } | null;
   provider: AiProvider;
@@ -87,6 +88,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const [hardwareReplacements, setHardwareReplacements] = useState(settings.hardwareReplacements);
   const [csvImportAssist, setCsvImportAssist] = useState(settings.csvImportAssist);
   const [askNidus, setAskNidus] = useState(settings.askNidus);
+  const [askNidusActions, setAskNidusActions] = useState(settings.askNidusActions);
   const [inputPrice, setInputPrice] = useState(settings.askRates?.input.toString() ?? "");
   const [outputPrice, setOutputPrice] = useState(settings.askRates?.output.toString() ?? "");
   const { askUsage: usage, askRates: rates } = settings;
@@ -98,7 +100,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const savedKeyFits = settings.keyProvider === provider && settings.keyLast4;
   const canTest =
     settings.enabled &&
-    (invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || csvImportAssist || askNidus) &&
+    (invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || csvImportAssist || askNidus || askNidusActions) &&
     provider === settings.provider &&
     !apiKey.trim() &&
     model.trim() === (settings.model ?? "");
@@ -110,7 +112,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
       title="AI features"
       description={
         <div className="space-y-3 text-sm text-muted-foreground">
-          <p>Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. Equipment photo reading sends the captured or uploaded photo and asset category names. Hardware replacement recommendations send anonymized asset age, warranty, repair, and ticket summaries (no employee names, emails, or serial numbers). CSV import mapping sends uploaded CSV headers, up to 10 sample rows, and allowed import column names (never the full file or existing inventory records). SaaS overlap and savings review sends anonymized license and Entra app summaries (no employee names or emails). GUS sends your question and keeps matching records in Nidus.</p>
+          <p>Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. Equipment photo reading sends the captured or uploaded photo and asset category names. Hardware replacement recommendations send anonymized asset age, warranty, repair, and ticket summaries (no employee names, emails, or serial numbers). CSV import mapping sends uploaded CSV headers, up to 10 sample rows, and allowed import column names (never the full file or existing inventory records). SaaS overlap and savings review sends anonymized license and Entra app summaries (no employee names or emails). GUS sends your chat messages and only the specific records fetched for your conversation (within your role and location scope); when GUS actions are enabled, proposed edits always require user approval before applying.</p>
           {settings.enabled && <p>Using <span className="font-mono">{settings.readBy}</span></p>}
           {usage && <div>
             <p>GUS · {usage.requests} requests with this model · {usage.metered} with token counts</p>
@@ -133,6 +135,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
             hardwareReplacements,
             csvImportAssist,
             askNidus,
+            askNidusActions: askNidus ? askNidusActions : false,
             askRates: inputPrice && outputPrice ? { input: Number(inputPrice), output: Number(outputPrice) } : null,
             provider,
             model: model.trim() || null,
@@ -149,8 +152,31 @@ function SettingsForm({ settings }: { settings: Settings }) {
         <div className="-mx-5 -mt-5 flex flex-col divide-y border-b">
           <SettingsRow
             htmlFor="ai-ask"
-            title="Let people chat with GUS (read-only)"
-            control={<Switch id="ai-ask" checked={askNidus} onCheckedChange={setAskNidus} />}
+            title="Let people chat with GUS"
+            control={
+              <Switch
+                id="ai-ask"
+                checked={askNidus}
+                onCheckedChange={(checked) => {
+                  setAskNidus(checked);
+                  if (!checked) setAskNidusActions(false);
+                }}
+              />
+            }
+          />
+          <SettingsRow
+            htmlFor="ai-ask-actions"
+            title="Let GUS propose edits and actions (requires approval)"
+            control={
+              <Switch
+                id="ai-ask-actions"
+                checked={askNidus && askNidusActions}
+                onCheckedChange={(checked) => {
+                  setAskNidusActions(checked);
+                  if (checked && !askNidus) setAskNidus(true);
+                }}
+              />
+            }
           />
           <SettingsRow
             htmlFor="ai-invoice-reading"
