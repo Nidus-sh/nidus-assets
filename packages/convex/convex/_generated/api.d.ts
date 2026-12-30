@@ -58,6 +58,8 @@ import type * as featureRequests from "../featureRequests.js";
 import type * as files from "../files.js";
 import type * as fiscal from "../fiscal.js";
 import type * as handoffTemplates from "../handoffTemplates.js";
+import type * as hardwareReplacements from "../hardwareReplacements.js";
+import type * as hardwareReplacementsAnalyze from "../hardwareReplacementsAnalyze.js";
 import type * as http from "../http.js";
 import type * as imports from "../imports.js";
 import type * as invoiceImport from "../invoiceImport.js";
@@ -293,6 +295,8 @@ declare const fullApi: ApiFromModules<{
   files: typeof files;
   fiscal: typeof fiscal;
   handoffTemplates: typeof handoffTemplates;
+  hardwareReplacements: typeof hardwareReplacements;
+  hardwareReplacementsAnalyze: typeof hardwareReplacementsAnalyze;
   http: typeof http;
   imports: typeof imports;
   invoiceImport: typeof invoiceImport;

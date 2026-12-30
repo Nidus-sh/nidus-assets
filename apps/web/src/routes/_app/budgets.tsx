@@ -27,9 +27,10 @@ import { combineBudgetTotals, type BudgetCurrencyTotal } from "~/lib/asset-sale"
 
 export const Route = createFileRoute("/_app/budgets")({
   head: () => ({ meta: [{ title: "Budgets · Nidus" }] }),
-  validateSearch: (search: Record<string, unknown>): { view?: "refresh"; year?: number } => ({
+  validateSearch: (search: Record<string, unknown>): { view?: "refresh"; year?: number; runId?: string } => ({
     ...(search.view === "refresh" ? { view: "refresh" } : {}),
     ...(isValidFiscalYear(search.year) ? { year: search.year } : {}),
+    ...(typeof search.runId === "string" && search.runId.trim() ? { runId: search.runId.trim() } : {}),
   }),
   component: BudgetsPage,
 });
@@ -43,7 +44,7 @@ type Editing = {
 };
 
 function BudgetsPage() {
-  const { view, year } = Route.useSearch();
+  const { view, year, runId } = Route.useSearch();
   const navigate = Route.useNavigate();
   const forecast = view === "refresh";
   const access = useMyAccess();
@@ -54,7 +55,7 @@ function BudgetsPage() {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [removingBudget, setRemovingBudget] = useState<{ id: Id<"costCenterBudgets">; costCenter: string } | null>(null);
 
-  if (forecast && allowed) return <HardwareForecast year={year} />;
+  if (forecast && allowed) return <HardwareForecast year={year} runId={runId} />;
   if (access === undefined || (allowed && summary === undefined)) {
     return <PageSkeleton variant="list" label="Loading budgets…" />;
   }

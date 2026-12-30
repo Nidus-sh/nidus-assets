@@ -62,6 +62,7 @@ type Settings = {
   contractReading: boolean;
   saasSavings: boolean;
   assetPhotoReading: boolean;
+  hardwareReplacements: boolean;
   askNidus: boolean;
   askRates: { input: number; output: number } | null;
   askUsage: { requests: number; metered: number; input: number; output: number } | null;
@@ -82,6 +83,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const [contractReading, setContractReading] = useState(settings.contractReading);
   const [saasSavings, setSaasSavings] = useState(settings.saasSavings);
   const [assetPhotoReading, setAssetPhotoReading] = useState(settings.assetPhotoReading);
+  const [hardwareReplacements, setHardwareReplacements] = useState(settings.hardwareReplacements);
   const [askNidus, setAskNidus] = useState(settings.askNidus);
   const [inputPrice, setInputPrice] = useState(settings.askRates?.input.toString() ?? "");
   const [outputPrice, setOutputPrice] = useState(settings.askRates?.output.toString() ?? "");
@@ -94,7 +96,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const savedKeyFits = settings.keyProvider === provider && settings.keyLast4;
   const canTest =
     settings.enabled &&
-    (invoiceReading || contractReading || saasSavings || assetPhotoReading || askNidus) &&
+    (invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || askNidus) &&
     provider === settings.provider &&
     !apiKey.trim() &&
     model.trim() === (settings.model ?? "");
@@ -106,7 +108,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
       title="AI features"
       description={
         <div className="space-y-3 text-sm text-muted-foreground">
-          <p>Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. Equipment photo reading sends the captured or uploaded photo and asset category names. SaaS overlap and savings review sends anonymized license and Entra app summaries (no employee names or emails). GUS sends your question and keeps matching records in Nidus.</p>
+          <p>Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. Equipment photo reading sends the captured or uploaded photo and asset category names. Hardware replacement recommendations send anonymized asset age, warranty, repair, and ticket summaries (no employee names, emails, or serial numbers). SaaS overlap and savings review sends anonymized license and Entra app summaries (no employee names or emails). GUS sends your question and keeps matching records in Nidus.</p>
           {settings.enabled && <p>Using <span className="font-mono">{settings.readBy}</span></p>}
           {usage && <div>
             <p>GUS · {usage.requests} requests with this model · {usage.metered} with token counts</p>
@@ -126,6 +128,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
             contractReading,
             saasSavings,
             assetPhotoReading,
+            hardwareReplacements,
             askNidus,
             askRates: inputPrice && outputPrice ? { input: Number(inputPrice), output: Number(outputPrice) } : null,
             provider,
@@ -169,6 +172,17 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 id="ai-asset-photo-reading"
                 checked={assetPhotoReading}
                 onCheckedChange={setAssetPhotoReading}
+              />
+            }
+          />
+          <SettingsRow
+            htmlFor="ai-hardware-replacements"
+            title="Let managers prioritize hardware replacements with AI"
+            control={
+              <Switch
+                id="ai-hardware-replacements"
+                checked={hardwareReplacements}
+                onCheckedChange={setHardwareReplacements}
               />
             }
           />
@@ -275,7 +289,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
               <ConfirmDialog
                 destructive
                 title="Remove saved AI key?"
-                description="This removes the saved API key and turns off GUS, invoice reading, contract reading, SaaS overlap review, and equipment photo reading for this company. You can add a new key at any time."
+                description="This removes the saved API key and turns off GUS, invoice reading, contract reading, SaaS overlap review, equipment photo reading, and hardware replacement recommendations for this company. You can add a new key at any time."
                 confirmLabel="Remove key"
                 trigger={
                   <Button type="button" variant="ghost" className="text-destructive">

@@ -2030,6 +2030,7 @@ export default defineSchema({
     contractReading: v.optional(v.boolean()),
     saasSavings: v.optional(v.boolean()),
     assetPhotoReading: v.optional(v.boolean()),
+    hardwareReplacements: v.optional(v.boolean()),
     askNidus: v.optional(v.boolean()),
     askRates: v.optional(v.object({ input: v.number(), output: v.number() })),
     askUsage: v.optional(v.object({
@@ -2505,6 +2506,28 @@ export default defineSchema({
   })
     .index("by_company_created", ["tenantId", "createdAt"])
     .index("by_company_requester_created", ["tenantId", "requestedByUserId", "createdAt"]),
+
+  /**
+   * One AI hardware replacement review extending the hardware refresh forecast
+   * with evidence from age, warranty status, repair costs, and support history (#217).
+   * Human decisions (`open`/`planned`/`dismissed`) and manual notes live here and
+   * never modify `assets` automatically.
+   */
+  hardwareReplacementRuns: defineTable({
+    tenantId: v.id("tenants"),
+    status: v.union(v.literal("running"), v.literal("ready"), v.literal("failed")),
+    readBy: v.optional(v.string()),
+    error: v.optional(v.string()),
+    snapshotJson: v.string(),
+    resultJson: v.optional(v.string()),
+    decisionsJson: v.optional(v.string()),
+    manualNotes: v.optional(v.string()),
+    includesSupportHistory: v.boolean(),
+    includesRepairHistory: v.boolean(),
+    requestedByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company_created", ["tenantId", "createdAt"]),
 
   /** An asset covered by a contract. */
   contractAssets: defineTable({

@@ -1,11 +1,21 @@
 import { api } from "@itam/convex/api";
-import { forecastGroupKey, forecastYears, groupForecast, formatMinor, isoDate, MONTH_NAMES } from "@itam/shared";
+import {
+  HARDWARE_REPLACEMENT_PRIORITY_LABELS,
+  forecastGroupKey,
+  forecastYears,
+  groupForecast,
+  formatMinor,
+  isoDate,
+  MONTH_NAMES,
+} from "@itam/shared";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { usePaginatedQuery, useQuery } from "convex/react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { HardwareReplacementAdvice, type AssetAdviceBadgeInfo } from "~/components/hardware-replacement-advice";
 import { PageSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
 import { Page, PageHeader, Section, TableFrame, TableMessage } from "~/components/page-kit";
+import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { useFeature } from "~/lib/features";
@@ -13,7 +23,7 @@ import { useFeature } from "~/lib/features";
 const PAGE_SIZE = 250;
 const quarters = [1, 2, 3, 4];
 
-export function HardwareForecast({ year }: { year?: number }) {
+export function HardwareForecast({ year, runId }: { year?: number; runId?: string }) {
   const policy = useQuery(api.fiscal.policy, {});
   const exportsOn = useFeature("exports");
   const { results, status, loadMore } = usePaginatedQuery(api.fiscal.refreshForecast, {}, { initialNumItems: PAGE_SIZE });
@@ -21,6 +31,10 @@ export function HardwareForecast({ year }: { year?: number }) {
   const [quarter, setQuarter] = useState("");
   const [group, setGroup] = useState("");
   const [limit, setLimit] = useState(50);
+  const [adviceByAsset, setAdviceByAsset] = useState<ReadonlyMap<string, AssetAdviceBadgeInfo>>(() => new Map());
+  const handleAdviceMap = useCallback((map: ReadonlyMap<string, AssetAdviceBadgeInfo>) => {
+    setAdviceByAsset(map);
+  }, []);
 
   // Showing partial totals could make an over-budget center look funded.
   useEffect(() => {
@@ -162,6 +176,7 @@ export function HardwareForecast({ year }: { year?: number }) {
           </p>
         ) : null}
       </Section>
+      <HardwareReplacementAdvice initialRunId={runId} onAdviceByAsset={handleAdviceMap} />
       <Section
         title={quarter === "missing" ? "Missing dates across all years" : "Devices due"}
         description={
@@ -219,16 +234,30 @@ export function HardwareForecast({ year }: { year?: number }) {
             </TableHeader>
             <TableBody>
               {!devices.length ? <TableMessage colSpan={5}>No devices match this selection.</TableMessage> : null}
-              {devices.slice(0, limit).map((row) => (
+              {devices.slice(0, limit).map((row) => {
+                const advice = adviceByAsset.get(row.assetId);
+                return (
                 <TableRow key={row.assetId}>
                   <TableCell>
-                    <Link
-                      to="/assets/$assetId"
-                      params={{ assetId: row.assetId }}
-                      className="font-medium text-primary hover:underline"
-                    >
-                      {row.assetTag} · {row.name}
-                    </Link>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Link
+                        to="/assets/$assetId"
+                        params={{ assetId: row.assetId }}
+                        className="font-medium text-primary hover:underline"
+                      >
+                        {row.assetTag} · {row.name}
+                      </Link>
+                      {advice ? (
+                        <ToneBadge tone={advice.priority === "urgent" ? "bad" : advice.priority === "high" ? "warn" : "info"}>
+                          AI: {HARDWARE_REPLACEMENT_PRIORITY_LABELS[advice.priority]}
+                          {advice.decisionStatus === "planned"
+                            ? advice.plannedQuarter
+                              ? ` · Planned (${advice.plannedQuarter})`
+                              : " · Planned"
+                            : ""}
+                        </ToneBadge>
+                      ) : null}
+                    </div>
                     <div className="text-xs text-muted-foreground">{row.category}</div>
                   </TableCell>
                   <TableCell>{row.costCenter ?? "No cost center"}</TableCell>
@@ -245,7 +274,8 @@ export function HardwareForecast({ year }: { year?: number }) {
                     </div>
                   </TableCell>
                 </TableRow>
-              ))}
+                );
+              })}
             </TableBody>
           </Table>
         </TableFrame>
