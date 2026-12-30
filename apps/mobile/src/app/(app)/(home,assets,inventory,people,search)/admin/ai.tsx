@@ -17,6 +17,7 @@ export default function AdminAiScreen() {
   const test = useAction(api.aiTest.testConnection);
 
   const [askNidus, setAskNidus] = useState(false);
+  const [askNidusActions, setAskNidusActions] = useState(false);
   const [invoiceReading, setInvoiceReading] = useState(false);
   const [contractReading, setContractReading] = useState(false);
   const [saasSavings, setSaasSavings] = useState(false);
@@ -37,6 +38,7 @@ export default function AdminAiScreen() {
     if (settings.status !== "ready") return;
     const row = settings.data;
     setAskNidus(row.askNidus);
+    setAskNidusActions(row.askNidusActions);
     setInvoiceReading(row.invoiceReading);
     setContractReading(row.contractReading);
     setSaasSavings(row.saasSavings);
@@ -70,7 +72,7 @@ export default function AdminAiScreen() {
   const savedKeyFits = row.keyProvider === provider && row.keyLast4;
   const canTest =
     row.enabled &&
-    (invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || csvImportAssist || askNidus) &&
+    (invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || csvImportAssist || askNidus || askNidusActions) &&
     provider === row.provider &&
     !apiKey.trim() &&
     model.trim() === (row.model ?? "");
@@ -88,6 +90,7 @@ export default function AdminAiScreen() {
         hardwareReplacements,
         csvImportAssist,
         askNidus,
+        askNidusActions: askNidus ? askNidusActions : false,
         provider,
         model: model.trim() || null,
         ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
@@ -159,7 +162,22 @@ export default function AdminAiScreen() {
         <ErrorNote message={error} />
 
         <Section title="Features">
-          <Switch label="GUS (read-only chat)" value={askNidus} onValueChange={setAskNidus} />
+          <Switch
+            label="Chat with GUS"
+            value={askNidus}
+            onValueChange={(value) => {
+              setAskNidus(value);
+              if (!value) setAskNidusActions(false);
+            }}
+          />
+          <Switch
+            label="GUS actions (edits require approval)"
+            value={askNidus && askNidusActions}
+            onValueChange={(value) => {
+              setAskNidusActions(value);
+              if (value && !askNidus) setAskNidus(true);
+            }}
+          />
           <Switch label="Read invoices with AI" value={invoiceReading} onValueChange={setInvoiceReading} />
           <Switch label="Read contracts with AI" value={contractReading} onValueChange={setContractReading} />
           <Switch label="Analyze SaaS overlap & savings (AI)" value={saasSavings} onValueChange={setSaasSavings} />
@@ -168,7 +186,7 @@ export default function AdminAiScreen() {
           <Switch label="Map & clean CSV imports (AI)" value={csvImportAssist} onValueChange={setCsvImportAssist} />
           <SectionFooter>
             <Note>
-              Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. Equipment photo reading sends the photo and asset category names. Hardware replacement recommendations send anonymized age, warranty, repair, and ticket summaries (no employee names, emails, or serial numbers). CSV import mapping sends uploaded CSV headers, up to 10 sample rows, and allowed import column names (never the full file or existing inventory records). SaaS overlap review sends anonymized license and Entra app summaries (no employee names or emails). GUS keeps matching records in Nidus.
+              Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. Equipment photo reading sends the photo and asset category names. Hardware replacement recommendations send anonymized age, warranty, repair, and ticket summaries (no employee names, emails, or serial numbers). CSV import mapping sends uploaded CSV headers, up to 10 sample rows, and allowed import column names (never the full file or existing inventory records). SaaS overlap review sends anonymized license and Entra app summaries (no employee names or emails). GUS sends your chat messages and only the specific records looked up for your conversation (within your role and location scope); proposed edits always require approval before applying.
             </Note>
           </SectionFooter>
         </Section>

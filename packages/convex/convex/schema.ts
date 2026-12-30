@@ -2033,6 +2033,7 @@ export default defineSchema({
     hardwareReplacements: v.optional(v.boolean()),
     csvImportAssist: v.optional(v.boolean()),
     askNidus: v.optional(v.boolean()),
+    askNidusActions: v.optional(v.boolean()),
     askRates: v.optional(v.object({ input: v.number(), output: v.number() })),
     askUsage: v.optional(v.object({
       requests: v.number(), metered: v.number(), input: v.number(), output: v.number(),
@@ -2547,6 +2548,26 @@ export default defineSchema({
     requestedByUserId: v.id("users"),
     createdAt: v.number(),
     updatedAt: v.number(),
+  })
+    .index("by_company_created", ["tenantId", "createdAt"])
+    .index("by_company_user_created", ["tenantId", "requestedByUserId", "createdAt"]),
+
+  /**
+   * Pending or applied action proposals drafted by GUS. Every proposed write
+   * is previewed with before/after diffs and NEVER executes until the
+   * requesting user explicitly approves it in `gusTools.approvePlan`.
+   */
+  gusActionPlans: defineTable({
+    tenantId: v.id("tenants"),
+    requestedByUserId: v.id("users"),
+    status: v.union(v.literal("pending"), v.literal("applied"), v.literal("cancelled"), v.literal("failed")),
+    summary: v.string(),
+    actionsJson: v.string(),
+    resultsJson: v.optional(v.string()),
+    error: v.optional(v.string()),
+    expiresAt: v.number(),
+    createdAt: v.number(),
+    decidedAt: v.optional(v.number()),
   })
     .index("by_company_created", ["tenantId", "createdAt"])
     .index("by_company_user_created", ["tenantId", "requestedByUserId", "createdAt"]),

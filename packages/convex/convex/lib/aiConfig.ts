@@ -10,6 +10,7 @@ export type AiCall = { provider: AiProvider; model: string; apiKey: string };
 export type AiFeature =
   | "invoice"
   | "ask"
+  | "askActions"
   | "contract"
   | "saasSavings"
   | "assetPhoto"
@@ -36,6 +37,9 @@ export async function aiSettingsRow(ctx: Reader, tenantId: Id<"tenants">) {
 export function resolveAi(row: Doc<"aiSettings"> | null, feature: AiFeature = "invoice"): AiResolution {
   if (feature === "ask" && !row?.askNidus) {
     return { enabled: false, reason: "GUS is off." };
+  }
+  if (feature === "askActions" && (!row?.askNidus || !row?.askNidusActions)) {
+    return { enabled: false, reason: "GUS actions are off. An admin can turn them on in Administration → AI." };
   }
   if (feature === "contract" && !row?.contractReading) {
     return { enabled: false, reason: "Contract reading is off. An admin can turn it on with a provider API key in Administration → AI." };

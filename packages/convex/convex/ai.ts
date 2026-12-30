@@ -28,6 +28,7 @@ export const settings = query({
       hardwareReplacements: row?.hardwareReplacements ?? false,
       csvImportAssist: row?.csvImportAssist ?? false,
       askNidus: row?.askNidus ?? false,
+      askNidusActions: Boolean(row?.askNidus && row?.askNidusActions),
       askRates: row?.askRates ?? null,
       askUsage: row?.askUsage ?? null,
       provider: row?.provider ?? ("anthropic" as const),
@@ -57,6 +58,7 @@ export const save = mutation({
     hardwareReplacements: v.optional(v.boolean()),
     csvImportAssist: v.optional(v.boolean()),
     askNidus: v.optional(v.boolean()),
+    askNidusActions: v.optional(v.boolean()),
     askRates: v.optional(v.union(v.null(), v.object({ input: v.number(), output: v.number() }))),
     provider: aiProvider,
     model: v.union(v.string(), v.null()),
@@ -88,11 +90,12 @@ export const save = mutation({
     const hardwareReplacements = args.hardwareReplacements ?? existing?.hardwareReplacements ?? false;
     const csvImportAssist = args.csvImportAssist ?? existing?.csvImportAssist ?? false;
     const askNidus = args.askNidus ?? existing?.askNidus ?? false;
+    const askNidusActions = askNidus ? (args.askNidusActions ?? existing?.askNidusActions ?? false) : false;
     const rates = args.askRates === undefined ? (sameModel ? existing?.askRates : undefined) : args.askRates ?? undefined;
     if (rates && Object.values(rates).some((n) => !Number.isFinite(n) || n < 0 || n > 1_000_000)) {
       throw itamError("BAD_REQUEST", "Enter valid non-negative token prices.");
     }
-    if ((args.invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || csvImportAssist || askNidus) && !key.apiKey) {
+    if ((args.invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || csvImportAssist || askNidus || askNidusActions) && !key.apiKey) {
       throw itamError("BAD_REQUEST", `Enter ${args.provider === "gemini" ? "a" : "an"} ${AI_PROVIDER_LABELS[args.provider]} API key to enable AI.`);
     }
     const next = {
@@ -104,6 +107,7 @@ export const save = mutation({
       hardwareReplacements,
       csvImportAssist,
       askNidus,
+      askNidusActions,
       askRates: rates,
       askUsage: sameModel ? existing?.askUsage : undefined,
       provider: args.provider,
@@ -131,6 +135,7 @@ export const save = mutation({
         hardwareReplacements: existing?.hardwareReplacements ?? false,
         csvImportAssist: existing?.csvImportAssist ?? false,
         askNidus: existing?.askNidus ?? false,
+        askNidusActions: Boolean(existing?.askNidus && existing?.askNidusActions),
         provider: existing?.provider ?? null,
         model: existing?.model ?? null,
         keyLast4: existing?.apiKeyLast4 ?? null,
@@ -143,6 +148,7 @@ export const save = mutation({
         hardwareReplacements,
         csvImportAssist,
         askNidus,
+        askNidusActions,
         provider: next.provider,
         model: next.model ?? DEFAULT_AI_MODELS[next.provider],
         keyLast4: next.apiKeyLast4 ?? null,
@@ -171,6 +177,7 @@ export const removeKey = mutation({
       hardwareReplacements: false,
       csvImportAssist: false,
       askNidus: false,
+      askNidusActions: false,
       updatedByUserId: access.user._id,
       updatedAt: Date.now(),
     });

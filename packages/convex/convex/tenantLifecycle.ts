@@ -326,6 +326,7 @@ const STEPS: Step[] = [
   { table: "saasSavingsRuns", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("saasSavingsRuns").withIndex("by_company_created", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "hardwareReplacementRuns", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("hardwareReplacementRuns").withIndex("by_company_created", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "csvImportAssistRuns", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("csvImportAssistRuns").withIndex("by_company_created", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "gusActionPlans", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("gusActionPlans").withIndex("by_company_created", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "integrationConfigs", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("integrationConfigs").withIndex("by_company_and_provider", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "integrationSyncRuns", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("integrationSyncRuns").withIndex("by_company_provider_started", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "networkScanners", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("networkScanners").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },

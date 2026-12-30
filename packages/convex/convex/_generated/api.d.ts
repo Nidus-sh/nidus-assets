@@ -59,6 +59,7 @@ import type * as entraConfig from "../entraConfig.js";
 import type * as featureRequests from "../featureRequests.js";
 import type * as files from "../files.js";
 import type * as fiscal from "../fiscal.js";
+import type * as gusTools from "../gusTools.js";
 import type * as handoffTemplates from "../handoffTemplates.js";
 import type * as hardwareReplacements from "../hardwareReplacements.js";
 import type * as hardwareReplacementsAnalyze from "../hardwareReplacementsAnalyze.js";
@@ -298,6 +299,7 @@ declare const fullApi: ApiFromModules<{
   featureRequests: typeof featureRequests;
   files: typeof files;
   fiscal: typeof fiscal;
+  gusTools: typeof gusTools;
   handoffTemplates: typeof handoffTemplates;
   hardwareReplacements: typeof hardwareReplacements;
   hardwareReplacementsAnalyze: typeof hardwareReplacementsAnalyze;
