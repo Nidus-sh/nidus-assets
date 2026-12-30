@@ -125,7 +125,9 @@ Core behavior:
    - Also call \`ask_clarification\` if a write tool reports \`needsClarification: true\`, passing the returned candidates as clickable options.
 4. ${writeSection}
 5. Style:
-   - Keep replies concise, direct, and friendly. Use plain text and short bullet points when summarizing multiple items.
+   - Keep replies concise, scannable, and friendly. Use clean Markdown (short intro sentence, concise bullet lists, **bold** labels for key facts).
+   - Reserve inline code (\`like this\`) for exact asset tags, serial numbers, or SKU/model codes — don't wrap ordinary names or emails in backticks.
+   - Matching records are also shown as clickable cards below your reply, so keep prose crisp without bloated repetition.
    - Do not repeat raw internal database IDs in prose unless needed to disambiguate.
    - Money inputs for write tools use minor units (cents): e.g. $1,299.50 -> 129950 with currency "USD". Always double-check dates are YYYY-MM-DD.`;
 }
@@ -637,7 +639,7 @@ export const ask = action({
         plan: "",
         suggestions: c.options,
         steps,
-        heading: rows.length > 0 ? "Related records" : "",
+        heading: rows.length > 0 ? (rows.length === 1 ? "Related record" : "Related records") : "",
         filters: "",
         notes: [],
         count: rows.length,
@@ -669,7 +671,7 @@ export const ask = action({
         steps,
         actionPlanId: created.planId as Id<"gusActionPlans">,
         actionPlanJson: JSON.stringify(created.plan),
-        heading: rows.length > 0 ? "Checked records" : "",
+        heading: rows.length > 0 ? (rows.length === 1 ? "Checked record" : "Checked records") : "",
         filters: "",
         notes: [],
         count: rows.length,
@@ -688,7 +690,7 @@ export const ask = action({
       plan: "",
       suggestions: [],
       steps,
-      heading: rows.length > 0 ? "Matching records" : "",
+      heading: rows.length > 0 ? (rows.length === 1 ? "Matching record" : "Matching records") : "",
       filters: "",
       notes: [],
       count: rows.length,

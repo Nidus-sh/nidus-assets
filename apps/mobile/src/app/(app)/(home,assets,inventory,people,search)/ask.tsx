@@ -3,6 +3,9 @@ import type { Id } from "@itam/convex/dataModel";
 import {
   GUS_MAX_HISTORY_TURNS,
   GUS_MAX_MESSAGE_CHARS,
+  formatGusMoney,
+  humanizeGusStatus,
+  stripGusMarkdown,
   type GusPlanSummary,
   type GusTargetRef,
 } from "@itam/shared";
@@ -112,7 +115,7 @@ function Chat({
     for (const t of turns.slice(-Math.floor(GUS_MAX_HISTORY_TURNS / 2))) {
       history.push({ role: "user", text: t.question });
       if ("answer" in t) {
-        const parts = [t.answer.reply];
+        const parts = [stripGusMarkdown(t.answer.reply)];
         if (t.answer.rows.length > 0) {
           parts.push(
             `[Records referenced: ${t.answer.rows
@@ -195,7 +198,7 @@ function Chat({
               <Note>{`Checked: ${a.steps.map((s) => `${s.label}${s.detail ? ` (${s.detail})` : ""}`).join(" · ")}`}</Note>
             ) : null}
             {a.clarificationReason ? <Note>{a.clarificationReason}</Note> : null}
-            <Note>{`GUS: ${a.reply}`}</Note>
+            <Note>{`GUS: ${stripGusMarkdown(a.reply)}`}</Note>
             {a.actionPlanId ? (
               <MobileActionPlan
                 planId={a.actionPlanId}
@@ -209,7 +212,7 @@ function Chat({
                   <NavRow
                     key={r.id + i}
                     title={r.title}
-                    subtitle={[r.detail, r.date, r.cost].filter(Boolean).join(" · ")}
+                    subtitle={[r.detail, formatGusMoney(r.cost), r.date].filter(Boolean).join(" · ")}
                     onPress={() => openTarget({ kind: r.kind, id: r.id, label: r.title })}
                   />
                 ))
@@ -380,13 +383,23 @@ function MobileActionPlan({
                     onPress={() => onOpenTarget(action.target!)}
                   />
                 ) : null}
-                {action.changes.map((diff) => (
-                  <InfoRow
-                    key={diff.field}
-                    label={diff.field}
-                    value={diff.before ? `${diff.before} → ${diff.after ?? "—"}` : (diff.after ?? "—")}
-                  />
-                ))}
+                {action.changes.map((diff) => {
+                  const fmt = (val: string | null) => {
+                    if (val === null) return "—";
+                    const f = diff.field.toLowerCase();
+                    if (f.includes("status") || f.includes("condition") || f === "state") {
+                      return humanizeGusStatus(val) || val;
+                    }
+                    return formatGusMoney(val);
+                  };
+                  return (
+                    <InfoRow
+                      key={diff.field}
+                      label={diff.field}
+                      value={diff.before ? `${fmt(diff.before)} → ${fmt(diff.after)}` : fmt(diff.after)}
+                    />
+                  );
+                })}
                 {action.warnings.map((w, i) => (
                   <Note key={i}>{`Note: ${w}`}</Note>
                 ))}
