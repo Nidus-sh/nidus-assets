@@ -394,6 +394,28 @@ async function read(
   if (expiresAt === false) {
     return fail(403, "This file link is invalid or has expired.");
   }
+  if (method === "HEAD") {
+    const head = (await bucket.head(key)) as { size?: number; httpMetadata?: { contentType?: string } } | null;
+    if (!head) {
+      return fail(404, "File not found.");
+    }
+    if (isPlainStoredPurpose(key) && typeof head.size === "number") {
+      const type = normalizeFileContentType(head.httpMetadata?.contentType) || "application/octet-stream";
+      return new Response(null, {
+        status: 200,
+        headers: {
+          ...CORS_HEADERS,
+          "content-type": type,
+          "content-length": String(head.size),
+          "cache-control": expiresAt === null ? "private, max-age=31536000, immutable" : "private, max-age=3600",
+          "x-content-type-options": "nosniff",
+          "cross-origin-resource-policy": "cross-origin",
+          "referrer-policy": "no-referrer",
+          "content-disposition": downloadName ? `attachment; filename="${downloadName}"` : "attachment",
+        },
+      });
+    }
+  }
   const object = await bucket.get(key);
   if (!object || !object.body) {
     return fail(404, "File not found.");

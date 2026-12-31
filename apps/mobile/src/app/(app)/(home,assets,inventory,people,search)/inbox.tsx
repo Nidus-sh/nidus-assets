@@ -3,7 +3,8 @@ import type { Id } from "@itam/convex/dataModel";
 import { Picker } from "@expo/ui";
 import { Stack } from "expo-router";
 import { useState } from "react";
-import { Alert } from "react-native";
+import { Alert, Platform, View } from "react-native";
+import { HeaderButton } from "~/components/header";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, LoadMore, NavRow, Section } from "~/components/ui";
 import { useLivePage, useMutation, useRun } from "~/lib/data";
@@ -11,7 +12,7 @@ import { relativeTime } from "~/lib/format";
 import { linkTarget } from "~/lib/routes";
 import { useTheme } from "~/lib/theme";
 import { useOpenLink } from "~/lib/links";
-import { ScreenOptions, useListRouter } from "~/lib/wide";
+import { ScreenOptions, useListColumn, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
@@ -20,6 +21,7 @@ export default function InboxScreen() {
   const theme = useTheme();
   const openLink = useOpenLink();
   const { run } = useRun();
+  const inColumn = Boolean(useListColumn());
   const [view, setView] = useState<"all" | "unread">("all");
   const { results, status, loadMore } = useLivePage(api.notifications.inbox, { view }, { initialNumItems: 30 });
   const markRead = useMutation(api.notifications.markRead);
@@ -60,13 +62,31 @@ export default function InboxScreen() {
       { text: "Cancel", style: "cancel" },
     ]);
 
+  const markAllBatches = () =>
+    void run(async () => {
+      for (let step = 0; step < 25; step += 1) {
+        const res = await markAllRead({});
+        if (!res.remaining) break;
+      }
+    });
+
   return (
     <>
-      <ScreenOptions options={{ title: "Inbox", headerLargeTitle: false }} />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon={toolbarIcons.settings()} accessibilityLabel="Notification settings" onPress={() => router.push("/notification-settings")} />
-        <Stack.Toolbar.Button icon={toolbarIcons.check()} accessibilityLabel="Mark all read" onPress={() => void run(() => markAllRead({}))} />
-      </Stack.Toolbar>
+      <ScreenOptions
+        options={{ title: "Inbox", headerLargeTitle: false }}
+        columnRight={() => (
+          <View style={{ flexDirection: "row", gap: Platform.OS === "ios" ? 16 : 20 }}>
+            <HeaderButton icon="settings" label="Notification settings" onPress={() => router.push("/notification-settings")} />
+            <HeaderButton icon="check" label="Mark all read" onPress={markAllBatches} />
+          </View>
+        )}
+      />
+      {!inColumn ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button icon={toolbarIcons.settings()} accessibilityLabel="Notification settings" onPress={() => router.push("/notification-settings")} />
+          <Stack.Toolbar.Button icon={toolbarIcons.check()} accessibilityLabel="Mark all read" onPress={markAllBatches} />
+        </Stack.Toolbar>
+      ) : null}
       <FormScreen>
         <Section>
           <Picker selectedValue={view} onValueChange={(value) => setView(value as "all" | "unread")}>

@@ -241,6 +241,7 @@ async function buildMonthlySnapshot(
     const invoices = await ctx.db
       .query("invoices")
       .withIndex("by_company", (q) => q.eq("tenantId", tenantId))
+      .order("desc")
       .take(INVOICE_SCAN_CAP);
     for (const inv of invoices) {
       const invDay = inv.invoiceDate !== undefined ? zonedDate(inv.invoiceDate, "UTC") : zonedDate(inv.createdAt, timeZone);

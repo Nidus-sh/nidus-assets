@@ -56,6 +56,7 @@ import {
   loadGrantRows,
   nonprofitDefaultPercent,
   overageIsBilled,
+  playIsLive,
   stripeIsLive,
   syncSsoMirror,
 } from "./lib/billing";
@@ -109,11 +110,13 @@ function overageView(row: Doc<"companyBilling">, effectivePlan: PlanKey | null, 
     ? null
     : appleIsLive(row)
       ? ("apple" as const)
-      : row.status === "trialing"
-        ? ("trial" as const)
-        : !stripeIsLive(row)
-          ? ("no_subscription" as const)
-          : ("grant" as const);
+      : playIsLive(row)
+        ? ("google" as const)
+        : row.status === "trialing"
+          ? ("trial" as const)
+          : !stripeIsLive(row)
+            ? ("no_subscription" as const)
+            : ("grant" as const);
   return {
     billed,
     reason,
@@ -142,6 +145,7 @@ async function billingView(ctx: Reader, company: Doc<"tenants">, now: number) {
   const assets =
     assetCount === null ? null : assetCapState(assetCount, entitlements.assetCap, row?.capReachedAt, now);
   const appleLive = Boolean(row?.appleOriginalTransactionId && appStoreSubscriptionIsLive(row.appleStatus));
+  const googleLive = Boolean(row && playIsLive(row));
   const appStoreAvailable = await appStoreSalesOpen(ctx);
   const overage = row ? overageView(row, entitlements.plan, entitlements.assetCap, now) : null;
   const quote = row
@@ -193,12 +197,21 @@ async function billingView(ctx: Reader, company: Doc<"tenants">, now: number) {
         cancelAtPeriodEnd: row?.cancelAtPeriodEnd ?? false,
         /** First payment still going through (3-D Secure and the like). */
         incomplete: row?.stripeStatus === "incomplete",
-        /** Who bills the company now: Stripe (web), Apple (in-app purchase, #100), or nobody yet. */
-        source: appleLive ? ("apple" as const) : row?.stripeSubscriptionId && stripeSubscriptionIsLive(row.stripeStatus) ? ("stripe" as const) : null,
+        /** Who bills the company now: Stripe (web), Apple (App Store, #100), Google Play, or nobody yet. */
+        source: appleLive
+          ? ("apple" as const)
+          : googleLive
+            ? ("google" as const)
+            : row?.stripeSubscriptionId && stripeSubscriptionIsLive(row.stripeStatus)
+              ? ("stripe" as const)
+              : null,
         /** New in-app purchases are open: set up on this deployment and turned on by an operator. */
         appStoreAvailable,
         apple: row?.appleOriginalTransactionId
           ? { live: appleLive, autoRenew: row.appleAutoRenew ?? true, productId: row.appleProductId ?? null, status: row.appleStatus ?? null }
+          : null,
+        google: row?.playPurchaseToken
+          ? { live: googleLive, autoRenew: row.playAutoRenew ?? true, productId: row.playProductId ?? null, status: row.playStatus ?? null }
           : null,
       },
       taxExempt: TAX_EXEMPT_ENABLED && row?.taxExempt && (row.taxExempt.expiresAt === undefined || row.taxExempt.expiresAt > now)
@@ -273,8 +286,13 @@ export const paymentNotice = query({
     const row = await loadBillingRow(ctx, access.company._id);
     if (!row || row.status !== "past_due") return null;
     const apple = Boolean(row.appleOriginalTransactionId && appStoreSubscriptionIsLive(row.appleStatus));
-    // An App Store renewal is fixed in the payer's Apple account, not in the Stripe portal.
-    return { status: row.status, canManage: !apple && Boolean(row.stripeCustomerId), source: apple ? ("apple" as const) : ("stripe" as const) };
+    const google = playIsLive(row);
+    // An App Store or Google Play renewal is fixed in the payer's store account, not in the Stripe portal.
+    return {
+      status: row.status,
+      canManage: !apple && !google && Boolean(row.stripeCustomerId),
+      source: apple ? ("apple" as const) : google ? ("google" as const) : ("stripe" as const),
+    };
   },
 });
 
@@ -291,6 +309,7 @@ export const trialNotice = query({
     if (!row || row.status !== "trialing" || !row.trialEndsAt) return null;
     if (row.stripeSubscriptionId && stripeSubscriptionIsLive(row.stripeStatus)) return null;
     if (row.appleOriginalTransactionId && appStoreSubscriptionIsLive(row.appleStatus)) return null;
+    if (playIsLive(row)) return null;
     return { plan: row.plan, planLabel: PLANS[row.plan].label, trialEndsAt: row.trialEndsAt };
   },
 });

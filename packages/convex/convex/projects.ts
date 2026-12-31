@@ -31,6 +31,7 @@ import {
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { invoiceVisible } from "./invoices";
 import { mutation } from "./lib/costMutations";
 import { holderLabel } from "./lib/assignees";
 import { writeAudit } from "./lib/audit";
@@ -154,7 +155,7 @@ export const options = query({
       .withIndex("by_company_and_archived", (q) => q.eq("tenantId", access.company._id).eq("isArchived", false))
       .take(LIST_LIMIT);
     const options = rows
-      .filter((row) => projectIsOpen(row.status) || row._id === args.includeProjectId)
+      .filter((row) => projectInScope(access.scope, row) && (projectIsOpen(row.status) || row._id === args.includeProjectId))
       .map((row) => ({ id: row._id, name: row.name, code: row.code ?? null }))
       .sort((left, right) => left.name.localeCompare(right.name));
     return { options };
@@ -271,9 +272,11 @@ export const links = query({
     }
     const invoices = [];
     if (canSeeInvoices) {
+      const viewer = { scope: access.scope, userId: access.user._id };
       for (const link of await linkRows(ctx, project._id, "invoice")) {
         const invoice = await ctx.db.get(link.targetId as Id<"invoices">);
         if (!invoice || invoice.tenantId !== tenantId) continue;
+        if (!(await invoiceVisible(ctx, invoice, viewer))) continue;
         invoices.push({
           linkId: link._id,
           invoiceId: invoice._id,
@@ -315,6 +318,7 @@ export const links = query({
         .take(500);
       for (const movement of movements) {
         if (movement.tenantId !== tenantId || movement.movementType !== "issue") continue;
+        if (!inScope(access.scope, movement.fromLocationId)) continue;
         const item = await ctx.db.get(movement.stockItemId);
         if (!item || item.tenantId !== tenantId) continue;
         const quantity = Math.abs(movement.quantity);
@@ -650,7 +654,9 @@ export const link = mutation({
       }
       const id = ctx.db.normalizeId("invoices", args.targetId);
       const invoice = id ? await ctx.db.get(id) : null;
-      if (!invoice || invoice.tenantId !== tenantId) throw itamError("NOT_FOUND", "Invoice was not found.");
+      if (!invoice || invoice.tenantId !== tenantId || !(await invoiceVisible(ctx, invoice, { scope: access.scope, userId: access.user._id }))) {
+        throw itamError("NOT_FOUND", "Invoice was not found.");
+      }
       label = invoice.invoiceNumber ?? invoice.fileName;
     } else {
       if (!access.permissions.includes("support.read")) throw itamError("FORBIDDEN", "Missing permission support.read.");

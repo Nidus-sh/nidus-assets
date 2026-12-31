@@ -1,11 +1,12 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { TICKETING_PROVIDER_META, type MdmSource, type TicketingProvider } from "@itam/shared";
+import { TICKETING_PROVIDER_META, type MdmSource, type TicketingProvider, type WarrantyProvider } from "@itam/shared";
 import { Picker, Switch } from "@expo/ui";
 import * as Clipboard from "expo-clipboard";
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert } from "react-native";
+import { LocationPicker } from "~/components/pickers";
 import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, Loading, Message, Note, RouteError, Section, SectionFooter } from "~/components/ui";
 import { errorMessage, useAction, useLive, useMutation } from "~/lib/data";
 import { formatDateTime } from "~/lib/format";
@@ -441,11 +442,12 @@ function NetworkScannerSection({
   scanners: readonly NetworkScannerRow[];
   siteUrl: string;
   onToggle: (next: boolean) => Promise<void>;
-  onCreate: (name: string, subnets: string[]) => Promise<{ token: string }>;
+  onCreate: (name: string, subnets: string[], locationId?: Id<"locations">) => Promise<{ token: string }>;
   onRevoke: (scannerId: Id<"networkScanners">) => Promise<void>;
 }) {
   const [name, setName] = useState("");
   const [subnets, setSubnets] = useState("");
+  const [locationId, setLocationId] = useState<string | null>(null);
   const [issuedToken, setIssuedToken] = useState<string | null>(null);
   const [formKey, setFormKey] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -453,6 +455,11 @@ function NetworkScannerSection({
   const [error, setError] = useState<string | null>(null);
 
   const pushUrl = buildEndpointUrl(siteUrl, "/api/v1/discovery/network");
+  const tokenPlaceholder = issuedToken ?? "<scanner-token>";
+  const cliCommand = pushUrl ? `npx @itam/network-scanner --url ${pushUrl} --token ${tokenPlaceholder}` : null;
+  const dockerCommand = pushUrl
+    ? `docker run --rm --network host -e NIDUS_SCANNER_URL=${pushUrl} -e NIDUS_SCANNER_TOKEN=${tokenPlaceholder} ghcr.io/nidus-sh/network-scanner:latest`
+    : null;
 
   return (
     <Section title="Network scanner">
@@ -538,6 +545,11 @@ function NetworkScannerSection({
             autoCorrect={false}
             onChangeText={setSubnets}
           />
+          <LocationPicker
+            value={locationId}
+            onChange={setLocationId}
+            noneLabel="Default location (optional)"
+          />
           <ActionRow
             label={busy ? "Creating…" : "Add network scanner"}
             disabled={busy || !name.trim()}
@@ -551,10 +563,15 @@ function NetworkScannerSection({
                     .split(/[,\n]+/)
                     .map((s) => s.trim())
                     .filter(Boolean);
-                  const res = await onCreate(name.trim(), list);
+                  const res = await onCreate(
+                    name.trim(),
+                    list,
+                    locationId ? (locationId as Id<"locations">) : undefined,
+                  );
                   setIssuedToken(res.token);
                   setName("");
                   setSubnets("");
+                  setLocationId(null);
                   setFormKey((k) => k + 1);
                   setNotice("Scanner created. Copy the token now — it is shown once.");
                 } catch (caught) {
@@ -574,6 +591,24 @@ function NetworkScannerSection({
                   await Clipboard.setStringAsync(issuedToken);
                   setNotice("Scanner token copied.");
                 })()
+              }
+            />
+          ) : null}
+          {cliCommand ? (
+            <ActionRow
+              icon="computer"
+              label="Copy npx CLI command"
+              onPress={() =>
+                void Clipboard.setStringAsync(cliCommand).then(() => setNotice("CLI command copied."))
+              }
+            />
+          ) : null}
+          {dockerCommand ? (
+            <ActionRow
+              icon="boxFill"
+              label="Copy Docker command"
+              onPress={() =>
+                void Clipboard.setStringAsync(dockerCommand).then(() => setNotice("Docker command copied."))
               }
             />
           ) : null}
@@ -602,12 +637,158 @@ function NetworkScannerSection({
   );
 }
 
+type WarrantyRow = {
+  provider: WarrantyProvider;
+  label: string;
+  enabled: boolean;
+  fields: Record<string, string | null>;
+  secretConfigured: boolean;
+  secretLast4: string | null;
+  updatedAt: number | null;
+  problem: string | null;
+};
+
+const WARRANTY_META: Record<
+  WarrantyProvider,
+  { fields: SourceFieldSpec[]; secretLabel: string; help: string }
+> = {
+  dell: {
+    fields: [{ key: "clientId", label: "TechDirect client ID", placeholder: "Client ID" }],
+    secretLabel: "TechDirect client secret",
+    help: "Register a TechDirect Warranty API key on Dell TechDirect to check Dell service tags automatically.",
+  },
+  lenovo: {
+    fields: [],
+    secretLabel: "Lenovo Warranty ClientId token",
+    help: "Enter your Lenovo Support Warranty API ClientId token.",
+  },
+  hp: {
+    fields: [
+      { key: "apiKey", label: "HP Warranty API key", placeholder: "API key" },
+      { key: "countryCode", label: "Country code", placeholder: "US" },
+    ],
+    secretLabel: "HP API secret",
+    help: "Configure your HP Product Warranty API key, secret, and 2-letter ISO country code.",
+  },
+};
+
+function WarrantyIntegrationsSection({
+  providers,
+  onSave,
+}: {
+  providers: readonly WarrantyRow[];
+  onSave: (
+    provider: WarrantyProvider,
+    enabled: boolean,
+    fields: Record<string, string>,
+    secret?: string,
+  ) => Promise<void>;
+}) {
+  const [selected, setSelected] = useState<WarrantyProvider>("dell");
+  const current = providers.find((p) => p.provider === selected) ?? providers[0];
+  const meta = current ? WARRANTY_META[current.provider] : null;
+  const [enabled, setEnabled] = useState(current?.enabled ?? false);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [secret, setSecret] = useState("");
+  const [formKey, setFormKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const fieldsSig = current ? JSON.stringify(current.fields) : "";
+  useEffect(() => {
+    if (!current || !meta) return;
+    setEnabled(current.enabled);
+    setFields(Object.fromEntries(meta.fields.map((f) => [f.key, current.fields[f.key] ?? ""])));
+    setSecret("");
+    setError(null);
+    setNotice(null);
+    setFormKey((k) => k + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.provider, current?.enabled, current?.updatedAt, fieldsSig]);
+
+  if (!current || !meta) return null;
+
+  return (
+    <Section title="Warranty lookup APIs">
+      <Picker
+        selectedValue={current.provider}
+        onValueChange={(v) => setSelected(String(v) as WarrantyProvider)}
+      >
+        {providers.map((item) => (
+          <Picker.Item
+            key={item.provider}
+            label={item.enabled ? `${item.label} · Enabled` : item.label}
+            value={item.provider}
+          />
+        ))}
+      </Picker>
+      <Switch label={`Enable ${current.label}`} value={enabled} onValueChange={setEnabled} />
+      {meta.fields.map((f) => (
+        <Field
+          key={`${current.provider}-${f.key}-${formKey}`}
+          label={f.label}
+          placeholder={f.placeholder}
+          defaultValue={fields[f.key] ?? ""}
+          autoCapitalize={f.key === "countryCode" ? "characters" : "none"}
+          autoCorrect={false}
+          onChangeText={(text) => setFields((prev) => ({ ...prev, [f.key]: text }))}
+        />
+      ))}
+      <Field
+        key={`${current.provider}-secret-${formKey}`}
+        placeholder={
+          current.secretConfigured
+            ? current.secretLast4
+              ? `${meta.secretLabel} (…${current.secretLast4})`
+              : `${meta.secretLabel} (saved)`
+            : meta.secretLabel
+        }
+        secureTextEntry
+        autoCapitalize="none"
+        autoCorrect={false}
+        onChangeText={setSecret}
+      />
+      <ActionRow
+        label={busy ? "Saving…" : `Save ${current.label} warranty`}
+        disabled={busy}
+        onPress={() =>
+          void (async () => {
+            setBusy(true);
+            setError(null);
+            setNotice(null);
+            try {
+              const cleaned = Object.fromEntries(
+                Object.entries(fields).map(([k, v]) => [k, v.trim()]),
+              );
+              await onSave(current.provider, enabled, cleaned, secret.trim() || undefined);
+              setSecret("");
+              setFormKey((k) => k + 1);
+              setNotice(`${current.label} warranty saved.`);
+            } catch (caught) {
+              setError(errorMessage(caught));
+            } finally {
+              setBusy(false);
+            }
+          })()
+        }
+      />
+      <SectionFooter>
+        <Note tone={error ? "danger" : "secondary"}>
+          {error ?? current.problem ?? notice ?? meta.help}
+        </Note>
+      </SectionFooter>
+    </Section>
+  );
+}
+
 export default function AdminIntegrationsScreen() {
   const session = useSession();
   const discovery = useLive(api.discovery.getSettings, {});
   const deviceSources = useLive(api.deviceSources.getSettings, {});
   const networkScanner = useLive(api.networkScanners.getSettings, {});
   const ticketing = useLive(api.support.listProviderSettings, {});
+  const warranty = useLive(api.warranty.getSettings, {});
 
   const updateIntune = useMutation(api.discovery.updateIntune);
   const updateDatto = useMutation(api.discovery.updateDatto);
@@ -619,6 +800,7 @@ export default function AdminIntegrationsScreen() {
   const saveTicketing = useMutation(api.support.saveProviderSettings);
   const testTicketing = useAction(api.support.testProviderConnection);
   const syncTicketing = useMutation(api.support.syncProviderNow);
+  const saveWarranty = useMutation(api.warranty.saveSettings);
 
   const [intuneOn, setIntuneOn] = useState(false);
   const [intuneCustom, setIntuneCustom] = useState(false);
@@ -825,11 +1007,24 @@ export default function AdminIntegrationsScreen() {
             onToggle={async (next) => {
               await setNetworkEnabled({ enabled: next });
             }}
-            onCreate={async (name, subnets) =>
-              await createNetworkScanner({ name, ...(subnets.length > 0 ? { subnets } : {}) })
+            onCreate={async (name, subnets, locationId) =>
+              await createNetworkScanner({
+                name,
+                ...(locationId ? { locationId } : {}),
+                ...(subnets.length > 0 ? { subnets } : {}),
+              })
             }
             onRevoke={async (scannerId) => {
               await revokeNetworkScanner({ scannerId });
+            }}
+          />
+        ) : null}
+
+        {warranty.status === "ready" ? (
+          <WarrantyIntegrationsSection
+            providers={warranty.data.providers}
+            onSave={async (provider, enabled, fields, secret) => {
+              await saveWarranty({ provider, enabled, fields, secret });
             }}
           />
         ) : null}

@@ -1,11 +1,12 @@
 import { api } from "@itam/convex/api";
-import { AI_PROVIDERS, AI_PROVIDER_LABELS, DEFAULT_AI_MODELS, type AiProvider } from "@itam/shared";
-import { Picker, Switch } from "@expo/ui";
+import { AI_MODEL_SUGGESTIONS, AI_PROVIDERS, AI_PROVIDER_LABELS, DEFAULT_AI_MODELS, type AiProvider } from "@itam/shared";
+import { Picker, Row, Switch } from "@expo/ui";
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert } from "react-native";
 import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, Loading, Message, Note, RouteError, Section, SectionFooter } from "~/components/ui";
 import { errorMessage, useAction, useLive, useMutation } from "~/lib/data";
+import { whole } from "~/lib/format";
 
 export { RouteError as ErrorBoundary };
 
@@ -31,6 +32,8 @@ export default function AdminAiScreen() {
   const [provider, setProvider] = useState<AiProvider>("anthropic");
   const [model, setModel] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [inputRate, setInputRate] = useState("");
+  const [outputRate, setOutputRate] = useState("");
   const [formKey, setFormKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -55,6 +58,8 @@ export default function AdminAiScreen() {
     setProjectPlanning(row.projectPlanning);
     setProvider(row.provider);
     setModel(row.model ?? "");
+    setInputRate(row.askRates ? String(row.askRates.input) : "");
+    setOutputRate(row.askRates ? String(row.askRates.output) : "");
     setApiKey("");
     setFormKey((k) => k + 1);
   }, [settings.status, updatedAt]);
@@ -89,6 +94,17 @@ export default function AdminAiScreen() {
     setBusy(true);
     setError(null);
     setNotice(null);
+    let parsedRates: { input: number; output: number } | null = null;
+    if (inputRate.trim() || outputRate.trim()) {
+      const inp = Number(inputRate.trim());
+      const out = Number(outputRate.trim());
+      if (!Number.isFinite(inp) || inp < 0 || !Number.isFinite(out) || out < 0) {
+        setError("Enter non-negative dollar rates per 1M input and output tokens, or clear both.");
+        setBusy(false);
+        return;
+      }
+      parsedRates = { input: inp, output: out };
+    }
     try {
       await save({
         invoiceReading,
@@ -103,6 +119,7 @@ export default function AdminAiScreen() {
         projectPlanning,
         askNidus,
         askNidusActions: askNidus ? askNidusActions : false,
+        askRates: parsedRates,
         provider,
         model: model.trim() || null,
         ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
@@ -224,6 +241,24 @@ export default function AdminAiScreen() {
               <Picker.Item key={value} label={AI_PROVIDER_LABELS[value]} value={value} />
             ))}
           </Picker>
+          <Picker
+            selectedValue={
+              AI_MODEL_SUGGESTIONS[provider].some((m) => m === model.trim())
+                ? model.trim()
+                : ""
+            }
+            onValueChange={(value) => {
+              const v = String(value);
+              if (!v) return;
+              setModel(v);
+              setFormKey((k) => k + 1);
+            }}
+          >
+            <Picker.Item label={`Suggested model (${DEFAULT_AI_MODELS[provider]})`} value="" />
+            {AI_MODEL_SUGGESTIONS[provider].map((m) => (
+              <Picker.Item key={m} label={m} value={m} />
+            ))}
+          </Picker>
           <Field
             key={`model-${formKey}`}
             label="Model"
@@ -251,6 +286,39 @@ export default function AdminAiScreen() {
               }`}
             </Note>
           </SectionFooter>
+        </Section>
+
+        <Section title="GUS usage & token rates">
+          <InfoRow label="GUS requests" value={whole(row.askUsage?.requests ?? 0)} />
+          <InfoRow label="Input tokens" value={whole(row.askUsage?.input ?? 0)} />
+          <InfoRow label="Output tokens" value={whole(row.askUsage?.output ?? 0)} />
+          {row.askUsage && row.askRates ? (
+            <InfoRow
+              label="Estimated spend"
+              value={`$${(
+                (row.askUsage.input / 1_000_000) * row.askRates.input +
+                (row.askUsage.output / 1_000_000) * row.askRates.output
+              ).toFixed(2)}`}
+            />
+          ) : null}
+          <Row spacing={8} alignment="center">
+            <Field
+              key={`inr-${formKey}`}
+              label="Input $/1M"
+              placeholder="Optional"
+              defaultValue={inputRate}
+              keyboardType="decimal-pad"
+              onChangeText={setInputRate}
+            />
+            <Field
+              key={`outr-${formKey}`}
+              label="Output $/1M"
+              placeholder="Optional"
+              defaultValue={outputRate}
+              keyboardType="decimal-pad"
+              onChangeText={setOutputRate}
+            />
+          </Row>
         </Section>
 
         <Section>

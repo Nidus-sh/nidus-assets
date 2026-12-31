@@ -321,4 +321,24 @@ describe("tenant catalog", () => {
     expect(audits.some((event) => event.action === "custody.assigned")).toBe(true);
     expect(audits.some((event) => event.action === "stock.moved")).toBe(false);
   });
+
+  test("archives an empty category even when 55+ active stock items exist in other categories", async () => {
+    const { admin } = await boot();
+    const busyCat = await admin.mutation(api.categories.create, { name: "Cables", kind: "stock" });
+    const emptyCat = await admin.mutation(api.categories.create, { name: "Unused Category", kind: "stock" });
+    for (let i = 0; i < 55; i += 1) {
+      await admin.mutation(api.stock.create, {
+        sku: `CBL-${i}`,
+        name: `Cable ${i}`,
+        categoryId: busyCat.categoryId,
+      });
+    }
+    await expect(
+      admin.mutation(api.categories.archive, { categoryId: busyCat.categoryId }),
+    ).rejects.toThrow(/Archive or move the stock items in this category first/);
+
+    await admin.mutation(api.categories.archive, { categoryId: emptyCat.categoryId });
+    const cats = await admin.query(api.categories.list, {});
+    expect(cats.categories.some((c) => c.id === emptyCat.categoryId)).toBe(false);
+  });
 });

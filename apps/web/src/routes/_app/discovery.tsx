@@ -464,19 +464,26 @@ function Tip({ label, children, disabled }: { label: string; children: ReactNode
   return (
     // Own provider: the sidebar's provider opens the next tooltip instantly after one closes.
     <TooltipProvider delayDuration={TIP_DELAY_MS} skipDelayDuration={0}>
-      <Tooltip open={open} onOpenChange={(next) => setOpen(next && hovering.current)}>
+      <Tooltip open={open} onOpenChange={(next) => setOpen(next && (hovering.current || Boolean(disabled)))}>
         <TooltipTrigger
           asChild
-          onPointerEnter={() => {
-            hovering.current = true;
+          onPointerEnter={(event) => {
+            if (event.pointerType === "mouse") hovering.current = true;
           }}
-          onPointerLeave={() => {
-            hovering.current = false;
-            setOpen(false);
+          onPointerLeave={(event) => {
+            if (event.pointerType === "mouse") {
+              hovering.current = false;
+              setOpen(false);
+            }
           }}
         >
           {disabled ? (
-            <span className="inline-flex" aria-label={label}>
+            <span
+              className="inline-flex"
+              aria-label={label}
+              title={label}
+              onClick={() => setOpen((prev) => !prev)}
+            >
               {children}
             </span>
           ) : (

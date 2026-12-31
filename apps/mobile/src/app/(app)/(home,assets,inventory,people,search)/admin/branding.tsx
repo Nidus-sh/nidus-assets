@@ -1,5 +1,7 @@
 import { api } from "@itam/convex/api";
-import { RNHostView } from "@expo/ui";
+import { checkFaviconFile } from "@itam/shared";
+import { RNHostView, Switch } from "@expo/ui";
+import * as DocumentPicker from "expo-document-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { Stack } from "expo-router";
@@ -28,6 +30,9 @@ export default function AdminBrandingScreen() {
   const setLogo = useMutation(api.tenants.setLogo);
   const removeLogo = useMutation(api.tenants.removeLogo);
   const setLogoBackground = useMutation(api.tenants.setLogoBackground);
+  const setFavicon = useMutation(api.tenants.setFavicon);
+  const removeFavicon = useMutation(api.tenants.removeFavicon);
+  const setFaviconOptions = useMutation(api.tenants.setFaviconOptions);
 
   const [name, setName] = useState(company?.name ?? "");
   const [brandName, setBrandName] = useState(company?.brandName ?? "");
@@ -82,6 +87,30 @@ export default function AdminBrandingScreen() {
       const storageId = await uploadToSignedUrl(uploadUrl, saved.uri, "image/png");
       await setLogo({ storageId });
     }, "Logo saved.");
+  }
+
+  async function pickFavicon() {
+    const picked = await DocumentPicker.getDocumentAsync({
+      type: ["image/png", "image/svg+xml", "image/x-icon", "image/vnd.microsoft.icon"],
+      copyToCacheDirectory: true,
+    });
+    if (picked.canceled || !picked.assets[0]) return;
+    const file = picked.assets[0];
+    const checked = checkFaviconFile({
+      name: file.name,
+      contentType: file.mimeType,
+      size: file.size ?? 0,
+    });
+    if (!checked.ok) {
+      setError(checked.message);
+      return;
+    }
+    await act(async () => {
+      const uploadUrl = await generateLogoUploadUrl({});
+      const storageId = await uploadToSignedUrl(uploadUrl, file.uri, checked.contentType);
+      const res = await setFavicon({ storageId });
+      if (!res.ok) throw new Error(res.message);
+    }, "Favicon saved.");
   }
 
   const swatches = (hexes: string[], selected: string, pick: (hex: string) => void) => (
@@ -223,6 +252,73 @@ export default function AdminBrandingScreen() {
               />
             </>
           ) : null}
+        </Section>
+
+        <Section title="Browser tab icon (favicon)">
+          <ActionRow
+            icon="upload"
+            label={company?.faviconUrl ? "Replace favicon (PNG, SVG, or ICO)" : "Upload favicon (PNG, SVG, or ICO)"}
+            disabled={busy}
+            onPress={() => void pickFavicon()}
+          />
+          <Switch
+            label="Use company logo when no favicon is uploaded"
+            value={company?.faviconUseLogo !== false}
+            onValueChange={(useLogo) =>
+              void act(
+                () =>
+                  setFaviconOptions({
+                    backgroundColor: company?.faviconBackgroundColor ?? null,
+                    useLogo,
+                  }),
+                "Favicon preference saved.",
+              )
+            }
+          />
+          <ActionRow
+            label="Favicon background"
+            disabled={busy}
+            onPress={() =>
+              Alert.alert("Favicon background", "Choose the background fill behind the browser tab icon.", [
+                {
+                  text: "Transparent",
+                  onPress: () =>
+                    void act(
+                      () => setFaviconOptions({ backgroundColor: null, useLogo: company?.faviconUseLogo !== false }),
+                      "Saved.",
+                    ),
+                },
+                {
+                  text: "White",
+                  onPress: () =>
+                    void act(
+                      () => setFaviconOptions({ backgroundColor: "#ffffff", useLogo: company?.faviconUseLogo !== false }),
+                      "Saved.",
+                    ),
+                },
+                {
+                  text: "Primary color",
+                  onPress: () =>
+                    void act(
+                      () => setFaviconOptions({ backgroundColor: primary, useLogo: company?.faviconUseLogo !== false }),
+                      "Saved.",
+                    ),
+                },
+                { text: "Cancel", style: "cancel" },
+              ])
+            }
+          />
+          {company?.faviconUrl ? (
+            <ActionRow
+              label="Remove uploaded favicon"
+              destructive
+              disabled={busy}
+              onPress={() => void act(() => removeFavicon({}), "Favicon removed.")}
+            />
+          ) : null}
+          <SectionFooter>
+            <Note>PNG, SVG, or ICO up to 256 KB. Shown on web browser tabs and bookmarks.</Note>
+          </SectionFooter>
         </Section>
       </FormScreen>
     </>

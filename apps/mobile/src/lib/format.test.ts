@@ -4,6 +4,7 @@ import {
   dayString,
   formatDay,
   formatMoney,
+  formatUtcDate,
   localDayFromUtc,
   minorToInput,
   parseDay,
@@ -60,5 +61,13 @@ describe("format helpers", () => {
     expect(range.from).toMatch(/^\d{4}-\d{2}-01$/);
     expect(range.to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(range.label.length).toBeGreaterThan(0);
+  });
+
+  it("formats UTC-midnight timestamps without shifting a day in western time zones", () => {
+    const utcMs = Date.UTC(2026, 11, 31);
+    expect(formatUtcDate(utcMs)).toBe(formatDay("2026-12-31"));
+    expect(formatUtcDate(null)).toBe("—");
+    expect(formatUtcDate(undefined)).toBe("—");
+    expect(formatUtcDate(0)).toBe("—");
   });
 });

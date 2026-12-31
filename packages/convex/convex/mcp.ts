@@ -42,7 +42,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { createAssetAs, updateAssetAs, type CreateAssetArgs, type UpdateAssetArgs } from "./assets";
 import { assignAsset } from "./custody";
-import { grantsForUser } from "./lib/access";
+import { grantsForUser, passwordChangeRequired } from "./lib/access";
 import { findAssetByTag } from "./lib/assetTags";
 import { holderLabel } from "./lib/assignees";
 import { matchAskField } from "./lib/askMatch";
@@ -345,26 +345,30 @@ export const callRead = internalQuery({
       if (!user || user.tenantId !== tenantId || user.isArchived || !user.accountEnabled) {
         throw itamError("UNAUTHENTICATED", "User account is no longer active.");
       }
+      if (await passwordChangeRequired(ctx, user)) {
+        throw itamError("PASSWORD_CHANGE_REQUIRED", "Choose a new password before continuing.");
+      }
       const { permissions } = await grantsForUser(ctx, user);
       scope = await loadLocationScope(ctx, { user, permissions });
     }
 
     if (toolName === "nidus_overview") {
-      const locations = scopes.includes("assets.read")
+      const rawLocations = scopes.includes("assets.read")
         ? await ctx.db.query("locations").withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false)).take(200)
         : [];
+      const locations = rawLocations.filter((l) => inScope(scope, l._id));
       const categories = scopes.includes("assets.read")
         ? await ctx.db.query("categories").withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false)).take(200)
         : [];
       const assetsCount = scopes.includes("assets.read")
-        ? (await ctx.db.query("assets").withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false)).take(MAX_SCAN)).length
+        ? (await ctx.db.query("assets").withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false)).take(MAX_SCAN)).filter((a) => inScope(scope, a.locationId)).length
         : null;
       const projectsCount =
         scopes.includes("projects.read") && hasFeature(modules, "projects")
-          ? (await ctx.db.query("projects").withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false)).take(500)).length
+          ? (await ctx.db.query("projects").withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false)).take(500)).filter((p) => projectInScope(scope, p)).length
           : null;
       const stockCount =
-        scopes.includes("inventory.read") && hasFeature(modules, "inventory")
+        scopes.includes("inventory.read") && hasFeature(modules, "inventory") && scope.all
           ? (await ctx.db.query("stockItems").withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false)).take(500)).length
           : null;
       return {
@@ -520,7 +524,7 @@ export const callRead = internalQuery({
         .take(MAX_SCAN);
 
       const catCache = new Map<Id<"categories">, string>();
-      const locCache = new Map<Id<"locations">, string>();
+      const locCache = new Map<Id<"locations">, { name: string; full: string }>();
       const projCache = new Map<Id<"projects">, string>();
       const projectsOn = hasFeature(modules, "projects");
 
@@ -540,21 +544,23 @@ export const callRead = internalQuery({
         }
         if (categoryFilter && !matchAskField(catName, categoryFilter)) continue;
 
-        let locName = "";
+        let locInfo: { name: string; full: string } | null = null;
         if (asset.locationId) {
-          const cached = locCache.get(asset.locationId);
-          if (cached !== undefined) locName = cached;
-          else {
+          locInfo = locCache.get(asset.locationId) ?? null;
+          if (!locInfo) {
             const l = await ctx.db.get(asset.locationId);
-            locName = l ? `${l.name} ${l.path}` : "";
-            locCache.set(asset.locationId, locName);
+            locInfo = l ? { name: l.name, full: `${l.name} ${l.path}` } : { name: "", full: "" };
+            locCache.set(asset.locationId, locInfo);
           }
         }
-        if (locationFilter && !matchAskField(locName, locationFilter, "location")) continue;
+        if (locationFilter && !matchAskField(locInfo?.full ?? "", locationFilter, "location")) continue;
 
-        const holder = await holderLabel(ctx, tenantId, asset.assigneeId, asset.assigneePersonId, asset.assigneeLocationId);
-        const holderName = holder?.name ?? "";
-        if (holderFilter && !matchAskField(holderName, holderFilter, "holder")) continue;
+        let holderName = "";
+        if (holderFilter) {
+          const holder = await holderLabel(ctx, tenantId, asset.assigneeId, asset.assigneePersonId, asset.assigneeLocationId);
+          holderName = holder?.name ?? "";
+          if (!matchAskField(holderName, holderFilter, "holder")) continue;
+        }
 
         let linkedProjects = "";
         if (projectsOn && (projectFilter || q)) {
@@ -586,6 +592,11 @@ export const callRead = internalQuery({
         );
         if (!score) continue;
 
+        if (!holderFilter) {
+          const holder = await holderLabel(ctx, tenantId, asset.assigneeId, asset.assigneePersonId, asset.assigneeLocationId);
+          holderName = holder?.name ?? "";
+        }
+
         matched.push({
           score,
           item: {
@@ -596,7 +607,7 @@ export const callRead = internalQuery({
             category: catName || null,
             make: asset.make ?? null,
             model: asset.model ?? null,
-            location: asset.locationId ? (await ctx.db.get(asset.locationId))?.name ?? null : null,
+            location: locInfo?.name || null,
             holder: holderName || null,
             warrantyExpires: wDay,
             purchaseCost: asset.purchaseCostMinor != null && asset.purchaseCurrency ? formatMinor(asset.purchaseCostMinor, asset.purchaseCurrency) : null,
@@ -694,14 +705,16 @@ export const callRead = internalQuery({
             notes: t.notes ?? null,
           }))
         : [];
-      const assetLinks = await ctx.db
-        .query("projectLinks")
-        .withIndex("by_project_and_kind", (qr) => qr.eq("projectId", p._id).eq("kind", "asset"))
-        .take(100);
+      const assetLinks = scopes.includes("assets.read")
+        ? await ctx.db
+            .query("projectLinks")
+            .withIndex("by_project_and_kind", (qr) => qr.eq("projectId", p._id).eq("kind", "asset"))
+            .take(100)
+        : [];
       const assets = [];
       for (const link of assetLinks) {
         const a = await ctx.db.get(link.targetId as Id<"assets">);
-        if (a && a.tenantId === tenantId) {
+        if (a && a.tenantId === tenantId && inScope(scope, a.locationId)) {
           assets.push({ id: a._id, assetTag: a.assetTag, name: a.name, status: a.status, role: link.assetRole ?? "other" });
         }
       }
@@ -844,6 +857,7 @@ export const callRead = internalQuery({
     }
 
     if (toolName === "search_contracts") {
+      if (!scope.all) throw itamError("FORBIDDEN", "Contract lookup requires company-wide access.");
       const q = str(args.query);
       const stateFilter = str(args.state);
       const limit = clampLimit(args.limit);
@@ -987,6 +1001,9 @@ export const callWrite = internalMutation({
     if (!user || user.tenantId !== tenantId || user.isArchived || !user.accountEnabled) {
       throw itamError("FORBIDDEN", "User account no longer has access.");
     }
+    if (await passwordChangeRequired(ctx, user)) {
+      throw itamError("PASSWORD_CHANGE_REQUIRED", "Choose a new password before continuing.");
+    }
     const { permissions } = await grantsForUser(ctx, user);
     const needed = TOOL_PERMISSION[toolName] ?? "admin.access";
     if ((requireAdmin && !permissions.includes("admin.access")) || !permissions.includes(needed)) {
@@ -1061,9 +1078,13 @@ export const callWrite = internalMutation({
 
     if (toolName === "assign_asset") {
       const asset = await resolveAsset(ctx, tenantId, args);
+      if (!inScope(scope, asset.locationId)) throw itamError("NOT_FOUND", "Asset was not found.");
       const locationRef = optStr(args.assigneeLocation);
       if (locationRef) {
         if (asset.isArchived) throw itamError("BAD_REQUEST", "Archived assets cannot be assigned.");
+        if (asset.status === "retired" || asset.status === "lost" || asset.status === "in_repair") {
+          throw itamError("BAD_REQUEST", `Assets marked ${asset.status.replace("_", " ")} cannot be assigned.`);
+        }
         if (asset.assigneeId || asset.assigneePersonId || asset.assigneeLocationId) {
           throw itamError("BAD_REQUEST", "Return the asset before assigning it again.");
         }
@@ -1071,7 +1092,9 @@ export const callWrite = internalMutation({
           throw itamError("BAD_REQUEST", "This asset is held for a scheduled checkout. Cancel or hand over that checkout first.");
         }
         const locId = (await resolveLocation(ctx, tenantId, locationRef, true))!;
+        if (!inScope(scope, locId)) throw itamError("FORBIDDEN", "Choose a location you can work in.");
         const loc = (await ctx.db.get(locId))!;
+        if (loc.isArchived) throw itamError("BAD_REQUEST", "That location is archived.");
         const now = Date.now();
         const assignmentId = await ctx.db.insert("custodyAssignments", {
           tenantId,
@@ -1086,6 +1109,17 @@ export const callWrite = internalMutation({
           ...(optStr(args.notes) ? { notes: optStr(args.notes)!.slice(0, 400) } : {}),
         });
         await ctx.db.patch(asset._id, { assigneeLocationId: locId, locationId: locId, status: "assigned", updatedAt: now });
+        if (asset.locationId !== locId) {
+          await ctx.db.insert("assetTransfers", {
+            tenantId,
+            assetId: asset._id,
+            toLocationId: locId,
+            actorUserId: user._id,
+            createdAt: now,
+            ...(asset.locationId ? { fromLocationId: asset.locationId } : {}),
+            note: "Assigned to this location",
+          });
+        }
         await writeAudit(ctx, {
           tenantId,
           actorUserId: user._id,
@@ -1126,6 +1160,9 @@ export const callWrite = internalMutation({
         .first();
       if (!active) throw itamError("BAD_REQUEST", "This asset has no active assignment.");
       const locId = await resolveLocation(ctx, tenantId, optStr(args.location));
+      if (locId && !inScope(scope, locId)) {
+        throw itamError("FORBIDDEN", "Destination location is outside the locations you can work in.");
+      }
       const cond = optStr(args.returnCondition) as AssetCondition | undefined;
       const now = Date.now();
       await ctx.db.patch(active._id, {
@@ -1151,6 +1188,17 @@ export const callWrite = internalMutation({
         ...(cond ? { condition: cond } : {}),
         ...(locId ? { locationId: locId } : {}),
       });
+      if (locId && asset.locationId !== locId) {
+        await ctx.db.insert("assetTransfers", {
+          tenantId,
+          assetId: asset._id,
+          toLocationId: locId,
+          actorUserId: user._id,
+          createdAt: now,
+          ...(asset.locationId ? { fromLocationId: asset.locationId } : {}),
+          note: "Returned with the asset",
+        });
+      }
       await writeAudit(ctx, {
         tenantId,
         actorUserId: user._id,
@@ -1189,9 +1237,15 @@ export const callWrite = internalMutation({
         for (const locRef of args.locations) {
           if (typeof locRef === "string" && locRef.trim()) {
             const locId = await resolveLocation(ctx, tenantId, locRef, true);
-            if (locId && !locationIds.includes(locId)) locationIds.push(locId);
+            if (locId && !locationIds.includes(locId)) {
+              if (!inScope(scope, locId)) throw itamError("FORBIDDEN", "Choose locations you can work in.");
+              locationIds.push(locId);
+            }
           }
         }
+      }
+      if (!scope.all && !locationIds.some((id) => scope.ids.has(id))) {
+        throw itamError("FORBIDDEN", "Add at least one of your locations to the project.");
       }
       let ownerUserId: Id<"users"> | undefined;
       if (optStr(args.owner)) {
@@ -1239,6 +1293,7 @@ export const callWrite = internalMutation({
         code: optStr(args.code),
         name: optStr(args.projectName),
       });
+      if (!projectInScope(scope, p)) throw itamError("NOT_FOUND", "Project was not found.");
       const name = optStr(args.name)?.slice(0, PROJECT_NAME_MAX) ?? p.name;
       const description = args.description !== undefined ? optStr(args.description)?.slice(0, PROJECT_DESCRIPTION_MAX) : p.description;
       const status = (optStr(args.status) ?? p.status) as ProjectStatus;
@@ -1284,6 +1339,7 @@ export const callWrite = internalMutation({
 
     if (toolName === "add_project_task") {
       const p = await resolveProject(ctx, tenantId, { projectId: optStr(args.projectId), name: optStr(args.project) });
+      if (!projectInScope(scope, p)) throw itamError("NOT_FOUND", "Project was not found.");
       const title = str(args.title).slice(0, TASK_TITLE_MAX);
       if (!title) throw itamError("BAD_REQUEST", "Task title is required.");
       const dueDay = optStr(args.dueDay);
@@ -1323,6 +1379,10 @@ export const callWrite = internalMutation({
       const taskId = ctx.db.normalizeId("projectTasks", str(args.taskId));
       const task = taskId ? await ctx.db.get(taskId) : null;
       if (!task || task.tenantId !== tenantId) throw itamError("NOT_FOUND", "Task was not found.");
+      const project = await ctx.db.get(task.projectId);
+      if (!project || project.tenantId !== tenantId || !projectInScope(scope, project)) {
+        throw itamError("NOT_FOUND", "Task was not found.");
+      }
       const done = optBool(args.done) ?? true;
       const now = Date.now();
       await ctx.db.patch(task._id, {
@@ -1344,7 +1404,9 @@ export const callWrite = internalMutation({
 
     if (toolName === "link_asset_to_project") {
       const p = await resolveProject(ctx, tenantId, { projectId: optStr(args.projectId), name: optStr(args.project) });
+      if (!projectInScope(scope, p)) throw itamError("NOT_FOUND", "Project was not found.");
       const asset = await resolveAsset(ctx, tenantId, args);
+      if (!inScope(scope, asset.locationId)) throw itamError("NOT_FOUND", "Asset was not found.");
       const role = (optStr(args.role) ?? "deployed") as ProjectAssetRole;
       const existing = await ctx.db
         .query("projectLinks")
@@ -1405,6 +1467,9 @@ export const callWrite = internalMutation({
 
     if (toolName === "open_repair") {
       const asset = await resolveAsset(ctx, tenantId, args);
+      if (asset.isArchived || !inScope(scope, asset.locationId)) {
+        throw itamError("NOT_FOUND", "Asset was not found.");
+      }
       const title = str(args.title).slice(0, 160);
       if (!title) throw itamError("BAD_REQUEST", "Repair title is required.");
       if (asset.status === "retired") throw itamError("BAD_REQUEST", "This asset is retired.");
@@ -1454,6 +1519,9 @@ export const callWrite = internalMutation({
       const moneyErr = validateMoney(costMinor, currency);
       if (moneyErr) throw itamError("BAD_REQUEST", moneyErr);
       const asset = await ctx.db.get(record.assetId);
+      if (!asset || asset.tenantId !== tenantId || !inScope(scope, asset.locationId)) {
+        throw itamError("NOT_FOUND", "Maintenance record was not found.");
+      }
       const now = Date.now();
       await ctx.db.patch(record._id, {
         status: outcome,
@@ -1477,6 +1545,7 @@ export const callWrite = internalMutation({
     }
 
     if (toolName === "create_contract") {
+      if (!scope.all) throw itamError("FORBIDDEN", "Creating contracts requires access to all locations.");
       const name = str(args.name).slice(0, LICENSE_NAME_MAX);
       if (!name) throw itamError("BAD_REQUEST", "Contract name is required.");
       const kind = str(args.kind) as Doc<"contracts">["kind"];

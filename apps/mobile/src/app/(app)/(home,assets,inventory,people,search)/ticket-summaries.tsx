@@ -293,6 +293,26 @@ function TicketSummariesBody({
           </SectionFooter>
         </Section>
 
+        {s.recentRuns.length > 1 ? (
+          <Section title="Recent summaries">
+            <Picker
+              selectedValue={effectiveRunId ?? ""}
+              onValueChange={(value) => {
+                setSelectedRunId(value as Id<"ticketSummaryRuns">);
+                setNotesDirty(false);
+              }}
+            >
+              {s.recentRuns.map((r) => (
+                <Picker.Item
+                  key={r.id}
+                  label={`${(TICKET_SUMMARY_WINDOW_LABELS as Record<number, string>)[r.windowDays] ?? `${r.windowDays} days`} · ${formatDateTime(r.createdAt)}`}
+                  value={r.id}
+                />
+              ))}
+            </Picker>
+          </Section>
+        ) : null}
+
         {run?.status === "failed" ? (
           <Section title="Provider error">
             <ErrorNote message={run.error ?? "The AI provider failed to return a summary. Your manual notes and ticket counts are intact."} />

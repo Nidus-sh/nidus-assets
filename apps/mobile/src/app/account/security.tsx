@@ -1,7 +1,9 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { Stack, useRouter } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
 import { Alert } from "react-native";
+import * as Auth from "~/lib/auth";
 import { useSession } from "~/lib/session";
 import { ActionRow, FormScreen, InfoRow, Loading, Message, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { useLive, useMutation, useRun } from "~/lib/data";
@@ -10,13 +12,31 @@ import { formatDate, formatDateTime, readableAction, relativeTime, whole } from 
 /** Password, email confirmation, two-step verification, passkeys, sessions and recent sign-in activity. */
 export default function SecurityScreen() {
   const router = useRouter();
-  const { access } = useSession();
+  const { access, backend, sessionToken } = useSession();
   const { run } = useRun();
   const security = useLive(api.account.getMySecurity, {});
   const activity = useLive(api.account.myRecentActivity, {});
   const requestVerification = useMutation(api.emails.requestEmailVerification);
   const removePasskey = useMutation(api.account.removePasskey);
   const signOutOthers = useMutation(api.account.signOutOtherSessions);
+  const [sessions, setSessions] = useState<Auth.ActiveSessionRow[] | null>(null);
+
+  const loadSessions = useCallback(async () => {
+    if (!sessionToken) return;
+    try {
+      const list = await Auth.listSessions(backend, sessionToken);
+      list.sort((a, b) =>
+        a.token === sessionToken ? -1 : b.token === sessionToken ? 1 : b.updatedAt - a.updatedAt,
+      );
+      setSessions(list);
+    } catch {
+      // Non-fatal if offline; bulk sign-out still renders below.
+    }
+  }, [backend, sessionToken]);
+
+  useEffect(() => {
+    void loadSessions();
+  }, [loadSessions]);
 
   if (security.status === "loading") return <Loading />;
   if (security.status === "error") return <Message icon="warning" title="Couldn't load" message={security.error} />;
@@ -98,7 +118,43 @@ export default function SecurityScreen() {
           </>
         ) : null}
 
-        <Section title="Sessions">
+        <Section title={sessions ? `Where you're signed in (${sessions.length})` : "Sessions"}>
+          {(sessions ?? []).map((row) => {
+            const isCurrent = row.token === sessionToken;
+            const label = Auth.describeSessionAgent(row.userAgent);
+            const subtitle = [
+              row.updatedAt ? `Active ${relativeTime(row.updatedAt)}` : null,
+              row.ipAddress,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <NavRow
+                key={row.id}
+                icon="computer"
+                title={label}
+                subtitle={subtitle || undefined}
+                value={isCurrent ? "This device" : "Sign out"}
+                onPress={
+                  isCurrent || !sessionToken
+                    ? undefined
+                    : () =>
+                        Alert.alert(`Sign out ${label}?`, row.ipAddress ?? undefined, [
+                          { text: "Cancel", style: "cancel" },
+                          {
+                            text: "Sign out",
+                            style: "destructive",
+                            onPress: () =>
+                              void run(async () => {
+                                await Auth.revokeSession(backend, sessionToken, row.token);
+                                await loadSessions();
+                              }),
+                          },
+                        ])
+                }
+              />
+            );
+          })}
           <ActionRow
             icon="signOut"
             label="Sign out other sessions"
@@ -112,6 +168,7 @@ export default function SecurityScreen() {
                   onPress: () =>
                     void run(async () => {
                       const result = await signOutOthers({});
+                      await loadSessions();
                       Alert.alert(
                         result.ended === 0 ? "You weren't signed in anywhere else." : `Signed out of ${whole(result.ended)} other session${result.ended === 1 ? "" : "s"}.`,
                       );

@@ -27,15 +27,18 @@ async function accessFor(ctx: Reader, kind: Kind) {
               ? ["people.read"]
               : ["assets.read", "inventory.read"],
         );
-  // Shared company-wide records (`stockItems`, `assetModels`) require unscoped access to edit (#66).
+  // Shared company-wide records (`stockItems`, `assetModels`, `categories`, `contracts`, `softwareLicenses`) require unscoped access to edit (#66).
   const canEdit = kind === "users" || kind === "directoryPeople"
     ? access.permissions.includes("admin.access")
     : kind === "stockItems"
       ? access.scope.all && access.permissions.includes("inventory.write")
       : kind === "assetModels"
         ? access.scope.all && access.permissions.includes("assets.write")
-        : access.permissions.includes("assets.write") ||
-          ((kind === "locations" || kind === "categories") && access.permissions.includes("inventory.write"));
+        : kind === "locations"
+          ? access.permissions.includes("assets.write") || access.permissions.includes("inventory.write")
+          : access.scope.all &&
+            (access.permissions.includes("assets.write") ||
+              (kind === "categories" && access.permissions.includes("inventory.write")));
   return { ...access, canEdit };
 }
 

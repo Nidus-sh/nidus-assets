@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import { StyleSheet, View } from "react-native";
 import AdminScreen from "~/app/(app)/(home,assets,inventory,people,search)/admin/index";
+import ApprovalsScreen from "~/app/(app)/(home,assets,inventory,people,search)/approvals";
 import AssetsScreen from "~/app/(app)/(home,assets,inventory,people,search)/assets";
 import CategoriesScreen from "~/app/(app)/(home,assets,inventory,people,search)/categories";
 import ContractsScreen from "~/app/(app)/(home,assets,inventory,people,search)/contracts";
@@ -9,13 +10,18 @@ import InboxScreen from "~/app/(app)/(home,assets,inventory,people,search)/inbox
 import InventoryScreen from "~/app/(app)/(home,assets,inventory,people,search)/inventory";
 import InventoryActivityScreen from "~/app/(app)/(home,assets,inventory,people,search)/inventory-activity";
 import InvoicesScreen from "~/app/(app)/(home,assets,inventory,people,search)/invoices";
+import LicensesScreen from "~/app/(app)/(home,assets,inventory,people,search)/licenses";
+import LifecycleScreen from "~/app/(app)/(home,assets,inventory,people,search)/lifecycle";
+import LoanersScreen from "~/app/(app)/(home,assets,inventory,people,search)/loaners";
 import LocationsScreen from "~/app/(app)/(home,assets,inventory,people,search)/locations";
 import MileageScreen from "~/app/(app)/(home,assets,inventory,people,search)/mileage";
 import PeopleScreen from "~/app/(app)/(home,assets,inventory,people,search)/people";
 import ProjectsScreen from "~/app/(app)/(home,assets,inventory,people,search)/projects";
 import ReceiptsScreen from "~/app/(app)/(home,assets,inventory,people,search)/receipts";
+import RepairsScreen from "~/app/(app)/(home,assets,inventory,people,search)/repairs";
 import SearchScreen from "~/app/(app)/(home,assets,inventory,people,search)/search";
 import SupportScreen from "~/app/(app)/(home,assets,inventory,people,search)/support";
+import VehiclesScreen from "~/app/(app)/(home,assets,inventory,people,search)/vehicles";
 import { useTheme } from "~/lib/theme";
 import { ListColumnProvider, type WideSection } from "~/lib/wide";
 
@@ -27,12 +33,18 @@ const LISTS: Record<string, ComponentType> = {
   inventory: InventoryScreen,
   people: PeopleScreen,
   receipts: ReceiptsScreen,
+  approvals: ApprovalsScreen,
+  loaners: LoanersScreen,
+  repairs: RepairsScreen,
+  lifecycle: LifecycleScreen,
   discovery: DiscoveryScreen,
   support: SupportScreen,
   projects: ProjectsScreen,
   mileage: MileageScreen,
+  vehicles: VehiclesScreen,
   locations: LocationsScreen,
   categories: CategoriesScreen,
+  licenses: LicensesScreen,
   invoices: InvoicesScreen,
   contracts: ContractsScreen,
   "inventory-activity": InventoryActivityScreen,
@@ -59,6 +71,7 @@ export function ListColumn({ section }: { section: WideSection }) {
 const FULL_WIDTH_ROOTS = new Set([
   "index",
   "my-equipment",
+  "ask",
   "counts",
   "time",
   "reports",
@@ -71,20 +84,27 @@ const SIDEBAR_ROOT_PATHS = new Set([
   "/",
   "/index",
   "/my-equipment",
+  "/ask",
   "/search",
   "/inbox",
   "/assets",
   "/inventory",
   "/people",
   "/receipts",
+  "/approvals",
+  "/loaners",
+  "/repairs",
+  "/lifecycle",
   "/counts",
   "/discovery",
   "/support",
   "/projects",
   "/mileage",
+  "/vehicles",
   "/time",
   "/locations",
   "/categories",
+  "/licenses",
   "/invoices",
   "/contracts",
   "/inventory-activity",
@@ -97,6 +117,7 @@ const SIDEBAR_ROOT_PATHS = new Set([
 /** Default native header titles for full-width sidebar roots so raw slugs never flash before mount. */
 export const SIDEBAR_ROOT_TITLES: Record<string, string> = {
   "my-equipment": "My equipment",
+  ask: "GUS",
   counts: "Count stock",
   time: "Time",
   reports: "Reports",

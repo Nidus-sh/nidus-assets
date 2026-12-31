@@ -1,12 +1,14 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { api } from "@itam/convex/api";
 import { type Href, usePathname, useRouter } from "expo-router";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BrandMark } from "./header";
 import { type IconKey } from "./icons";
 import { RNIcon } from "./rn-icon";
 import { TripAccessory } from "./trip-accessory";
+import { useLive } from "~/lib/data";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { useTheme, withAlpha } from "~/lib/theme";
@@ -53,8 +55,13 @@ export function WideShell({ badge, children }: { badge?: string; children: React
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const askStatus = useLive(
+    api.askData.status,
+    access?.status === "allowed" && (can("assets.read") || can("inventory.read") || can("projects.read")) ? {} : "skip",
+  );
   // The sidebar shows until the person hides it, and the choice is remembered.
   const [sidebarHidden, setSidebarHidden] = useState(false);
+  const locationScoped = Boolean(access && "locationScope" in access && access.locationScope);
   useEffect(() => {
     AsyncStorage.getItem(SIDEBAR_HIDDEN_KEY)
       .then((value) => setSidebarHidden(value === "1"))
@@ -83,6 +90,14 @@ export function WideShell({ badge, children }: { badge?: string; children: React
           href: routes.myEquipment,
           match: (p) => p.endsWith("/my-equipment"),
           visible: true,
+        },
+        {
+          id: "ask",
+          title: "GUS",
+          icon: "sparkles",
+          href: routes.ask,
+          match: (p) => p.endsWith("/ask"),
+          visible: Boolean(askStatus.data?.enabled) || can("admin.access"),
         },
         {
           id: "search",
@@ -150,6 +165,42 @@ export function WideShell({ badge, children }: { badge?: string; children: React
       title: "Work",
       items: [
         {
+          id: "approvals",
+          listRoute: "approvals",
+          title: "Approvals",
+          icon: "checkCircleOutline",
+          href: routes.approvals,
+          match: (p) => p.endsWith("/approvals"),
+          visible: has("approvals"),
+        },
+        {
+          id: "loaners",
+          listRoute: "loaners",
+          title: "Loaners",
+          icon: "hand",
+          href: routes.loaners,
+          match: (p) => p.includes("/loaner"),
+          visible: has("loaners") && can("assets.read"),
+        },
+        {
+          id: "repairs",
+          listRoute: "repairs",
+          title: "Repairs",
+          icon: "repair",
+          href: routes.repairs,
+          match: (p) => p.includes("/repair"),
+          visible: has("maintenance") && can("assets.read"),
+        },
+        {
+          id: "lifecycle",
+          listRoute: "lifecycle",
+          title: "Onboarding & offboarding",
+          icon: "checklist",
+          href: routes.lifecycle,
+          match: (p) => p.includes("/lifecycle"),
+          visible: has("lifecycle") && can("people.read"),
+        },
+        {
           id: "counts",
           title: "Count stock",
           icon: "number",
@@ -199,6 +250,15 @@ export function WideShell({ badge, children }: { badge?: string; children: React
           visible: has("mileage"),
         },
         {
+          id: "vehicles",
+          listRoute: "vehicles",
+          title: "Vehicles",
+          icon: "car",
+          href: routes.vehicles,
+          match: (p) => p.includes("/vehicle"),
+          visible: has("vehicles"),
+        },
+        {
           id: "time",
           title: "Time",
           icon: "clock",
@@ -228,6 +288,15 @@ export function WideShell({ badge, children }: { badge?: string; children: React
           href: routes.categories,
           match: (p) => p.includes("/categor"),
           visible: can("assets.read") || can("inventory.read"),
+        },
+        {
+          id: "licenses",
+          listRoute: "licenses",
+          title: "Licenses",
+          icon: "key",
+          href: routes.licenses,
+          match: (p) => p.includes("/license") || p.endsWith("/saas") || p.endsWith("/saas-savings"),
+          visible: has("licenses") && can("assets.read"),
         },
         {
           id: "invoices",
@@ -267,7 +336,7 @@ export function WideShell({ badge, children }: { badge?: string; children: React
           icon: "chart",
           href: routes.reports,
           match: (p) => p.endsWith("/reports"),
-          visible: can("reports.read"),
+          visible: can("reports.read") && !locationScoped,
         },
         {
           id: "exports",
@@ -275,7 +344,7 @@ export function WideShell({ badge, children }: { badge?: string; children: React
           icon: "download",
           href: routes.exports,
           match: (p) => p.endsWith("/exports"),
-          visible: has("exports") && (can("assets.read") || can("inventory.read") || can("support.read")),
+          visible: has("exports") && !locationScoped && (can("assets.read") || can("inventory.read") || can("support.read")),
         },
         {
           id: "imports",
@@ -343,17 +412,19 @@ export function WideShell({ badge, children }: { badge?: string; children: React
   }
 
   // ⌘1–⌘5, ⌘F and ⇧⌘S from a hardware keyboard.
+  const keyHandlerRef = useRef<(command: string) => void>(() => undefined);
+  keyHandlerRef.current = (command) => {
+    if (command === "scan") {
+      router.push(routes.scan);
+      return;
+    }
+    const item = entries.find((entry) => entry.id === command);
+    if (item?.visible) choose(item);
+  };
   useEffect(() => {
-    const subscription = addKeyCommandListener((command) => {
-      if (command === "scan") {
-        router.push(routes.scan);
-        return;
-      }
-      const item = groups.flatMap((group) => group.items).find((entry) => entry.id === command);
-      if (item?.visible) choose(item);
-    });
+    const subscription = addKeyCommandListener((command) => keyHandlerRef.current(command));
     return () => subscription?.remove();
-  });
+  }, []);
 
   const visibleGroups = groups
     .map((group) => ({ title: group.title, items: group.items.filter((item) => item.visible) }))

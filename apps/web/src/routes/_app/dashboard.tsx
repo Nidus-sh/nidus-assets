@@ -41,11 +41,10 @@ function DashboardPage() {
   );
   const loadSample = useMutation(api.alerts.loadSample);
 
-  // Wait for every query that inserts a section above the cards, so the
-  // dashboard appears in one step instead of pushing the cards down.
+  // Wait for pending acknowledgments above the cards, so the dashboard appears
+  // in one step instead of pushing the cards down.
   const sectionsLoading =
-    (access?.permissions.includes("acknowledgments.respond") === true && pending === undefined) ||
-    (access?.permissions.includes("notifications.read") === true && delivery === undefined);
+    access?.permissions.includes("acknowledgments.respond") === true && pending === undefined;
   if (!access || access.status !== "allowed" || !access.user || dashboard === undefined || sectionsLoading) {
     return <PageSkeleton variant="detail" label="Loading your dashboard…" />;
   }
@@ -265,18 +264,24 @@ function DashboardPage() {
               ) : (
                 <ul className="divide-y rounded-lg border bg-card text-card-foreground">
                   {dashboard.alertSummary.latest.map((alert) => (
-                    <li key={alert.id} className="flex items-center gap-3 px-4 py-3 text-sm">
-                      <span
-                        className={cn(
-                          "size-2 shrink-0 rounded-full",
-                          alert.severity === "urgent" ? "bg-destructive" : "bg-sky-500",
-                        )}
-                        aria-hidden
-                      />
-                      <span className="min-w-0 flex-1 truncate">{alert.title}</span>
-                      <ToneBadge tone={alert.severity === "urgent" ? "bad" : "info"}>
-                        {alert.severity === "urgent" ? "Urgent" : "Info"}
-                      </ToneBadge>
+                    <li key={alert.id}>
+                      <Link
+                        to="/inbox"
+                        className="flex items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      >
+                        <span
+                          className={cn(
+                            "size-2 shrink-0 rounded-full",
+                            alert.severity === "urgent" ? "bg-destructive" : "bg-sky-500",
+                          )}
+                          aria-hidden
+                        />
+                        <span className="min-w-0 flex-1 truncate">{alert.title}</span>
+                        <ToneBadge tone={alert.severity === "urgent" ? "bad" : "info"}>
+                          {alert.severity === "urgent" ? "Urgent" : "Info"}
+                        </ToneBadge>
+                        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                      </Link>
                     </li>
                   ))}
                 </ul>

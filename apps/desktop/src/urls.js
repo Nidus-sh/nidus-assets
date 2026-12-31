@@ -212,5 +212,28 @@ function isUpdateUrl(raw, override, devFiles) {
   return isGitHubReleaseUrl(raw) || isInstallerFileUrl(raw, override, devFiles);
 }
 
+/**
+ * Sanitizes a renderer-supplied notification path and resolves it strictly on
+ * a trusted Nidus app origin (falling back to `/inbox` for protocol-relative
+ * `//evil.com` or `/\evil.com` paths, and ignoring `data:` offline URLs).
+ * @param {unknown} rawPath
+ * @param {string} currentUrl
+ * @param {string | undefined} savedLastUrl
+ * @param {string | undefined} [override]
+ * @returns {string | null}
+ */
+function notificationUrl(rawPath, currentUrl, savedLastUrl, override) {
+  const pathStr = typeof rawPath === "string" ? rawPath : "";
+  const safePath =
+    pathStr.startsWith("/") && !pathStr.startsWith("//") && !pathStr.startsWith("/\\")
+      ? pathStr
+      : "/inbox";
+  const base = isAppUrl(currentUrl, override)
+    ? new URL(currentUrl).origin
+    : new URL(startUrl(savedLastUrl, override)).origin;
+  const resolved = new URL(safePath, base).toString();
+  return isAppUrl(resolved, override) ? resolved : null;
+}
+
 module.exports = {
-  marketingTarget, APEX, DEFAULT_START, GITHUB_REPO, isAppUrl, isGitHubReleaseUrl, isInstallerFileUrl, isUpdateUrl, isSignInUrl, staysInWindow, keepsNavigation, keepsRedirect, opensExternally, startUrl, worthRemembering };
+  marketingTarget, APEX, DEFAULT_START, GITHUB_REPO, isAppUrl, isGitHubReleaseUrl, isInstallerFileUrl, isUpdateUrl, isSignInUrl, staysInWindow, keepsNavigation, keepsRedirect, notificationUrl, opensExternally, startUrl, worthRemembering };

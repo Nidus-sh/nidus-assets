@@ -66,7 +66,7 @@ export function useListColumn() {
 }
 
 /** Records that open beside a list. Anything else (sheets, forms) opens as usual. */
-const RECORD_PATH = /^\/(asset|stock|location|person|directory|discovery-device|category|invoice|receipt|project|trip|admin)\//;
+const RECORD_PATH = /^\/(asset|stock|location|person|directory|discovery-device|category|invoice|contract|license|lifecycle|vehicle|receipt|project|trip|admin)\//;
 
 /** An href's path without route groups: `/(app)/(assets)/assets` → `/assets`. */
 function pathOf(href: Href) {
@@ -110,19 +110,23 @@ type StackOptions = Exclude<NonNullable<ComponentProps<typeof Stack.Screen>["opt
  * in the wide layout's list column, which has no stack header, it draws the title, the
  * header buttons and the search field itself.
  */
-export function ScreenOptions({ options }: { options: StackOptions }) {
+export function ScreenOptions({ options, columnRight }: { options: StackOptions; columnRight?: () => ReactNode }) {
   const column = useListColumn();
   if (!column) return <Stack.Screen options={options} />;
-  return <ColumnHeader options={options} />;
+  return <ColumnHeader options={options} columnRight={columnRight} />;
 }
 
-function ColumnHeader({ options }: { options: StackOptions }) {
+function ColumnHeader({ options, columnRight }: { options: StackOptions; columnRight?: () => ReactNode }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const wide = useWide();
   const title = typeof options.title === "string" ? options.title : "";
   const search = options.headerSearchBarOptions;
-  const right = typeof options.headerRight === "function" ? options.headerRight({ tintColor: theme.tint, canGoBack: false }) : null;
+  const right = columnRight
+    ? columnRight()
+    : typeof options.headerRight === "function"
+      ? options.headerRight({ tintColor: theme.tint, canGoBack: false })
+      : null;
   const showSidebarButton = wide && !wide.sidebarPinned;
   const topInset = Math.max(insets.top, Platform.OS === "android" ? (StatusBar.currentHeight ?? 24) : 0);
   return (

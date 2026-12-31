@@ -1,8 +1,11 @@
 import { api } from "@itam/convex/api";
+import { otpauthQrSvg } from "@itam/shared";
+import { RNHostView } from "@expo/ui";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, Linking } from "react-native";
+import { Alert, Linking, View } from "react-native";
+import { SvgXml } from "react-native-svg";
 import { SheetHeader } from "~/components/sheet";
 import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, Loading, Note, Section, SectionFooter } from "~/components/ui";
 import * as Auth from "~/lib/auth";
@@ -62,6 +65,16 @@ export default function AdminOwnerTotpSheet() {
       <FormScreen>
         {start ? (
           <Section>
+            {(() => {
+              const qr = otpauthQrSvg(start.otpauthUrl);
+              return qr ? (
+                <RNHostView matchContents>
+                  <View style={{ alignItems: "center", padding: 16, backgroundColor: "#fff", borderRadius: 12 }}>
+                    <SvgXml xml={qr} width={196} height={196} />
+                  </View>
+                </RNHostView>
+              ) : null;
+            })()}
             <ActionRow icon="key" label="Add to authenticator on this phone" onPress={() => void Linking.openURL(start.otpauthUrl)} />
             <InfoRow label="Setup key" value={start.secret} />
             <ActionRow label="Copy key" onPress={() => void Clipboard.setStringAsync(start.secret)} />

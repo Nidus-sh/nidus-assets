@@ -34,12 +34,13 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { requireActor, requirePermission } from "./lib/access";
+import { grantsForUser, requireActor, requirePermission } from "./lib/access";
 import { personForUser } from "./lib/assignees";
 import { writeAudit } from "./lib/audit";
 import { hasEntitlement } from "./lib/billing";
 import { itamError } from "./lib/errors";
 import { hasFeature, loadModules } from "./lib/features";
+import { inScope, loadLocationScope, type LocationScope } from "./lib/locationScope";
 import { ingestIncomingTickets } from "./lib/freshdeskIngest";
 import { createTicketingTicket } from "./lib/ticketingFetch";
 import {
@@ -65,7 +66,6 @@ type Reader = QueryCtx | MutationCtx;
 const HOLDING_CAP = 100;
 const STOCK_CAP = 50;
 const REQUEST_CAP = 100;
-const RECIPIENT_CAP = 50;
 const TITLE_MAX = 120;
 const DETAILS_MAX = 1000;
 const NOTE_MAX = 400;
@@ -109,38 +109,40 @@ async function resolveAvailableTicketingProviders(ctx: Reader, company: Doc<"ten
   return available;
 }
 
-/** Active users in this company who hold a given permission (for notifications). */
-async function staffWithPermission(ctx: MutationCtx, tenantId: Id<"tenants">, permission: Permission) {
-  const users = await ctx.db
-    .query("users")
-    .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
-    .take(RECIPIENT_CAP);
+/** Active users in this company who hold a given permission and whose location scope covers the target item. */
+async function staffWithPermission(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  permission: Permission,
+  locationId?: Id<"locations"> | null,
+) {
+  const grantRows = await ctx.db
+    .query("userRoleGrants")
+    .withIndex("by_company", (q) => q.eq("tenantId", tenantId))
+    .collect();
+  const seen = new Set<Id<"users">>();
   const matched: Id<"users">[] = [];
-  for (const user of users) {
-    if (user.tenantId !== tenantId || user.isArchived || !user.accountEnabled || user.lifecycle !== "active") {
+  for (const grant of grantRows) {
+    if (grant.tenantId !== tenantId || seen.has(grant.userId)) continue;
+    seen.add(grant.userId);
+    const user = await ctx.db.get(grant.userId);
+    if (!user || user.tenantId !== tenantId || user.isArchived || !user.accountEnabled || user.lifecycle !== "active") {
       continue;
     }
-    const grants = await ctx.db
-      .query("userRoleGrants")
-      .withIndex("by_user", (q) => q.eq("userId", user._id))
-      .take(20);
-    for (const grant of grants) {
-      if (grant.tenantId !== tenantId) continue;
-      const role = await ctx.db.get(grant.roleId);
-      if (!role || role.isArchived) continue;
-      const rows = await ctx.db
-        .query("rolePermissions")
-        .withIndex("by_role_and_permission", (q) =>
-          q.eq("roleId", role._id).eq("permission", permission),
-        )
-        .take(1);
-      if (rows.length > 0) {
-        matched.push(user._id);
-        break;
-      }
-    }
+    const { permissions } = await grantsForUser(ctx, user);
+    if (!permissions.includes(permission)) continue;
+    const scope = await loadLocationScope(ctx, { user, permissions });
+    if (!scope.all && (!locationId || !inScope(scope, locationId))) continue;
+    matched.push(user._id);
   }
   return matched;
+}
+
+export async function requestInScope(ctx: Reader, scope: LocationScope, row: Doc<"equipmentRequests">) {
+  if (scope.all) return true;
+  if (!row.assetId) return false;
+  const asset = await ctx.db.get(row.assetId);
+  return Boolean(asset && asset.tenantId === row.tenantId && inScope(scope, asset.locationId));
 }
 
 /** Active custody assignments held by this user or their linked directory person. */
@@ -478,6 +480,7 @@ export const submitRequest = mutation({
     const urgency = args.urgency ?? "normal";
 
     let assetId: Id<"assets"> | undefined;
+    let assetLocationId: Id<"locations"> | undefined;
     if (args.assetId) {
       const asset = await ctx.db.get(args.assetId);
       if (!asset || asset.tenantId !== tenantId || asset.isArchived) {
@@ -488,6 +491,7 @@ export const submitRequest = mutation({
         throw itamError("FORBIDDEN", "You can only request a replacement for an asset you currently hold.");
       }
       assetId = asset._id;
+      assetLocationId = asset.locationId;
     }
 
     let categoryId: Id<"categories"> | undefined;
@@ -523,7 +527,7 @@ export const submitRequest = mutation({
       afterJson: JSON.stringify({ kind: args.kind, title, urgency, assetId: assetId ?? null }),
     });
 
-    const approvers = (await staffWithPermission(ctx, tenantId, "assets.assign")).filter(
+    const approvers = (await staffWithPermission(ctx, tenantId, "assets.assign", assetLocationId ?? null)).filter(
       (id) => id !== access.user._id,
     );
     if (approvers.length > 0) {
@@ -581,9 +585,10 @@ export const decideRequest = mutation({
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "assets.assign");
+    const scope = await loadLocationScope(ctx, access);
     const tenantId = access.company._id;
     const row = await ctx.db.get(args.requestId);
-    if (!row || row.tenantId !== tenantId) {
+    if (!row || row.tenantId !== tenantId || !(await requestInScope(ctx, scope, row))) {
       throw itamError("NOT_FOUND", "Request was not found.");
     }
     const note = args.note?.trim();
@@ -761,7 +766,7 @@ export const recordProblemRepair = internalMutation({
       entityId: repairId,
       afterJson: JSON.stringify({ channel: "repair", assetId: asset._id, assetTag: asset.assetTag, summary: args.summary }),
     });
-    const staff = (await staffWithPermission(ctx, args.tenantId, "assets.write")).filter(
+    const staff = (await staffWithPermission(ctx, args.tenantId, "assets.write", asset.locationId ?? null)).filter(
       (id) => id !== args.actorUserId,
     );
     if (staff.length > 0) {
@@ -832,7 +837,8 @@ export const recordProblemTicket = internalMutation({
         summary: args.summary,
       }),
     });
-    const staff = (await staffWithPermission(ctx, args.tenantId, "support.write")).filter(
+    const ticketAsset = await ctx.db.get(args.assetId);
+    const staff = (await staffWithPermission(ctx, args.tenantId, "support.write", ticketAsset?.locationId ?? null)).filter(
       (id) => id !== args.actorUserId,
     );
     if (staff.length > 0) {

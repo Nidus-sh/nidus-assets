@@ -27,7 +27,7 @@ nonisolated public final class InvoiceReaderModule: Module, @unchecked Sendable 
             onMain { OnDeviceInvoiceReader.unavailableReason }
         }
 
-        Constant("readBy") { onMain { OnDeviceInvoiceReader.readBy } }
+        Constant("readBy") { OnDeviceInvoiceReader.readBy }
 
         /// Reads a local file (`file://…`) and returns the read as JSON text (`DeviceInvoiceRead`).
         AsyncFunction("read") { [weak self] (fileUri: String, contentType: String, assetCategories: [String], stockCategories: [String]) async throws -> String in

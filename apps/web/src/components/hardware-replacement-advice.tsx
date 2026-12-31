@@ -166,9 +166,9 @@ export function HardwareReplacementAdvice({ initialRunId, onAdviceByAsset }: Pro
   async function handleStart() {
     setStarting(true);
     try {
-      const started = await startRun({
-        ...(draftNotes.trim() ? { manualNotes: draftNotes.trim() } : {}),
-      });
+      const started = await startRun(
+        draftNotes.trim() ? { manualNotes: draftNotes.trim() } : {},
+      );
       setSelectedRunId(started.runId);
       setNotesTouched(false);
       toast.success("Hardware replacement prioritization started.");

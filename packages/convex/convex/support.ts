@@ -1844,39 +1844,89 @@ export const syncCompanyProvider = internalAction({
 /** Ticketing config rows read per cron step. Each company/provider syncs in its own action. */
 const SYNC_BATCH = 50;
 
-/** Hourly: schedules one ticketing sync per enabled, active, entitled company across all ticketing providers. */
+/**
+ * Hourly: walks each ticketing provider's config rows and schedules one sync
+ * per enabled, active, entitled company. Uses `.take(SYNC_BATCH + 1)` on the
+ * fast path and falls back to at most ONE `.paginate()` call per mutation
+ * invocation whenever a provider has more than `SYNC_BATCH` config rows.
+ */
 export const syncAll = internalMutation({
   args: {
     provider: v.optional(ticketingProvider),
+    providerIndex: v.optional(v.number()),
     cursor: v.optional(v.union(v.string(), v.null())),
+    paginating: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<{ scheduled: number }> => {
-    const providers = args.provider ? [args.provider] : TICKETING_PROVIDERS;
-    let scheduled = 0;
-    for (const provider of providers) {
+    const scheduleRow = async (
+      provider: (typeof TICKETING_PROVIDERS)[number],
+      row: Doc<"integrationConfigs">,
+    ) => {
+      if (!row.enabled) return 0;
+      const company = await ctx.db.get(row.tenantId);
+      if (company?.status !== "active" || !(await hasEntitlement(ctx, company, "freshdesk"))) return 0;
+      if (provider === "freshdesk") {
+        await ctx.scheduler.runAfter(0, internal.support.syncCompany, { tenantId: row.tenantId });
+      } else {
+        await ctx.scheduler.runAfter(0, internal.support.syncCompanyProvider, {
+          tenantId: row.tenantId,
+          provider,
+        });
+      }
+      return 1;
+    };
+
+    const singleProvider = args.provider;
+    const startIndex = args.providerIndex ?? 0;
+
+    if (args.paginating || args.cursor != null) {
+      const provider = singleProvider ?? TICKETING_PROVIDERS[startIndex];
+      if (!provider) return { scheduled: 0 };
       const page = await ctx.db
         .query("integrationConfigs")
         .withIndex("by_provider", (q) => q.eq("provider", provider))
-        .paginate({ numItems: SYNC_BATCH, cursor: args.provider ? (args.cursor ?? null) : null });
+        .paginate({ numItems: SYNC_BATCH, cursor: args.cursor ?? null });
+      let scheduled = 0;
       for (const row of page.page) {
-        if (!row.enabled) continue;
-        const company = await ctx.db.get(row.tenantId);
-        if (company?.status !== "active" || !(await hasEntitlement(ctx, company, "freshdesk"))) continue;
-        if (provider === "freshdesk") {
-          await ctx.scheduler.runAfter(0, internal.support.syncCompany, { tenantId: row.tenantId });
-        } else {
-          await ctx.scheduler.runAfter(0, internal.support.syncCompanyProvider, {
-            tenantId: row.tenantId,
-            provider,
-          });
-        }
-        scheduled += 1;
+        scheduled += await scheduleRow(provider, row);
       }
       if (!page.isDone) {
+        await ctx.scheduler.runAfter(
+          0,
+          internal.support.syncAll,
+          singleProvider
+            ? { provider: singleProvider, cursor: page.continueCursor, paginating: true }
+            : { providerIndex: startIndex, cursor: page.continueCursor, paginating: true },
+        );
+      } else if (!singleProvider && startIndex + 1 < TICKETING_PROVIDERS.length) {
         await ctx.scheduler.runAfter(0, internal.support.syncAll, {
-          provider,
-          cursor: page.continueCursor,
+          providerIndex: startIndex + 1,
         });
+      }
+      return { scheduled };
+    }
+
+    const providers = singleProvider ? [singleProvider] : TICKETING_PROVIDERS.slice(startIndex);
+    let scheduled = 0;
+    for (let offset = 0; offset < providers.length; offset += 1) {
+      const provider = providers[offset]!;
+      const index = startIndex + offset;
+      const rows = await ctx.db
+        .query("integrationConfigs")
+        .withIndex("by_provider", (q) => q.eq("provider", provider))
+        .take(SYNC_BATCH + 1);
+      if (rows.length > SYNC_BATCH) {
+        await ctx.scheduler.runAfter(
+          0,
+          internal.support.syncAll,
+          singleProvider
+            ? { provider: singleProvider, cursor: null, paginating: true }
+            : { providerIndex: index, cursor: null, paginating: true },
+        );
+        break;
+      }
+      for (const row of rows) {
+        scheduled += await scheduleRow(provider, row);
       }
     }
     return { scheduled };

@@ -22,14 +22,14 @@ import {
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { grantsForUser } from "./access";
 import { hasFeature, loadModules } from "./features";
+import { loadLocationScope } from "./locationScope";
 import { overdueLoans } from "../loaners";
 import { notifyDryRun } from "./notifyMode";
 import { notifyUsers } from "./notifyFanout";
 import { loadPreferences } from "./notifyPrefs";
 import { loadTenets } from "./tenets";
-
-const RECIPIENT_CAP = 50;
 
 type RuleState = {
   key: AlertRuleKey;
@@ -73,53 +73,45 @@ async function loadRules(ctx: MutationCtx, tenantId: Id<"tenants">): Promise<Rul
   });
 }
 
-async function usersWithPermission(ctx: MutationCtx, tenantId: Id<"tenants">, permission: Permission) {
-  const users = await ctx.db
-    .query("users")
-    .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
-    .take(RECIPIENT_CAP);
-  const matched = [];
-  for (const user of users) {
-    if (user.tenantId !== tenantId || user.isArchived || user.lifecycle !== "active") {
+async function usersWithPermission(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  permission: Permission,
+  options?: { requireAllLocations?: boolean },
+) {
+  const grantRows = await ctx.db
+    .query("userRoleGrants")
+    .withIndex("by_company", (q) => q.eq("tenantId", tenantId))
+    .collect();
+  const seen = new Set<Id<"users">>();
+  const matched: Doc<"users">[] = [];
+  for (const grant of grantRows) {
+    if (grant.tenantId !== tenantId || seen.has(grant.userId)) continue;
+    seen.add(grant.userId);
+    const user = await ctx.db.get(grant.userId);
+    if (!user || user.tenantId !== tenantId || user.isArchived || !user.accountEnabled || user.lifecycle !== "active") {
       continue;
     }
-    const grants = await ctx.db
-      .query("userRoleGrants")
-      .withIndex("by_user", (q) => q.eq("userId", user._id))
-      .take(20);
-    let allowed = false;
-    for (const grant of grants) {
-      if (grant.tenantId !== tenantId) {
-        continue;
-      }
-      const role = await ctx.db.get(grant.roleId);
-      if (!role || role.isArchived) {
-        continue;
-      }
-      const rows = await ctx.db
-        .query("rolePermissions")
-        .withIndex("by_role_and_permission", (q) =>
-          q.eq("roleId", role._id).eq("permission", permission),
-        )
-        .take(1);
-      if (rows.length > 0) {
-        allowed = true;
-        break;
-      }
+    const { permissions } = await grantsForUser(ctx, user);
+    if (!permissions.includes(permission)) continue;
+    if (options?.requireAllLocations) {
+      const scope = await loadLocationScope(ctx, { user, permissions });
+      if (!scope.all) continue;
     }
-    if (allowed) {
-      matched.push(user);
-    }
+    matched.push(user);
   }
   return matched;
 }
+
+const ALERT_ASSET_SCAN_CAP = 2000;
+const ALERT_STOCK_SCAN_CAP = 1000;
 
 async function activeAssets(ctx: MutationCtx, tenantId: Id<"tenants">) {
   const assets = await ctx.db
     .query("assets")
     .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
-    .take(201);
-  return assets.filter((asset) => asset.tenantId === tenantId).slice(0, 200);
+    .take(ALERT_ASSET_SCAN_CAP + 1);
+  return assets.filter((asset) => asset.tenantId === tenantId).slice(0, ALERT_ASSET_SCAN_CAP);
 }
 
 export async function runEvaluation(ctx: MutationCtx, tenantId: Id<"tenants">, now: number) {
@@ -145,7 +137,7 @@ export async function runEvaluation(ctx: MutationCtx, tenantId: Id<"tenants">, n
     if (!permission) {
       continue;
     }
-    const users = await usersWithPermission(ctx, tenantId, permission);
+    const users = await usersWithPermission(ctx, tenantId, permission, { requireAllLocations: true });
     if (users.length === 0) {
       continue;
     }
@@ -367,10 +359,10 @@ async function lowStockItems(ctx: MutationCtx, tenantId: Id<"tenants">) {
   const items = await ctx.db
     .query("stockItems")
     .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
-    .take(201);
+    .take(ALERT_STOCK_SCAN_CAP + 1);
   const low: string[] = [];
   const out: string[] = [];
-  for (const item of items.slice(0, 200)) {
+  for (const item of items.slice(0, ALERT_STOCK_SCAN_CAP)) {
     if (item.tenantId !== tenantId) {
       continue;
     }
@@ -483,8 +475,10 @@ export async function runDigest(ctx: MutationCtx, tenantId: Id<"tenants">, now: 
   }
   const users = await ctx.db
     .query("users")
-    .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
-    .take(RECIPIENT_CAP);
+    .withIndex("by_tenant_archived_and_lifecycle", (q) =>
+      q.eq("tenantId", tenantId).eq("isArchived", false),
+    )
+    .collect();
   await releaseHeldChannel(ctx, tenantId, "teams", now);
   await releaseHeldChannel(ctx, tenantId, "slack", now);
   const digestKey = `digest:${utcDateKey(now)}`;

@@ -318,10 +318,10 @@ function NewOrder({ assets, stock }: { assets: boolean; stock: boolean }) {
             return (
               <div
                 key={i}
-                className="grid grid-cols-2 items-end gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_1fr_5rem_7rem_auto]"
+                className="grid grid-cols-1 items-end gap-3 rounded-lg border p-3 sm:grid-cols-2 md:grid-cols-[1fr_1fr_5rem_7rem_auto]"
               >
                 {line.stockItemId ? (
-                  <span className="col-span-2 self-center font-medium">{line.name}</span>
+                  <span className="self-center font-medium sm:col-span-2">{line.name}</span>
                 ) : (
                   <>
                     <Field>

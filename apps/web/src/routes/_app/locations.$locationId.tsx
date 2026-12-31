@@ -25,6 +25,10 @@ export const Route = createFileRoute("/_app/locations/$locationId")({
 
 function LocationPage() {
   const { locationId } = Route.useParams();
+  return <LocationDetail key={locationId} locationId={locationId} />;
+}
+
+function LocationDetail({ locationId }: { locationId: string }) {
   const navigate = useNavigate();
   const locations = useQuery(api.locations.list, {});
   const access = useMyAccess();

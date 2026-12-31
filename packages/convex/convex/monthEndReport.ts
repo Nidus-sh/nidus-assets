@@ -73,10 +73,10 @@ const INVOICE_PAGE = 100;
 export const MONTH_END_MAX_INVOICE_FILES = 1000;
 const MOVEMENT_PAGE = 200;
 const ASSET_PAGE = 40;
-const STOCK_PAGE = 25;
+const STOCK_PAGE = 5;
 const SALES_PAGE = 100;
-/** Movements one stock item may replay. Past this the item is marked approximate. */
-const STOCK_HISTORY_LIMIT = 20000;
+/** Movements one stock item may replay (5 items/page × 2,500 = 12,500 < 16,384 query read limit). Past this the item is marked approximate. */
+const STOCK_HISTORY_LIMIT = 2500;
 
 /**
  * Rows of Received, Issued from older stock, and Received and issued carry
@@ -621,7 +621,8 @@ export const stockPage = internalQuery({
       let approximate = false;
       for await (const move of ctx.db
         .query("stockMovements")
-        .withIndex("by_company_and_item", (q) => q.eq("tenantId", job.tenantId).eq("stockItemId", item._id))) {
+        .withIndex("by_company_and_item", (q) => q.eq("tenantId", job.tenantId).eq("stockItemId", item._id))
+        .order("desc")) {
         if (history.length >= STOCK_HISTORY_LIMIT) {
           approximate = true;
           break;

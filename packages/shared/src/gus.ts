@@ -347,6 +347,7 @@ export const GUS_TOOLS: readonly GusToolDef[] = [
     description: "Search support, maintenance, lease, warranty, and service contracts with renewal state and covered asset counts.",
     permissions: ["assets.read"],
     feature: "contracts",
+    requiresAllLocations: true,
     inputSchema: {
       type: "object",
       properties: {
@@ -666,6 +667,7 @@ export const GUS_TOOLS: readonly GusToolDef[] = [
     description: "Propose creating a new support, maintenance, lease, warranty, or service contract (requires user approval).",
     permissions: ["assets.write"],
     feature: "contracts",
+    requiresAllLocations: true,
     inputSchema: {
       type: "object",
       required: ["name", "kind"],
@@ -692,6 +694,7 @@ export const GUS_TOOLS: readonly GusToolDef[] = [
     description: "Propose updating fields on an existing contract (requires user approval).",
     permissions: ["assets.write"],
     feature: "contracts",
+    requiresAllLocations: true,
     inputSchema: {
       type: "object",
       properties: {

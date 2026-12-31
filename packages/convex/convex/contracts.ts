@@ -119,7 +119,7 @@ export const list = query({
         decideSoon: active.filter((contract) => contract.state === "decide_soon" || contract.state === "decision_passed").length,
         ended: active.filter((contract) => contract.state === "ended").length,
       },
-      canManage: access.permissions.includes("assets.write"),
+      canManage: access.scope.all && access.permissions.includes("assets.write"),
     };
   },
 });
@@ -163,7 +163,7 @@ export const get = query({
         notes: contract.notes ?? null,
       },
       assets,
-      canManage: access.permissions.includes("assets.write"),
+      canManage: access.scope.all && access.permissions.includes("assets.write"),
     };
   },
 });
@@ -301,6 +301,7 @@ export const create = mutation({
   args: contractFields,
   handler: async (ctx, args) => {
     const access = await requireFeature(ctx, "contracts", "assets.write");
+    assertUnscoped(access.scope, denialFor(access, "contract.created"), "Creating contracts");
     const tenantId = access.company._id;
     const extraction = await resolveExtractionForApply(ctx, access, args.extractionId);
     const clean = await cleanContract(ctx, tenantId, args);
@@ -345,6 +346,7 @@ export const update = mutation({
   args: { contractId: v.id("contracts"), ...contractFields },
   handler: async (ctx, args) => {
     const access = await requireFeature(ctx, "contracts", "assets.write");
+    assertUnscoped(access.scope, denialFor(access, "contract.updated"), "Editing contracts");
     const tenantId = access.company._id;
     const contract = await loadContract(ctx, tenantId, args.contractId);
     const extraction = await resolveExtractionForApply(ctx, access, args.extractionId, contract._id);
@@ -384,6 +386,7 @@ export const setArchived = mutation({
   args: { contractId: v.id("contracts"), archived: v.boolean() },
   handler: async (ctx, args) => {
     const access = await requireFeature(ctx, "contracts", "assets.write");
+    assertUnscoped(access.scope, denialFor(access, "contract.archived"), "Archiving contracts");
     const tenantId = access.company._id;
     const contract = await loadContract(ctx, tenantId, args.contractId);
     await ctx.db.patch(contract._id, { isArchived: args.archived, updatedAt: Date.now() });
@@ -440,6 +443,10 @@ export const removeAsset = mutation({
     const tenantId = access.company._id;
     const link = await ctx.db.get(args.linkId);
     if (!link || link.tenantId !== tenantId) throw itamError("NOT_FOUND", "That asset is not on this contract.");
+    const asset = await ctx.db.get(link.assetId);
+    if (asset && asset.tenantId === tenantId && !inScope(access.scope, asset.locationId)) {
+      throw itamError("NOT_FOUND", "That asset is not on this contract.");
+    }
     await ctx.db.delete(link._id);
     await bumpContractAssetCount(ctx, link.contractId, -1);
     await writeAudit(ctx, {

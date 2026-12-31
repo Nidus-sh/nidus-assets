@@ -11,7 +11,7 @@ import { isUnlicensed, loadDirectorySettings } from "./lib/directoryPeople";
 import { peopleQuery } from "./directory";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
-import { loadLocationScope } from "./lib/locationScope";
+import { inScope, loadLocationScope, type LocationScope } from "./lib/locationScope";
 import { scheduledForPerson } from "./scheduledCheckouts";
 import { personLifecycle } from "./validators";
 
@@ -204,10 +204,10 @@ export const get = query({
       )
       .take(LIST_CAP + 1);
     const capped = rows.length > LIST_CAP;
-    const history = await custodyHistory(ctx, access.company._id, rows.slice(0, LIST_CAP));
+    const scope = await loadLocationScope(ctx, access);
+    const history = await custodyHistory(ctx, access.company._id, rows.slice(0, LIST_CAP), scope);
     const current = history.filter((row) => row.status === "active");
     const directoryPerson = await personForUser(ctx, access.company._id, person._id);
-    const scope = await loadLocationScope(ctx, access);
     const scheduledCheckouts = await scheduledForPerson(
       ctx,
       access.company._id,
@@ -229,7 +229,7 @@ export const get = query({
       scheduledCheckouts,
       history,
       capped,
-      stockIssued: await issuedStock(ctx, access.company._id, person._id, directoryPerson?._id),
+      stockIssued: await issuedStock(ctx, access.company._id, person._id, directoryPerson?._id, scope),
     };
   },
 });
@@ -360,8 +360,8 @@ export const directoryHoldings = query({
       if (byUser.length > LIST_CAP) capped = true;
       for (const row of byUser) merged.set(row._id, row);
     }
-    const history = await custodyHistory(ctx, tenantId, [...merged.values()].slice(0, LIST_CAP));
     const scope = await loadLocationScope(ctx, access);
+    const history = await custodyHistory(ctx, tenantId, [...merged.values()].slice(0, LIST_CAP), scope);
     const scheduledCheckouts = await scheduledForPerson(
       ctx,
       tenantId,
@@ -373,7 +373,7 @@ export const directoryHoldings = query({
       scheduledCheckouts,
       history,
       capped: capped || merged.size > LIST_CAP,
-      stockIssued: await issuedStock(ctx, tenantId, person.userId, person._id),
+      stockIssued: await issuedStock(ctx, tenantId, person.userId, person._id, scope),
       hasAccount: Boolean(person.userId),
     };
   },
@@ -416,12 +416,20 @@ async function searchAccounts(
   return [...found.values()];
 }
 
-async function custodyHistory(ctx: QueryCtx, tenantId: Id<"tenants">, rows: Doc<"custodyAssignments">[]) {
+async function custodyHistory(
+  ctx: QueryCtx,
+  tenantId: Id<"tenants">,
+  rows: Doc<"custodyAssignments">[],
+  scope?: LocationScope,
+) {
   const ordered = [...rows].sort((left, right) => right.assignedAt - left.assignedAt);
   const history = [];
   for (const row of ordered) {
     const asset = await ctx.db.get(row.assetId);
     if (!asset || asset.tenantId !== tenantId) {
+      continue;
+    }
+    if (scope && !inScope(scope, asset.locationId)) {
       continue;
     }
     history.push({
@@ -451,6 +459,7 @@ async function issuedStock(
   tenantId: Id<"tenants">,
   userId: Id<"users"> | undefined,
   personId: Id<"directoryPeople"> | undefined,
+  scope?: LocationScope,
 ) {
   const rows = new Map<Id<"stockMovements">, Doc<"stockMovements">>();
   if (userId) {
@@ -472,6 +481,7 @@ async function issuedStock(
   const ordered = [...rows.values()].sort((left, right) => right.createdAt - left.createdAt).slice(0, STOCK_ISSUED_CAP);
   const issued = [];
   for (const row of ordered) {
+    if (scope && !inScope(scope, row.fromLocationId)) continue;
     const item = await ctx.db.get(row.stockItemId);
     if (!item || item.tenantId !== tenantId) continue;
     issued.push({
@@ -506,6 +516,7 @@ export const setLifecycle = mutation({
     if (person.isArchived) {
       throw itamError("BAD_REQUEST", "Archived people stay in the directory history.");
     }
+    const scope = await loadLocationScope(ctx, access);
     const now = Date.now();
     const rows = await ctx.db
       .query("custodyAssignments")
@@ -517,6 +528,12 @@ export const setLifecycle = mutation({
     for (const row of rows) {
       if (row.status !== "active") {
         continue;
+      }
+      if (!scope.all) {
+        const asset = await ctx.db.get(row.assetId);
+        if (!asset || asset.tenantId !== access.company._id || !inScope(scope, asset.locationId)) {
+          continue;
+        }
       }
       if (args.lifecycle === "active") {
         if (row.returnRequestedAt !== undefined) {

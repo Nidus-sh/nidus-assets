@@ -60,7 +60,7 @@ function buildCapabilities(
       capabilities.push("repairs");
       examples.push("Which open repairs do we have right now?");
     }
-    if (hasFeat("contracts")) {
+    if (allLocations && hasFeat("contracts")) {
       capabilities.push("contracts");
       examples.push("Which contracts end in the next 90 days?");
     }
@@ -83,7 +83,9 @@ function buildCapabilities(
     if (permissions.includes("inventory.write") && hasFeat("inventory")) writeCapabilities.push("move stock");
     if (permissions.includes("assets.write") && hasFeat("maintenance")) writeCapabilities.push("open and close repairs");
     if (permissions.includes("projects.write") && hasFeat("projects")) writeCapabilities.push("manage projects and tasks");
-    if (permissions.includes("assets.write") && hasFeat("contracts")) writeCapabilities.push("create and edit contracts");
+    if (allLocations && permissions.includes("assets.write") && hasFeat("contracts")) {
+      writeCapabilities.push("create and edit contracts");
+    }
     if (allLocations && permissions.includes("assets.write") && hasFeat("licenses")) {
       writeCapabilities.push("create and edit licenses");
     }
@@ -353,6 +355,7 @@ export const page = internalQuery({
 
     if (source === "contracts") {
       assertFeature(modules, "contracts");
+      if (!access.scope.all) return { rows: [], next: null };
       const today = new Date().toISOString().slice(0, 10);
       const result = await ctx.db
         .query("contracts")

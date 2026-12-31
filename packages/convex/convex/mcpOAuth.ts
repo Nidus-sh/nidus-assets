@@ -20,7 +20,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
-import { grantsForUser, requireActor } from "./lib/access";
+import { grantsForUser, passwordChangeRequired, requireActor } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { hasFeature, loadModules } from "./lib/features";
@@ -574,6 +574,9 @@ export const exchangeToken = internalMutation({
       if (!company || company.status !== "active" || !user || user.tenantId !== stored.tenantId || user.isArchived || !user.accountEnabled) {
         return { ok: false as const, status: 400, error: "invalid_grant", description: "Account is no longer active." };
       }
+      if (await passwordChangeRequired(ctx, user)) {
+        return { ok: false as const, status: 403, error: "access_denied", description: "Choose a new password in Nidus before continuing." };
+      }
       const modules = await loadModules(ctx, stored.tenantId);
       if (!hasFeature(modules, "api")) {
         return { ok: false as const, status: 403, error: "access_denied", description: "API / MCP is turned off for this company." };
@@ -623,6 +626,9 @@ export const exchangeToken = internalMutation({
       if (!company || company.status !== "active" || !user || user.tenantId !== row.tenantId || user.isArchived || !user.accountEnabled) {
         await ctx.db.patch(row._id, { revokedAt: now });
         return { ok: false as const, status: 400, error: "invalid_grant", description: "Account is no longer active." };
+      }
+      if (await passwordChangeRequired(ctx, user)) {
+        return { ok: false as const, status: 403, error: "access_denied", description: "Choose a new password in Nidus before continuing." };
       }
       const modules = await loadModules(ctx, row.tenantId);
       if (!hasFeature(modules, "api")) {
@@ -722,6 +728,9 @@ export const authorizeToken = internalMutation({
     const user = await ctx.db.get(row.userId);
     if (!user || user.tenantId !== row.tenantId || user.isArchived || !user.accountEnabled) {
       return { ok: false, status: 401, message: "User account is no longer active." };
+    }
+    if (await passwordChangeRequired(ctx, user)) {
+      return { ok: false, status: 403, message: "Choose a new password in Nidus before continuing." };
     }
     const { permissions } = await grantsForUser(ctx, user);
     const allowed = new Set<string>(scopesAllowedForUser(permissions, modules.features));

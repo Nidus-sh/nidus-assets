@@ -211,6 +211,8 @@ export async function forwardMcp(request: Request, deps: ProxyDeps): Promise<Res
   });
   const empty = upstream.status === 202 || upstream.status === 204;
   const upstreamProtocol = upstream.headers.get("mcp-protocol-version");
+  const upstreamSessionId = upstream.headers.get("mcp-session-id");
+  const upstreamContentType = upstream.headers.get("content-type");
   const allow = upstream.headers.get("allow");
   // Always advertise the Worker's public origin on 401: Convex's ingress proxy
   // can overwrite x-forwarded-host with *.convex.site, which does not host
@@ -222,8 +224,9 @@ export async function forwardMcp(request: Request, deps: ProxyDeps): Promise<Res
   return new Response(empty ? null : upstream.body, {
     status: upstream.status,
     headers: {
-      ...(empty ? {} : { "content-type": "application/json; charset=utf-8" }),
+      ...(empty ? {} : { "content-type": upstreamContentType || "application/json; charset=utf-8" }),
       ...(upstreamProtocol ? { "mcp-protocol-version": upstreamProtocol } : {}),
+      ...(upstreamSessionId ? { "mcp-session-id": upstreamSessionId } : {}),
       ...(allow ? { allow } : {}),
       ...(wwwAuth ? { "www-authenticate": wwwAuth } : {}),
       "cache-control": "no-store",

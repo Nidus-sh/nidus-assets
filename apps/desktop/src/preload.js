@@ -43,4 +43,20 @@ if (process.platform === "darwin") {
   };
 }
 
-contextBridge.exposeInMainWorld("nidusDesktop", bridge);
+/** True only on Nidus or local development hosts (never on third-party SSO identity provider pages). */
+function isNidusContext() {
+  if (typeof window === "undefined" || window !== window.top) return false;
+  const { protocol, hostname } = window.location;
+  if (protocol !== "https:" && protocol !== "http:") return false;
+  if (hostname === "nidus.sh" || hostname.endsWith(".nidus.sh")) return protocol === "https:";
+  return (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname.endsWith(".localhost") ||
+    hostname.endsWith(".workers.dev")
+  );
+}
+
+if (isNidusContext()) {
+  contextBridge.exposeInMainWorld("nidusDesktop", bridge);
+}

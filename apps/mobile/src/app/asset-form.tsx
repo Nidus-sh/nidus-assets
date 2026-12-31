@@ -879,7 +879,10 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
                   ]
                     .filter(Boolean)
                     .join(" · ")}
-                  onPress={() => router.push(routes.asset(asset.assetId))}
+                  onPress={() => {
+                    if (router.canDismiss()) router.dismiss();
+                    router.push(routes.asset(asset.assetId));
+                  }}
                 />
               )),
             )}
@@ -940,9 +943,10 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
               const label = field.label + (field.required ? " *" : "");
               const value = fieldValues[field.key] ?? "";
               const set = (next: string) => setFieldValues((current) => ({ ...current, [field.key]: next }));
+              const fieldKey = `${categoryId ?? "none"}:${field.key}`;
               if (field.fieldType === "select") {
                 return (
-                  <Picker key={field.key} selectedValue={value} onValueChange={(next) => set(String(next))}>
+                  <Picker key={fieldKey} selectedValue={value} onValueChange={(next) => set(String(next))}>
                     <Picker.Item label={`${label}: none`} value="" />
                     {field.allowedValues.map((option) => (
                       <Picker.Item key={option} label={`${label}: ${option}`} value={option} />
@@ -951,13 +955,13 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
                 );
               }
               if (field.fieldType === "boolean") {
-                return <Switch key={field.key} label={label} value={value === "true"} onValueChange={(on) => set(on ? "true" : "false")} />;
+                return <Switch key={fieldKey} label={label} value={value === "true"} onValueChange={(on) => set(on ? "true" : "false")} />;
               }
               if (field.fieldType === "date") {
                 const [y, m, d] = value.split("-").map(Number);
                 return (
                   <DateRow
-                    key={field.key}
+                    key={fieldKey}
                     title={label}
                     value={y && m && d ? new Date(y, m - 1, d) : null}
                     onChange={(date) =>
@@ -968,7 +972,7 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
               }
               return (
                 <Field
-                  key={field.key}
+                  key={fieldKey}
                   label={label}
                   defaultValue={value}
                   onChangeText={set}
@@ -1104,6 +1108,19 @@ function AssetForm({ existing, prefill }: { existing: Existing | null; prefill: 
           />
           <DateRow title="Purchase date" value={purchaseDate} onChange={setPurchaseDate} />
           <DateRow title="Warranty ends" value={warranty} onChange={setWarranty} />
+          <Row spacing={8} alignment="center">
+            {[1, 2, 3].map((yrs) => (
+              <ActionRow
+                key={yrs}
+                label={`+${yrs} yr`}
+                onPress={() => {
+                  const base = purchaseDate ? new Date(purchaseDate.getTime()) : new Date();
+                  base.setFullYear(base.getFullYear() + yrs);
+                  setWarranty(base);
+                }}
+              />
+            ))}
+          </Row>
           <SectionFooter>
             <Note>
               {ownership === "owned"
@@ -1237,7 +1254,7 @@ function NewStockStep({
 
   return (
     <>
-      <SheetHeader title="New inventory item" cancelLabel="Back" confirm="Continue" busy={busy} disabled={!sku.trim() || !name.trim()} onConfirm={() => void submit()} />
+      <SheetHeader title="New inventory item" cancelLabel="Back" onCancel={onBack} confirm="Continue" busy={busy} disabled={!sku.trim() || !name.trim()} onConfirm={() => void submit()} />
       <FormScreen>
         <Section title="Inventory item">
           <Field label="SKU" placeholder="MBP-14-M4" onChangeText={setSku} autoCapitalize="characters" autoCorrect={false} />

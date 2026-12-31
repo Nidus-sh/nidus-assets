@@ -5,7 +5,7 @@
 // browser can't do comes through the preload: reading invoices with Apple
 // Intelligence on a Mac (invoice-reader.js) and installing updates (updater.js).
 
-const { app, BrowserWindow, Menu, Notification, nativeTheme, shell, session, clipboard, ipcMain, systemPreferences } = require("electron");
+const { app, BrowserWindow, Menu, Notification, nativeTheme, screen, shell, session, clipboard, ipcMain, systemPreferences } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const urls = require("./urls");
@@ -144,12 +144,32 @@ function offlinePage(target) {
 </style></head><body><main>
   <h1>Can't reach Nidus</h1>
   <p>Check your internet connection, then try again.</p>
-  <a href="${encodeURI(target)}">Try Again</a>
+  <a href="${encodeURI(target).replace(/&/g, "&amp;").replace(/"/g, "&quot;")}">Try Again</a>
 </main></body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
 // MARK: Window
+
+/**
+ * Keeps saved window bounds visible on a connected display so unplugging an
+ * external monitor never opens the window off-screen.
+ * @param {Electron.Rectangle | undefined | null} raw
+ * @returns {Electron.Rectangle | undefined}
+ */
+function clampBounds(raw) {
+  if (!raw || typeof raw.width !== "number" || typeof raw.height !== "number") return undefined;
+  try {
+    const area = screen.getDisplayMatching(raw).workArea;
+    const width = Math.max(400, Math.min(raw.width, area.width));
+    const height = Math.max(600, Math.min(raw.height, area.height));
+    const x = typeof raw.x === "number" ? Math.max(area.x, Math.min(raw.x, area.x + area.width - width)) : area.x;
+    const y = typeof raw.y === "number" ? Math.max(area.y, Math.min(raw.y, area.y + area.height - height)) : area.y;
+    return { x, y, width, height };
+  } catch {
+    return raw;
+  }
+}
 
 /**
  * Opens a window. The first one comes back where it was; later ones (New
@@ -161,7 +181,7 @@ function createWindow(options = {}) {
   const state = loadState();
   const from = current();
   const offset = from ? from.getBounds() : null;
-  const bounds = offset ? { ...offset, x: offset.x + 24, y: offset.y + 24 } : state.bounds;
+  const bounds = clampBounds(offset ? { ...offset, x: offset.x + 24, y: offset.y + 24 } : state.bounds);
   /** @type {Electron.BrowserWindowConstructorOptions} */
   const chrome = isMac
     ? {
@@ -296,14 +316,26 @@ function createWindow(options = {}) {
     if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
   });
 
-  const remember = () => {
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let rememberTimer = null;
+  const flushBounds = () => {
+    if (rememberTimer) {
+      clearTimeout(rememberTimer);
+      rememberTimer = null;
+    }
     if (win.isDestroyed()) return;
-    if (!win.isMaximized() && !win.isMinimized()) saveState({ bounds: win.getBounds() });
-    saveState({ maximized: win.isMaximized() });
+    /** @type {Record<string, unknown>} */
+    const patch = { maximized: win.isMaximized() };
+    if (!win.isMaximized() && !win.isMinimized()) patch.bounds = win.getBounds();
+    saveState(patch);
   };
-  win.on("resize", remember);
-  win.on("move", remember);
-  win.on("close", remember);
+  const scheduleRemember = () => {
+    if (rememberTimer) clearTimeout(rememberTimer);
+    rememberTimer = setTimeout(flushBounds, 250);
+  };
+  win.on("resize", scheduleRemember);
+  win.on("move", scheduleRemember);
+  win.on("close", flushBounds);
   contents.loadURL(options.url && urls.isAppUrl(options.url, DEV_URL) ? options.url : urls.startUrl(state.lastUrl, DEV_URL));
   return win;
 }
@@ -312,8 +344,22 @@ function createWindow(options = {}) {
 function go(pathname) {
   const win = current() ?? createWindow();
   const here = win.webContents.getURL();
-  const base = urls.isAppUrl(here, DEV_URL) ? new URL(here).origin : new URL(urls.startUrl(undefined, DEV_URL)).origin;
-  win.webContents.loadURL(new URL(pathname, base).toString());
+  const onApp = urls.isAppUrl(here, DEV_URL);
+  const base = onApp ? new URL(here).origin : new URL(urls.startUrl(undefined, DEV_URL)).origin;
+  const targetUrl = new URL(pathname, base);
+  if (onApp && !here.startsWith("data:")) {
+    // Navigate inside the already-loaded SPA without tearing down WebSocket auth or page state.
+    const nextPath = `${targetUrl.pathname}${targetUrl.search}${targetUrl.hash}`;
+    win.webContents
+      .executeJavaScript(
+        `(() => { const p = ${JSON.stringify(nextPath)}; if (location.pathname + location.search + location.hash !== p) { history.pushState({}, "", p); window.dispatchEvent(new PopStateEvent("popstate")); } })()`,
+      )
+      .catch(() => {
+        if (!win.isDestroyed()) win.webContents.loadURL(targetUrl.toString());
+      });
+  } else {
+    win.webContents.loadURL(targetUrl.toString());
+  }
   win.show();
   win.focus();
 }
@@ -483,9 +529,10 @@ function configureSession() {
 
 // MARK: Requests from the page (preload.js)
 
-/** Only Nidus pages may call the desktop app. @param {Electron.IpcMainInvokeEvent} event */
+/** Only Nidus top-level pages (never framed documents or external sites) may call the desktop app. @param {Electron.IpcMainInvokeEvent | Electron.IpcMainEvent} event */
 function fromNidus(event) {
-  return urls.isAppUrl(event.senderFrame?.url ?? "", DEV_URL);
+  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return false;
+  return urls.isAppUrl(event.senderFrame.url ?? "", DEV_URL);
 }
 
 /** Signed Nidus file links (invoice files, installers), and nothing else. @param {string} url */
@@ -493,6 +540,17 @@ function isNidusFile(url) {
   if (urls.isAppUrl(url, DEV_URL) && new URL(url).pathname.startsWith("/files/")) return true;
   // Development only: dev Convex signs file links for another host (its ITAM_FILES_ORIGIN).
   return !!DEV_FILES && url.startsWith(`${DEV_FILES.replace(/\/+$/, "")}/files/`);
+}
+
+/** Signed Nidus tenant invoice files (excluding platform installer blobs). @param {string} url */
+function isNidusInvoiceFile(url) {
+  if (!isNidusFile(url)) return false;
+  try {
+    const pathname = new URL(url).pathname;
+    return !pathname.startsWith("/files/t/platform/");
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -511,7 +569,7 @@ function registerIpc() {
   ipcMain.handle("invoice:status", (event) => (fromNidus(event) ? invoiceReader.status() : { available: false }));
   ipcMain.handle("invoice:read", (event, input) => {
     if (!fromNidus(event)) return { ok: false, message: "Not allowed." };
-    return invoiceReader.read(input, isNidusFile, (line) => event.sender.send("invoice:progress", line));
+    return invoiceReader.read(input, isNidusInvoiceFile, (line) => event.sender.send("invoice:progress", line));
   });
   // The page's own light or dark (its appearance setting may differ from the system's).
   ipcMain.on("theme:set", (event, mode) => {
@@ -530,13 +588,18 @@ function registerIpc() {
   // A native notification; clicking it opens the page in the window that asked.
   ipcMain.on("notify", (event, notice) => {
     if (!fromNidus(event) || !Notification.isSupported() || !notice || typeof notice.title !== "string") return;
-    const target = typeof notice.path === "string" && notice.path.startsWith("/") ? notice.path : "/inbox";
+    const rawPath = typeof notice.path === "string" ? notice.path : "";
+    const safePath =
+      rawPath.startsWith("/") && !rawPath.startsWith("//") && !rawPath.startsWith("/\\")
+        ? rawPath
+        : "/inbox";
     const note = new Notification({ title: notice.title.slice(0, 200), body: String(notice.body ?? "").slice(0, 500) });
     note.on("click", () => {
       const win = BrowserWindow.fromWebContents(event.sender) ?? current();
-      if (!win) return void go(target);
+      if (!win || win.isDestroyed()) return void go(safePath);
       win.focus();
-      win.webContents.loadURL(new URL(target, new URL(win.webContents.getURL()).origin).toString());
+      const resolved = urls.notificationUrl(rawPath, win.webContents.getURL(), loadState().lastUrl, DEV_URL);
+      if (resolved) win.webContents.loadURL(resolved);
     });
     note.show();
   });

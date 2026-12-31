@@ -98,7 +98,7 @@ function SearchBody({
   const stock = useQuery(api.stock.search, canStock && term ? { query: term, includeArchived: false } : "skip");
   const invoicesOn = useFeature("invoices");
   const invoices = useQuery(api.invoices.search, invoicesOn && (canAssets || canStock) && term ? { query: term } : "skip");
-  const facets = useQuery(api.directory.facets, canPeople ? {} : "skip");
+  const facets = useQuery(api.directory.facets, canPeople && term ? {} : "skip");
   const directory = useQuery(api.directory.searchPeople, canPeople && facets?.hasDirectory && term ? { search: term } : "skip");
   const accounts = useQuery(
     api.people.search,

@@ -277,3 +277,19 @@ test("install on Windows fails closed, deletes temp folder, and never spawns on 
     }
   }
 });
+
+test("compareSemver rejects downgrades and install handles null release payloads safely", async () => {
+  assert.equal(updater.compareSemver("2.0.5", "2.0.4") > 0, true);
+  assert.equal(updater.compareSemver("2.0.4", "2.0.4"), 0);
+  assert.equal(updater.compareSemver("2.0.3", "2.0.4") < 0, true);
+  assert.equal(updater.compareSemver("1.9.9", "2.0.0") < 0, true);
+
+  const badNull = await updater.install(
+    /** @type {any} */ (null),
+    () => true,
+    () => undefined,
+    { isPackaged: true, platform: "darwin" },
+  );
+  assert.equal(badNull.ok, false);
+  assert.match(badNull.message ?? "", /isn't valid/i);
+});

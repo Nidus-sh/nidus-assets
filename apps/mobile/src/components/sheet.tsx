@@ -38,6 +38,7 @@ export function SheetHeader({
   title,
   confirm,
   onConfirm,
+  onCancel,
   disabled,
   busy,
   cancelLabel = "Cancel",
@@ -45,6 +46,7 @@ export function SheetHeader({
   title: string;
   confirm?: string;
   onConfirm?: () => void;
+  onCancel?: () => void;
   disabled?: boolean;
   busy?: boolean;
   cancelLabel?: string;
@@ -54,7 +56,7 @@ export function SheetHeader({
     <Stack.Screen
       options={{
         title,
-        headerLeft: () => <HeaderTextButton label={cancelLabel} onPress={() => router.back()} />,
+        headerLeft: () => <HeaderTextButton label={cancelLabel} onPress={() => (onCancel ? onCancel() : router.back())} />,
         headerRight: confirm
           ? () => (
               <HeaderTextButton label={busy ? `${confirm}…` : confirm} bold disabled={disabled || busy} onPress={() => onConfirm?.()} />

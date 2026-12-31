@@ -49,9 +49,16 @@ function useCategory(categoryId: string) {
 
 function CategoryPage() {
   const { categoryId } = Route.useParams();
+  return <CategoryDetail key={categoryId} categoryId={categoryId} />;
+}
+
+function CategoryDetail({ categoryId }: { categoryId: string }) {
   const category = useCategory(categoryId);
-  if (!category) {
+  if (category === undefined) {
     return <PageSkeleton variant="detail" stats={0} label="Loading category…" />;
+  }
+  if (category === null) {
+    return <p className="text-sm text-muted-foreground">This category was not found in your company.</p>;
   }
   const fields = category.fields.filter((field) => !field.isArchived);
   return (

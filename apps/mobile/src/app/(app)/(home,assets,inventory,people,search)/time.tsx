@@ -25,13 +25,16 @@ export default function TimeScreen() {
   const router = useRouter();
   const { run } = useRun();
   const [back, setBack] = useState(0);
+  const [who, setWho] = useState<"mine" | "all">("mine");
   const range = weekRange(back);
   const config = useLive(api.timeEntries.config, {});
-  const list = useLive(api.timeEntries.list, { from: range.from, to: range.to });
+  const canManage = Boolean(config.data?.canManage);
+  const effectiveWho = canManage ? who : "mine";
+  const list = useLive(api.timeEntries.list, { who: effectiveWho, from: range.from, to: range.to });
   const remove = useMutation(api.timeEntries.remove);
   const decide = useMutation(api.timeEntries.decide);
   const entries = list.data?.entries ?? [];
-  const drafts = entries.filter((entry) => entry.status === "draft" || entry.status === "rejected");
+  const drafts = entries.filter((entry) => entry.editable && (entry.status === "draft" || entry.status === "rejected"));
   return (
     <>
       <Stack.Screen options={{ title: "Time" }} />
@@ -40,6 +43,12 @@ export default function TimeScreen() {
       </Stack.Toolbar>
       <FormScreen>
         <Section>
+          {canManage ? (
+            <Picker selectedValue={who} onValueChange={(v) => setWho(v as "mine" | "all")}>
+              <Picker.Item label="My time" value="mine" />
+              <Picker.Item label="Everyone" value="all" />
+            </Picker>
+          ) : null}
           <Picker selectedValue={back} onValueChange={(value) => setBack(Number(value))}>
             {Array.from({ length: 12 }, (_, i) => (
               <Picker.Item key={i} label={weekRange(i).label} value={i} />
@@ -60,7 +69,15 @@ export default function TimeScreen() {
               key={entry.id}
               icon="clock"
               title={`${formatMinutes(entry.minutes)} · ${entry.projectName ?? "No project"}`}
-              subtitle={[formatDay(entry.day), entry.taskTitle, entry.billable ? "Billable" : null, entry.notes].filter(Boolean).join(" · ")}
+              subtitle={[
+                effectiveWho === "all" ? entry.personName : null,
+                formatDay(entry.day),
+                entry.taskTitle,
+                entry.billable ? "Billable" : null,
+                entry.notes,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
               value={ENTRY_STATUS_LABELS[entry.status as EntryStatus]}
               onPress={
                 entry.editable

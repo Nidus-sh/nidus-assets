@@ -1,6 +1,5 @@
 import {
   ASSET_CONDITION_LABELS,
-  LIST_CAP,
   MAX_REORDER_POINT,
   canonicalSku,
   cleanExtraFields,
@@ -45,23 +44,31 @@ import { autoLinkSerialMatches } from "./discovery";
 import { itemBalances } from "./lib/stockBalances";
 
 const MAX_QTY = 1_000_000;
+const STOCK_LIST_CAP = 500;
+const STOCK_SEARCH_CAP = 200;
 
 export const list = query({
   args: {},
   handler: async (ctx) => {
     const access = await requireScoped(ctx, "inventory.read");
+    const scanLimit = access.scope.all ? STOCK_LIST_CAP + 1 : STOCK_LIST_CAP * 2;
     const rows = await ctx.db
       .query("stockItems")
       .withIndex("by_company_and_archived", (q) =>
         q.eq("tenantId", access.company._id).eq("isArchived", false),
       )
-      .take(LIST_CAP + 1);
+      .take(scanLimit);
     const categoryNames = new Map<string, string | null>();
     const items = [];
-    for (const row of rows.slice(0, LIST_CAP)) {
+    let moreVisible = false;
+    for (const row of rows) {
       const balances = await itemBalances(ctx, row._id);
       const companyRows = balances.filter((balance) => balance.tenantId === access.company._id);
       if (!itemVisible(access.scope, companyRows)) continue;
+      if (items.length >= STOCK_LIST_CAP) {
+        moreVisible = true;
+        break;
+      }
       const own = companyRows.filter((balance) => inScope(access.scope, balance.locationId));
       let categoryName: string | null = null;
       if (row.categoryId) {
@@ -80,7 +87,7 @@ export const list = query({
     }
     return {
       items,
-      capped: rows.length > LIST_CAP,
+      capped: moreVisible || rows.length >= scanLimit,
       defaultReorderPoint: companyReorderPoint(access.company),
     };
   },
@@ -96,16 +103,17 @@ export const search = query({
     const term = args.query.trim();
     const includeArchived = args.includeArchived === true;
     if (!term) {
+      const scanLimit = access.scope.all ? STOCK_SEARCH_CAP + 1 : STOCK_SEARCH_CAP * 2;
       const rows = await ctx.db
         .query("stockItems")
         .withIndex("by_company_and_archived", (q) =>
           q.eq("tenantId", access.company._id).eq("isArchived", includeArchived),
         )
-        .take(LIST_CAP + 1);
+        .take(scanLimit);
       const visible = await visibleItems(ctx, access.scope, rows);
       return {
-        items: visible.slice(0, LIST_CAP).map((row) => summarizeItem(row, access.company)),
-        capped: visible.length > LIST_CAP,
+        items: visible.slice(0, STOCK_SEARCH_CAP).map((row) => summarizeItem(row, access.company)),
+        capped: visible.length > STOCK_SEARCH_CAP || rows.length >= scanLimit,
       };
     }
     const found = new Map<string, Doc<"stockItems">>();
@@ -125,14 +133,14 @@ export const search = query({
         const searchedQuery = q.search("searchText", term).eq("tenantId", access.company._id);
         return includeArchived ? searchedQuery : searchedQuery.eq("isArchived", false);
       })
-      .take(LIST_CAP);
+      .take(STOCK_SEARCH_CAP + 1);
     for (const item of searched) {
       found.set(item._id, item);
     }
     const visible = await visibleItems(ctx, access.scope, [...found.values()]);
     return {
-      items: visible.slice(0, LIST_CAP).map((row) => summarizeItem(row, access.company)),
-      capped: visible.length > LIST_CAP,
+      items: visible.slice(0, STOCK_SEARCH_CAP).map((row) => summarizeItem(row, access.company)),
+      capped: visible.length > STOCK_SEARCH_CAP,
     };
   },
 });

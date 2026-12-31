@@ -163,9 +163,17 @@ function MatchLink({ match }: { match: Match }) {
     );
   }
   if (match.kind === "stock") {
-    return <Link to="/inventory">{body(Warehouse, "Stock", match.sku, match.name)}</Link>;
+    return (
+      <Link to="/inventory/$itemId" params={{ itemId: match.stockItemId }}>
+        {body(Warehouse, "Stock", match.sku, match.name)}
+      </Link>
+    );
   }
-  return <Link to="/locations">{body(MapPin, "Location", match.code, match.name)}</Link>;
+  return (
+    <Link to="/locations/$locationId" params={{ locationId: match.locationId }}>
+      {body(MapPin, "Location", match.code, match.name)}
+    </Link>
+  );
 }
 
 /**

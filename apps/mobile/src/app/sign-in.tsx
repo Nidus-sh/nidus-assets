@@ -11,11 +11,13 @@ import { Platform } from "react-native";
 import { ActionRow, Field, FormScreen, NavRow, Note, PrimaryButton, Section, SectionFooter, SectionHeader } from "~/components/ui";
 import * as Auth from "~/lib/auth";
 import { BACKENDS, backendById, backendSelectable } from "~/lib/backend";
+import { errorMessage, useLive } from "~/lib/data";
+import { routes } from "~/lib/routes";
 import { cleanCompanySlug, isSsoCallback } from "~/lib/safety";
 import { LAST_COMPANY_KEY, LAST_EMAIL_KEY, useSession } from "~/lib/session";
 import { ThemeProvider, useTheme } from "~/lib/theme";
 
-type Step = "identify" | "microsoft" | "password" | "code";
+type Step = "identify" | "microsoft" | "password" | "code" | "recovery";
 
 export default function SignInScreen() {
   return (
@@ -49,6 +51,13 @@ function SignIn() {
 
   const slug = cleanCompanySlug(company);
   const emailLooksValid = email.includes("@") && email.includes(".") && !email.includes(" ");
+  const signup = useLive(api.system.signupAvailable, {});
+  const recoveryAvailable = useLive(
+    api.ownerRecovery.signInAvailable,
+    step !== "identify" && slug.length >= 2 ? { slug } : "skip",
+  );
+  const signupEnabled = signup.data?.enabled !== false;
+  const canOwnerRecover = Boolean(recoveryAvailable.data?.available);
 
   useEffect(() => {
     void (async () => {
@@ -185,8 +194,25 @@ function SignIn() {
         if (!done) setStep("code");
       } catch (caught) {
         if (step === "code") throw caught;
+        const detail = errorMessage(caught);
+        if (/too many|locked|wait|try again in|network|offline|fetch|timed out|unavailable/i.test(detail)) {
+          throw caught;
+        }
         throw new Error("Sign-in failed. Check the company, email and password.");
       }
+    });
+
+  const submitRecovery = () =>
+    run(async () => {
+      if (!emailLooksValid || !password || code.trim().length < 6) return;
+      await AsyncStorage.setItem(LAST_EMAIL_KEY, email.trim());
+      const token = await Auth.signInOwnerRecovery(session.backend, {
+        slug,
+        email: email.trim(),
+        password,
+        code: code.trim(),
+      });
+      await session.begin(token);
     });
 
   const subtitle = {
@@ -194,6 +220,7 @@ function SignIn() {
     microsoft: "This company signs in with Microsoft.",
     password: "Passwords are per company. The same email in another company has a separate password.",
     code: "Enter the 6-digit code from your authenticator app, or a recovery code.",
+    recovery: "Break-glass owner recovery: enter the owner email, recovery password, and 6-digit authenticator code.",
   }[step];
 
   if (!loaded) return null;
@@ -273,6 +300,32 @@ function SignIn() {
             onSubmitEditing={() => void submitPassword()}
           />
         ) : null}
+        {step === "recovery" ? (
+          <>
+            <Field
+              placeholder="owner@company.com"
+              accessibilityLabel="Owner email"
+              defaultValue={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <Field
+              placeholder="Recovery password"
+              secureTextEntry
+              onChangeText={setPassword}
+            />
+            <Field
+              placeholder="6-digit authenticator code"
+              keyboardType="number-pad"
+              autoComplete="one-time-code"
+              onChangeText={setCode}
+              returnKeyType="go"
+              onSubmitEditing={() => void submitRecovery()}
+            />
+          </>
+        ) : null}
         <SectionFooter>
           <Note>{subtitle}</Note>
         </SectionFooter>
@@ -299,6 +352,32 @@ function SignIn() {
         {step === "code" ? (
           <PrimaryButton label={busy ? "Verifying…" : "Verify"} disabled={busy || code.trim().length < 6} onPress={submitPassword} />
         ) : null}
+        {step === "recovery" ? (
+          <PrimaryButton
+            label={busy ? "Signing in…" : "Sign in with owner recovery"}
+            disabled={busy || !emailLooksValid || !password || code.trim().length < 6}
+            onPress={submitRecovery}
+          />
+        ) : null}
+        {step === "password" ? (
+          <ActionRow
+            icon="mail"
+            label="Forgot password?"
+            onPress={() => router.push(routes.forgotPassword(slug))}
+          />
+        ) : null}
+        {canOwnerRecover && (step === "microsoft" || step === "password") ? (
+          <ActionRow
+            icon="key"
+            label="Owner recovery sign-in"
+            onPress={() => {
+              setPassword("");
+              setCode("");
+              setError(null);
+              setStep("recovery");
+            }}
+          />
+        ) : null}
         {step !== "identify" ? <ActionRow label="Change company" icon="chevronLeft" onPress={reset} /> : null}
         {error ? (
           <SectionFooter>
@@ -315,7 +394,9 @@ function SignIn() {
             subtitle="Explore a sample company. No account needed."
             onPress={() => void run(session.signInDemo)}
           />
-          <NavRow icon="company" title="Create a company" subtitle="Start a 14-day Business trial." onPress={() => router.push("/create-company")} />
+          {signupEnabled ? (
+            <NavRow icon="company" title="Create a company" subtitle="Start a 14-day Business trial." onPress={() => router.push("/create-company")} />
+          ) : null}
         </Section>
       ) : null}
 

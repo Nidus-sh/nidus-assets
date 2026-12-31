@@ -319,7 +319,7 @@ export function clickableRow(onOpen: () => void, label?: string) {
   return {
     role: "link" as const,
     ...(label ? { "aria-label": label } : {}),
-    className: "cursor-pointer",
+    className: "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
     tabIndex: 0,
     onClick: (event: MouseEvent) => {
       if (

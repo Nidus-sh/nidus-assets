@@ -213,6 +213,7 @@ export {
   labelPageInches,
   labelQrModules,
   labelQrSvg,
+  otpauthQrSvg,
   labelSizeLabel,
   labelSizePoints,
   labelsPerPage,

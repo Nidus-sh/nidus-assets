@@ -20,7 +20,7 @@ import { useOrdersAccess } from "~/components/order-invoice";
 import { LocationPicker } from "~/components/pickers";
 import { SheetHeader } from "~/components/sheet";
 import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, Loading, NavRow, PrimaryButton, Section } from "~/components/ui";
-import { useLive, useMutation, useRun } from "~/lib/data";
+import { useDebounced, useLive, useMutation, useRun } from "~/lib/data";
 import { dayString, formatDay } from "~/lib/format";
 import { awaitPick } from "~/lib/pick-bus";
 import { routes } from "~/lib/routes";
@@ -46,7 +46,8 @@ export default function PurchaseOrders() {
 function Orders() {
   const router = useRouter();
   const [search, setSearch] = useState("");
-  const orders = useLive(api.purchaseOrders.list, { search });
+  const debouncedSearch = useDebounced(search.trim(), 250);
+  const orders = useLive(api.purchaseOrders.list, { search: debouncedSearch });
   return (
     <>
       <SheetHeader title="Purchase orders" cancelLabel="Close" />
@@ -235,7 +236,14 @@ function Detail({ id }: { id: Id<"purchaseOrders"> }) {
         {order.assets.length ? (
           <Section title="Received assets">
             {order.assets.map((asset) => (
-              <NavRow key={asset.id} title={asset.tag} onPress={() => router.push(routes.asset(asset.id))} />
+              <NavRow
+                key={asset.id}
+                title={asset.tag}
+                onPress={() => {
+                  if (router.canDismiss()) router.dismissAll();
+                  router.push(routes.asset(asset.id));
+                }}
+              />
             ))}
           </Section>
         ) : null}
@@ -247,7 +255,10 @@ function Detail({ id }: { id: Id<"purchaseOrders"> }) {
                   key={inv.id}
                   title={inv.label}
                   value={inv.amountMinor !== null && inv.currency ? formatMinor(inv.amountMinor, inv.currency) : undefined}
-                  onPress={() => router.push(routes.invoice(inv.id))}
+                  onPress={() => {
+                    if (router.canDismiss()) router.dismissAll();
+                    router.push(routes.invoice(inv.id));
+                  }}
                 />
               ))}
               {order.invoice && order.linkedInvoices.length === 1 ? (

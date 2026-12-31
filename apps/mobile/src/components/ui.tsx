@@ -36,6 +36,7 @@ import {
   semantics,
   Shapes,
   size as composeSize,
+  weight,
 } from "@expo/ui/jetpack-compose/modifiers";
 import { listRowBackground, scrollDismissesKeyboard } from "@expo/ui/swift-ui/modifiers";
 import {
@@ -81,6 +82,7 @@ const dismissKeyboardOnScroll = [ios ? scrollDismissesKeyboard("interactively") 
 
 type RowPosition = "only" | "leading" | "middle" | "trailing";
 const AndroidRowPositionContext = createContext<RowPosition | null>(null);
+const AndroidInlineRowContext = createContext(false);
 
 function rowPosition(index: number, total: number): RowPosition {
   if (total <= 1) return "only";
@@ -349,6 +351,7 @@ function AndroidSection({ children, title, hidden }: ComponentProps<typeof Field
                   </AndroidRowPositionContext.Provider>
                 );
               }
+              const isHorizontalRow = isValidElement(child) && child.type === Row;
               return (
                 <ComposeColumn
                   key={index}
@@ -359,7 +362,11 @@ function AndroidSection({ children, title, hidden }: ComponentProps<typeof Field
                     padding(16, 6, 16, 6),
                   ]}
                 >
-                  {child}
+                  {isHorizontalRow ? (
+                    <AndroidInlineRowContext.Provider value={true}>{child}</AndroidInlineRowContext.Provider>
+                  ) : (
+                    child
+                  )}
                 </ComposeColumn>
               );
             })}
@@ -495,18 +502,43 @@ export function InfoRow({ label, value, onPress }: { label: string; value?: stri
 /** A text field row. Uncontrolled: pass `defaultValue` and read `onChangeText`. */
 export function Field(props: TextInputProps & { label?: string }) {
   const theme = useTheme();
-  const { label, ...input } = props;
+  const inInlineRow = useContext(AndroidInlineRowContext);
+  const { label, modifiers, style, ...input } = props;
+  if (!ios) {
+    const fieldModifiers = [...(inInlineRow && !label ? [weight(1)] : [fillMaxWidth()]), ...(modifiers ?? [])];
+    const androidInput = (
+      <TextInput
+        placeholderTextColor={theme.tertiaryText}
+        textStyle={{ color: theme.text, fontSize: 17 }}
+        style={{ paddingVertical: label ? 4 : 10, paddingHorizontal: inInlineRow ? 4 : 0, ...style }}
+        {...input}
+        modifiers={fieldModifiers}
+        placeholder={input.placeholder ?? label}
+        accessibilityLabel={input.accessibilityLabel ?? label}
+      />
+    );
+    if (!label) return androidInput;
+    return (
+      <ComposeColumn modifiers={[...(inInlineRow ? [weight(1)] : [fillMaxWidth()]), padding(0, 4, 0, 4)]}>
+        <ComposeText color={theme.secondaryText} style={{ typography: "labelMedium" }}>
+          {label}
+        </ComposeText>
+        {androidInput}
+      </ComposeColumn>
+    );
+  }
   const field = (
     <TextInput
       placeholderTextColor={theme.tertiaryText}
       textStyle={{ color: theme.text, fontSize: 17 }}
-      style={ios ? undefined : { paddingVertical: 14, paddingHorizontal: 16 }}
+      style={style}
       {...input}
+      modifiers={modifiers}
       placeholder={input.placeholder ?? label}
       accessibilityLabel={input.accessibilityLabel ?? label}
     />
   );
-  if (!label || !ios) return field;
+  if (!label) return field;
   return (
     <Row spacing={12} alignment="center">
       <Text textStyle={{ color: theme.text }}>{label}</Text>
@@ -543,7 +575,23 @@ export function ActionRow({
   icon?: IconKey;
 }) {
   const theme = useTheme();
+  const inInlineRow = useContext(AndroidInlineRowContext);
   const androidRow = useAndroidRowProps(disabled ? undefined : onPress);
+  if (!ios && inInlineRow) {
+    const tintColor = disabled ? theme.tertiaryText : destructive ? theme.danger : theme.tint;
+    return (
+      <Row
+        spacing={6}
+        alignment="center"
+        onPress={disabled ? undefined : onPress}
+        disabled={disabled}
+        style={{ paddingHorizontal: label ? 10 : 6, paddingVertical: 8 }}
+      >
+        {icon ? <Icon name={icons[icon]} size={20} color={tintColor} /> : null}
+        {label ? <Text textStyle={{ color: tintColor, fontWeight: "600" }}>{label}</Text> : null}
+      </Row>
+    );
+  }
   return (
     <ListItem
       onPress={androidRow ? undefined : disabled ? undefined : onPress}
@@ -653,15 +701,16 @@ export function RouteError({ error, retry }: { error: Error; retry: () => Promis
   );
 }
 
-/** Loads the next page when it scrolls into view (put it after a paginated list's rows). */
+/** Loads the next page when it scrolls into view or is tapped (put it after a paginated list's rows). */
 export function LoadMore({ status, onLoad }: { status: string; onLoad: () => void }) {
   const theme = useTheme();
   if (status === "Exhausted") return null;
+  const canLoad = status === "CanLoadMore";
   return (
-    <Row onAppear={status === "CanLoadMore" ? onLoad : undefined} style={{ paddingVertical: 8 }}>
+    <Row onAppear={canLoad ? onLoad : undefined} onPress={canLoad ? onLoad : undefined} style={{ paddingVertical: 8 }}>
       <Spacer />
-      <Text textStyle={{ color: theme.secondaryText, fontSize: 13 }}>
-        {status === "CanLoadMore" ? "Load more" : "Loading…"}
+      <Text textStyle={{ color: canLoad ? theme.tint : theme.secondaryText, fontSize: 13, fontWeight: canLoad ? "600" : "400" }}>
+        {canLoad ? "Load more" : "Loading…"}
       </Text>
       <Spacer />
     </Row>

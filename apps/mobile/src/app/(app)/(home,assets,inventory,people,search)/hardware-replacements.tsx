@@ -161,7 +161,7 @@ function HardwareReplacementsBody() {
     setBusy(true);
     setError(null);
     try {
-      const started = await startRun({ ...(notesDraft.trim() ? { manualNotes: notesDraft.trim() } : {}) });
+      const started = await startRun(notesDraft.trim() ? { manualNotes: notesDraft.trim() } : {});
       setSelectedRunId(started.runId);
       setNotesDirty(false);
     } catch (caught) {

@@ -70,11 +70,13 @@ export default function AssignAssetSheet() {
         await assignToLocation({ assetId, locationId: locationId as Id<"locations">, notes: note });
       } else if (recipient) {
         const inPerson = signHere && has("receipts");
+        const emailReceipt = !inPerson && requestReceipt && has("receipts");
         const result = await assign({
           assetId,
           assigneeId: (recipient.userId ?? undefined) as Id<"users"> | undefined,
           assigneePersonId: recipient.userId ? undefined : ((recipient.personId ?? undefined) as Id<"directoryPeople"> | undefined),
           notes: note,
+          requestReceipt: emailReceipt || inPerson || undefined,
           signReceiptInPerson: inPerson || undefined,
         });
         receiptId = (result as { receiptId?: string | null } | null)?.receiptId ?? null;
@@ -158,9 +160,28 @@ export default function AssignAssetSheet() {
             </Section>
           ) : (
             <Section>
-              <Switch label="Sign a receipt on this device now" value={signHere} onValueChange={setSignHere} />
+              <Switch
+                label="Email a receipt to sign"
+                value={requestReceipt && !signHere}
+                onValueChange={(on) => {
+                  setRequestReceipt(on);
+                  if (on) setSignHere(false);
+                }}
+              />
+              <Switch
+                label="Sign a receipt on this device now"
+                value={signHere}
+                onValueChange={(on) => {
+                  setSignHere(on);
+                  if (on) setRequestReceipt(false);
+                }}
+              />
               <SectionFooter>
-                <Note>After you assign, hand them this device to sign. You are the witness, and they are emailed a signed copy.</Note>
+                <Note>
+                  {signHere
+                    ? "After you assign, hand them this device to sign. You are the witness, and they are emailed a signed copy."
+                    : "Emailing a receipt sends a signing link to their email address."}
+                </Note>
               </SectionFooter>
             </Section>
           )

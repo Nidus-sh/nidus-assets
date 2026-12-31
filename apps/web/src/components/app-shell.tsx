@@ -167,9 +167,10 @@ export function AppShell({
   }, [appTitle]);
 
   useEffect(() => {
+    if (isDemo) return;
     const timer = window.setInterval(onRefreshAccess, MEMBERSHIP_REFRESH_MS);
     return () => window.clearInterval(timer);
-  }, [onRefreshAccess]);
+  }, [isDemo, onRefreshAccess]);
 
   return (
     <SidebarProvider className={cn(brand && "brand-tint", desktopKind && "desktop-shell")} style={brand ? (brand as CSSProperties) : undefined}>
@@ -223,6 +224,18 @@ export function AppShell({
           showInbox={permissions.includes("notifications.read")}
           title={pageTitle}
           companyName={company ? company.name : "Organization sign-in"}
+          accountMenu={
+            <MobileAccountMenu
+              displayName={displayName}
+              email={email}
+              roles={roles}
+              pathname={pathname}
+              isDemo={isDemo}
+              adminTo={permissions.includes("admin.access") ? adminLandingPath(company?.ssoAddonEnabled) : null}
+              onExitDemo={requestDemoExit}
+              onInstall={() => void install()}
+            />
+          }
         />
         <header className="desktop-page-header sticky top-0 z-20 hidden h-12 shrink-0 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:flex">
           <SidebarTrigger className="-ml-1 shrink-0" aria-label="Toggle navigation" />
@@ -264,9 +277,9 @@ export function AppShell({
           {isDemo ? <DemoTourCard tour={tour} pathname={pathname} /> : null}
           <ConnectionNotice />
           <DesktopUpdateBanner />
-          <PaymentBanner />
-          <TrialBanner />
-          <CapBanner />
+          {!isDemo && permissions.includes("admin.access") ? <PaymentBanner /> : null}
+          {!isDemo && permissions.includes("admin.access") ? <TrialBanner /> : null}
+          {!isDemo && (permissions.includes("admin.access") || permissions.includes("assets.write")) ? <CapBanner /> : null}
           <MyColorsContext.Provider value={myColors}>{children}</MyColorsContext.Provider>
         </div>
         <MobileTabBar tabs={tabs} pathname={pathname} />
@@ -286,15 +299,17 @@ function MobileTopBar({
   companyName,
   showInbox,
   backTo,
+  accountMenu,
 }: {
   title: string;
   companyName: string;
   showInbox: boolean;
   /** On a detail page, the list to go back to. Navigation opens from the tab bar's "More". */
   backTo: NavPath | null;
+  accountMenu?: ReactNode;
 }) {
   return (
-    <header className="sticky top-0 z-20 flex min-h-14 items-center gap-2 border-b bg-background/95 pt-[env(safe-area-inset-top)] pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))] backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden">
+    <header className="sticky top-0 z-20 flex min-h-14 items-center gap-1.5 border-b bg-background/95 pt-[env(safe-area-inset-top)] pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))] backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden">
       {backTo ? <BackButton to={backTo} label={title} /> : null}
       <div className={`grid min-w-0 leading-tight ${backTo ? "" : "pl-2"}`}>
         <span className="truncate text-sm font-semibold">{title}</span>
@@ -303,6 +318,7 @@ function MobileTopBar({
       <SearchTrigger compact className="ml-auto" />
       <AskNidusTrigger compact />
       {showInbox ? <InboxBellButton /> : null}
+      {accountMenu}
     </header>
   );
 }
@@ -632,6 +648,92 @@ function NavSectionGroup({ section, pathname, tourPath }: { section: NavSection;
         </CollapsibleContent>
       </SidebarGroup>
     </Collapsible>
+  );
+}
+
+function MobileAccountMenu({
+  displayName,
+  email,
+  roles,
+  pathname,
+  isDemo,
+  adminTo,
+  onInstall,
+  onExitDemo,
+}: {
+  displayName: string;
+  email: string | null;
+  roles: string[];
+  pathname: string;
+  isDemo: boolean;
+  adminTo: NavPath | null;
+  onInstall: () => void;
+  onExitDemo: () => void;
+}) {
+  const { choice, setChoice } = useThemeChoice();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-9 shrink-0 rounded-full"
+          aria-label={`Account menu (${displayName})`}
+        >
+          <Avatar className="size-7 rounded-md">
+            <AvatarFallback className="rounded-md bg-primary text-xs font-medium text-primary-foreground">
+              {displayName.slice(0, 2).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="bottom" align="end" className="w-60">
+        <DropdownMenuLabel className="grid gap-0.5">
+          <span className="truncate text-sm font-medium text-foreground">{displayName}</span>
+          {email ? <span className="truncate text-xs font-normal text-muted-foreground">{email}</span> : null}
+          <span className="truncate text-xs font-normal text-muted-foreground">
+            {roles.length > 0 ? roles.join(", ") : "No role"}
+          </span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link to="/profile">
+            <UserRound />
+            Profile
+          </Link>
+        </DropdownMenuItem>
+        {adminTo ? (
+          <DropdownMenuItem asChild>
+            <Link to={adminTo}>
+              <Settings />
+              Administration
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
+        <InstallAppMenuItem onInstall={onInstall} />
+        <DropdownMenuItem asChild>
+          <Link to="/get-apps">
+            <Smartphone />
+            Get apps
+          </Link>
+        </DropdownMenuItem>
+        <HelpMenuItem pathname={pathname} />
+        <DropdownMenuItem asChild>
+          <Link to="/bug-reports" search={pathname.startsWith("/bug-reports") ? {} : { from: pathname }}>
+            <Bug />
+            Report a bug
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <ThemeMenuGroup choice={choice} setChoice={setChoice} />
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => (isDemo ? onExitDemo() : signOutToSignIn())}>
+          <LogOut />
+          {isDemo ? "Exit demo" : "Sign out"}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

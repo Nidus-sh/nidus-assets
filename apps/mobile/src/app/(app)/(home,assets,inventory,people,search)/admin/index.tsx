@@ -29,6 +29,9 @@ export default function AdminScreen() {
           <NavRow icon="key" title="Owner recovery" onPress={() => router.push(routes.adminPage("owner-recovery"))} selected={isSelected(routes.adminPage("owner-recovery"))} />
         </Section>
         <Section title="Company">
+          <NavRow icon="puzzle" title="Features" onPress={() => router.push(routes.adminPage("features"))} selected={isSelected(routes.adminPage("features"))} />
+          <NavRow icon="money" title="Finance & depreciation" onPress={() => router.push(routes.adminPage("finance"))} selected={isSelected(routes.adminPage("finance"))} />
+          <NavRow icon="tune" title="Custom fields" onPress={() => router.push(routes.adminPage("record-fields"))} selected={isSelected(routes.adminPage("record-fields"))} />
           <NavRow icon="palette" title="Branding" onPress={() => router.push(routes.adminPage("branding"))} selected={isSelected(routes.adminPage("branding"))} />
           <NavRow icon="mail" title="Templates" onPress={() => router.push(routes.adminPage("templates"))} selected={isSelected(routes.adminPage("templates"))} />
           <NavRow icon="bell" title="Alerts" onPress={() => router.push(routes.adminPage("alerts"))} selected={isSelected(routes.adminPage("alerts"))} />
@@ -38,9 +41,11 @@ export default function AdminScreen() {
           <NavRow icon="bank" title="Microsoft Entra" onPress={() => router.push(routes.adminPage("entra"))} selected={isSelected(routes.adminPage("entra"))} />
           <NavRow icon="discovery" title="Device sources and ticketing" onPress={() => router.push(routes.adminPage("integrations"))} selected={isSelected(routes.adminPage("integrations"))} />
           <NavRow icon="sparkles" title="AI" onPress={() => router.push(routes.adminPage("ai"))} selected={isSelected(routes.adminPage("ai"))} />
+          <NavRow icon="key" title="API, MCP & SCIM" onPress={() => router.push(routes.adminPage("api"))} selected={isSelected(routes.adminPage("api"))} />
         </Section>
         <Section>
           <NavRow icon="idea" title="Feature requests" onPress={() => router.push(routes.adminPage("feature-requests"))} selected={isSelected(routes.adminPage("feature-requests"))} />
+          <NavRow icon="bug" title="Bug reports" onPress={() => router.push(routes.bugReports)} selected={isSelected(routes.bugReports)} />
         </Section>
       </FormScreen>
     </>

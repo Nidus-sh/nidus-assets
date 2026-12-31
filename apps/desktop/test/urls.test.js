@@ -104,3 +104,26 @@ test("isUpdateUrl accepts only verified GitHub releases and installer-only /file
   assert.ok(!urls.isUpdateUrl("https://evil.example/files/app/nidus.exe"));
   assert.ok(!urls.isUpdateUrl("http://nidus.sh/files/app/nidus.exe"));
 });
+
+test("notificationUrl sanitizes protocol-relative paths and safely resolves when window is on data: offline page", () => {
+  assert.equal(
+    urls.notificationUrl("/assets/a1", "https://acme.nidus.sh/dashboard", undefined),
+    "https://acme.nidus.sh/assets/a1",
+  );
+  assert.equal(
+    urls.notificationUrl("//evil.com/phish", "https://acme.nidus.sh/dashboard", undefined),
+    "https://acme.nidus.sh/inbox",
+  );
+  assert.equal(
+    urls.notificationUrl("/\\evil.com/phish", "https://acme.nidus.sh/dashboard", undefined),
+    "https://acme.nidus.sh/inbox",
+  );
+  assert.equal(
+    urls.notificationUrl("https://evil.com/phish", "https://acme.nidus.sh/dashboard", undefined),
+    "https://acme.nidus.sh/inbox",
+  );
+  assert.equal(
+    urls.notificationUrl("/inbox", "data:text/html;charset=utf-8,%3C!doctype%20html%3E", "https://acme.nidus.sh/assets"),
+    "https://acme.nidus.sh/inbox",
+  );
+});

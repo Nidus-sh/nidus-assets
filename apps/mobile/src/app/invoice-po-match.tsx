@@ -244,6 +244,26 @@ function InvoicePoMatchBody({ invoiceId }: { invoiceId: Id<"invoices"> }) {
           ) : null}
         </Section>
 
+        {s.recentRuns.length > 1 ? (
+          <Section title="Reconciliation runs">
+            <Picker
+              selectedValue={effectiveRunId ?? ""}
+              onValueChange={(value) => {
+                setSelectedRunId(value as Id<"invoicePoMatchRuns">);
+                setDirty(false);
+              }}
+            >
+              {s.recentRuns.map((r) => (
+                <Picker.Item
+                  key={r.id}
+                  label={`${PO_MATCH_STATUS_LABELS[r.status]}${r.selectedOrderNumber ? ` · ${r.selectedOrderNumber}` : ""}`}
+                  value={r.id}
+                />
+              ))}
+            </Picker>
+          </Section>
+        ) : null}
+
         {run && snapshot ? (
           <>
             <Section title="Status">
@@ -290,11 +310,29 @@ function InvoicePoMatchBody({ invoiceId }: { invoiceId: Id<"invoices"> }) {
                 ))}
               </Picker>
               {selectedOrder ? (
-                <NavRow
-                  title={`Open ${selectedOrder.number}`}
-                  subtitle={`${selectedOrder.vendor} · ${selectedOrder.status}`}
-                  onPress={() => router.push({ pathname: "/purchase-orders", params: { id: selectedOrder.orderId } })}
-                />
+                <>
+                  <NavRow
+                    title={`Open ${selectedOrder.number}`}
+                    subtitle={`${selectedOrder.vendor} · ${selectedOrder.status}`}
+                    onPress={() => router.push({ pathname: "/purchase-orders", params: { id: selectedOrder.orderId } })}
+                  />
+                  {selectedOrder.lines.map((pl) => (
+                    <InfoRow
+                      key={pl.index}
+                      label={`${pl.name} (${pl.received}/${pl.quantity} received)`}
+                      value={formatMinor(pl.unitCostMinor, selectedOrder.currency)}
+                    />
+                  ))}
+                  {selectedOrder.linkedInvoices.map((li) => (
+                    <NavRow
+                      key={li.invoiceId}
+                      icon="document"
+                      title={`Linked invoice · ${li.invoiceNumber ?? li.vendor ?? li.invoiceDateDay ?? li.invoiceId}`}
+                      value={li.amountMinor != null && li.currency ? formatMinor(li.amountMinor, li.currency) : undefined}
+                      onPress={() => router.push(routes.invoice(li.invoiceId))}
+                    />
+                  ))}
+                </>
               ) : null}
             </Section>
 

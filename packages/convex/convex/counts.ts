@@ -1,5 +1,5 @@
 import {
-  LIST_CAP,
+  OFFLINE_COUNT_MAX_LINES,
   buildSearchText,
   canonicalAssetTag,
   canonicalSku,
@@ -12,7 +12,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
-import { assertInScope, denialFor, inScope, requireAnyScoped } from "./lib/locationScope";
+import { assertInScope, denialFor, inScope, requireAnyScoped, type LocationScope } from "./lib/locationScope";
 import { noteAssetsCreated } from "./lib/billing";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
@@ -31,18 +31,29 @@ const lineInput = v.object({
   note: v.optional(v.string()),
 });
 
+const COUNT_SESSION_LIST_CAP = 100;
+
 export const list = query({
   args: {},
   handler: async (ctx) => {
     const access = await requireAnyScoped(ctx, ["inventory.read", "assets.read"]);
+    const scanLimit = access.scope.all ? COUNT_SESSION_LIST_CAP : COUNT_SESSION_LIST_CAP * 3;
     const rows = await ctx.db
       .query("countSessions")
       .withIndex("by_company_and_status", (q) => q.eq("tenantId", access.company._id).eq("status", "synced"))
-      .take(LIST_CAP);
+      .order("desc")
+      .take(scanLimit);
+    const actorCache = new Map<Id<"users">, string>();
     const sessions = [];
     for (const row of rows) {
       if (!inScope(access.scope, row.locationId)) continue;
-      const actor = await ctx.db.get(row.startedByUserId);
+      if (sessions.length >= COUNT_SESSION_LIST_CAP) break;
+      let startedByName = actorCache.get(row.startedByUserId);
+      if (startedByName === undefined) {
+        const actor = await ctx.db.get(row.startedByUserId);
+        startedByName = actor && actor.tenantId === access.company._id ? actor.displayName : "Unknown";
+        actorCache.set(row.startedByUserId, startedByName);
+      }
       sessions.push({
         id: row._id,
         clientSessionKey: row.clientSessionKey,
@@ -52,7 +63,7 @@ export const list = query({
         openedAt: row.openedAt,
         syncedAt: row.syncedAt ?? null,
         startedByUserId: row.startedByUserId,
-        startedByName: actor && actor.tenantId === access.company._id ? actor.displayName : "Unknown",
+        startedByName,
       });
     }
     return { sessions };
@@ -135,7 +146,7 @@ export const get = query({
     const lines = await ctx.db
       .query("countLines")
       .withIndex("by_session", (q) => q.eq("sessionId", session._id))
-      .take(LIST_CAP);
+      .take(OFFLINE_COUNT_MAX_LINES);
     return {
       id: session._id,
       clientSessionKey: session.clientSessionKey,
@@ -219,6 +230,15 @@ export const sync = mutation({
       )
       .unique();
 
+    if (existing) {
+      assertInScope(
+        access.scope,
+        existing.locationId,
+        denialFor(access, "count.synced"),
+        "Count in a location you can work in.",
+      );
+    }
+
     // A large count arrives in batches under one session key. A later batch
     // keeps the location the session already has, even when it names none.
     let locationId = requestedLocationId ?? existing?.locationId;
@@ -232,6 +252,12 @@ export const sync = mutation({
         const hits = await identifyInCompany(ctx, access.company._id, line.scannedCode);
         const only = onlyLocation(hits);
         if (only) {
+          assertInScope(
+            access.scope,
+            only.locationId,
+            denialFor(access, "count.synced"),
+            "Count in a location you can work in.",
+          );
           locationId = only.locationId;
           break;
         }
@@ -269,6 +295,7 @@ export const sync = mutation({
       const outcome = await applyLine(ctx, {
         tenantId: access.company._id,
         actorUserId: access.user._id,
+        scope: access.scope,
         sessionId,
         locationId,
         canWriteAssets: access.permissions.includes("assets.write"),
@@ -333,6 +360,7 @@ async function applyLine(
   args: {
     tenantId: Id<"tenants">;
     actorUserId: Id<"users">;
+    scope: LocationScope;
     sessionId: Id<"countSessions">;
     locationId?: Id<"locations">;
     canWriteAssets: boolean;
@@ -382,7 +410,8 @@ async function applyLine(
       discrepancy = true;
       note = note ?? "Asset location did not match this count. The count did not move it.";
     }
-    if (args.condition && asset && args.canWriteAssets && asset.condition !== args.condition) {
+    const assetInScope = asset ? inScope(args.scope, asset.locationId) : false;
+    if (args.condition && asset && args.canWriteAssets && assetInScope && asset.condition !== args.condition) {
       await ctx.db.patch(asset._id, { condition: args.condition, updatedAt: args.now });
       await writeAudit(ctx, {
         tenantId: args.tenantId,
@@ -393,7 +422,7 @@ async function applyLine(
         beforeJson: JSON.stringify({ condition: asset.condition }),
         afterJson: JSON.stringify({ condition: args.condition, source: "count" }),
       });
-    } else if (args.condition && asset && !args.canWriteAssets && asset.condition !== args.condition) {
+    } else if (args.condition && asset && (!args.canWriteAssets || !assetInScope) && asset.condition !== args.condition) {
       note = note ?? "Condition was stored on the count and not written onto the asset.";
       discrepancy = true;
     }
@@ -420,6 +449,7 @@ async function applyLine(
               toLocationId: args.locationId,
               reason: "Count sync applied the variance because adjustment approval is off.",
               idempotencyKey: `count-adjust:${args.sessionId}:${args.clientLineKey}`,
+              ...(args.scope.all ? {} : { scope: args.scope }),
             });
             discrepancy = false;
             note = note ?? "On-hand was updated from this count.";
@@ -487,22 +517,28 @@ async function materializeUnknownCode(
   args: {
     tenantId: Id<"tenants">;
     actorUserId: Id<"users">;
+    scope: LocationScope;
+    locationId?: Id<"locations">;
     scannedCode: string;
     now: number;
   },
 ): Promise<ScanHit | null> {
   const upper = args.scannedCode.trim().toUpperCase();
   if (upper.startsWith("LOC:")) {
+    if (!args.scope.all) {
+      return null;
+    }
     const code = upper.slice(4).trim();
     if (!/^[A-Z0-9][A-Z0-9_-]{0,31}$/.test(code)) {
       return null;
     }
+    const leaf = code.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "loc";
     const locationId = await ctx.db.insert("locations", {
       tenantId: args.tenantId,
       name: code,
       code,
       kind: "other",
-      path: code,
+      path: `/${leaf}`,
       isArchived: false,
       createdAt: args.now,
       updatedAt: args.now,
@@ -518,6 +554,9 @@ async function materializeUnknownCode(
     return { kind: "location", locationId, code, name: code };
   }
   if (upper.startsWith("SKU:")) {
+    if (!args.scope.all) {
+      return null;
+    }
     const sku = canonicalSku(upper.slice(4).trim());
     if (!sku) {
       return null;
@@ -574,6 +613,9 @@ async function materializeUnknownCode(
   if (!custom.ok) {
     return null;
   }
+  if (!args.scope.all && (!args.locationId || !inScope(args.scope, args.locationId))) {
+    return null;
+  }
   const assetId = await ctx.db.insert("assets", {
     tenantId: args.tenantId,
     assetTag: tag,
@@ -581,6 +623,7 @@ async function materializeUnknownCode(
     name: tag,
     condition: "unknown",
     status: "in_stock",
+    ...(args.locationId ? { locationId: args.locationId } : {}),
     customFields: custom.values,
     searchText: buildSearchText([tag]),
     isArchived: false,

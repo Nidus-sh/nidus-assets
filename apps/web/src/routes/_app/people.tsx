@@ -43,8 +43,9 @@ type PeopleSortKey = "name" | "department" | "status" | "assets";
 function PeoplePage() {
   const detail = useMatch({ from: "/_app/people/$userId", shouldThrow: false });
   const directoryDetail = useMatch({ from: "/_app/people/directory/$personId", shouldThrow: false });
-  const facets = useQuery(api.directory.facets, {});
-  if (detail || directoryDetail) {
+  const isChildRoute = Boolean(detail || directoryDetail);
+  const facets = useQuery(api.directory.facets, isChildRoute ? "skip" : {});
+  if (isChildRoute) {
     return <Outlet />;
   }
   if (facets === undefined) {

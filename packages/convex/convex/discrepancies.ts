@@ -1,4 +1,3 @@
-import { LIST_CAP } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -11,6 +10,8 @@ import { itamError } from "./lib/errors";
 import { applyStockMovement, readOnHand } from "./stock";
 import { discrepancyStatus } from "./validators";
 
+const DISCREPANCY_LIST_CAP = 200;
+
 export const list = query({
   args: { status: v.optional(discrepancyStatus) },
   handler: async (ctx, args) => {
@@ -20,16 +21,23 @@ export const list = query({
     }
     const scope = await loadLocationScope(ctx, access);
     const status = args.status ?? "open";
+    const scanLimit = scope.all ? DISCREPANCY_LIST_CAP + 1 : DISCREPANCY_LIST_CAP * 2;
     const rows = await ctx.db
       .query("discrepancies")
       .withIndex("by_company_and_status", (q) => q.eq("tenantId", access.company._id).eq("status", status))
-      .take(LIST_CAP + 1);
+      .order("desc")
+      .take(scanLimit);
     const discrepancies = [];
-    for (const row of rows.slice(0, LIST_CAP)) {
+    let moreInScope = false;
+    for (const row of rows) {
       if (!inScope(scope, row.locationId)) continue;
+      if (discrepancies.length >= DISCREPANCY_LIST_CAP) {
+        moreInScope = true;
+        break;
+      }
       discrepancies.push(await summarize(ctx, row));
     }
-    return { discrepancies, capped: rows.length > LIST_CAP };
+    return { discrepancies, capped: moreInScope || rows.length >= scanLimit };
   },
 });
 

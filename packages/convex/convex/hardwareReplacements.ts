@@ -224,6 +224,7 @@ async function detectHistoryCoverage(
     const linkRows = await ctx.db
       .query("ticketAssetLinks")
       .withIndex("by_company_ticket_asset", (q) => q.eq("tenantId", tenantId))
+      .order("desc")
       .take(TICKET_LINK_SCAN_CAP);
     for (const link of linkRows) {
       const list = ticketLinksByAsset.get(link.assetId) ?? [];

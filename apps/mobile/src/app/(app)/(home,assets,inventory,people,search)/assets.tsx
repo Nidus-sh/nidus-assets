@@ -1,13 +1,20 @@
 import { api } from "@itam/convex/api";
-import { ASSET_STATUS_LABELS, ASSET_STATUSES, type AssetStatus } from "@itam/shared";
+import {
+  ASSET_OWNERSHIP,
+  ASSET_OWNERSHIP_LABELS,
+  ASSET_STATUS_LABELS,
+  ASSET_STATUSES,
+  type AssetOwnership,
+  type AssetStatus,
+} from "@itam/shared";
 import { Picker, Switch } from "@expo/ui";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Platform, View } from "react-native";
 import { AssetRow } from "~/components/rows";
 import { HeaderButton, HeaderScanButton } from "~/components/header";
-import { EmptyState, FormScreen, LoadMore, Section } from "~/components/ui";
-import { useLive, useLivePage } from "~/lib/data";
+import { ActionRow, EmptyState, FormScreen, LoadMore, Section } from "~/components/ui";
+import { useDebounced, useLive, useLivePage } from "~/lib/data";
 import { whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
@@ -21,8 +28,10 @@ export default function AssetsScreen() {
   const isSelected = useIsSelected();
   const params = useLocalSearchParams<{ status?: string }>();
   const [status, setStatus] = useState<AssetStatus | "">((params.status as AssetStatus) ?? "");
+  const [ownership, setOwnership] = useState<AssetOwnership | "">("");
   const [includeArchived, setIncludeArchived] = useState(false);
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebounced(query.trim(), 250);
 
   // Home's KPI tiles open this tab with a status.
   useEffect(() => {
@@ -32,7 +41,12 @@ export default function AssetsScreen() {
   const counts = useLive(api.assets.statusCounts, {});
   const { results, status: pageStatus, loadMore } = useLivePage(
     api.assets.listPage,
-    { query: query.trim() || undefined, status: status || undefined, includeArchived },
+    {
+      query: debouncedQuery || undefined,
+      status: status || undefined,
+      ownership: ownership || undefined,
+      includeArchived,
+    },
     { initialNumItems: 40 },
   );
 
@@ -68,7 +82,20 @@ export default function AssetsScreen() {
               />
             ))}
           </Picker>
+          <Picker selectedValue={ownership} onValueChange={(value) => setOwnership(value as AssetOwnership | "")}>
+            <Picker.Item label="All ownership" value="" />
+            {ASSET_OWNERSHIP.map((value) => (
+              <Picker.Item key={value} label={ASSET_OWNERSHIP_LABELS[value]} value={value} />
+            ))}
+          </Picker>
           <Switch label="Include archived" value={includeArchived} onValueChange={setIncludeArchived} />
+          {can("assets.write") ? (
+            <ActionRow
+              icon="camera"
+              label="New asset from photo (AI)"
+              onPress={() => router.push(routes.newAsset({ photo: "1" }))}
+            />
+          ) : null}
         </Section>
         <Section>
           {results.map((asset) => (

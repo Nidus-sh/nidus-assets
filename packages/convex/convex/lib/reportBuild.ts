@@ -553,6 +553,8 @@ export async function buildDashboard(
     now: number;
     /** Location scope (#66): only these assets count. Omitted means every asset. */
     assetFilter?: (asset: Doc<"assets">) => boolean;
+    /** Location scope (#66): only these locations count. Omitted means every location. */
+    locationFilter?: (locationId: Id<"locations"> | undefined | null) => boolean;
   },
 ) {
   const hidden = new Set(args.hidden);
@@ -568,7 +570,7 @@ export async function buildDashboard(
   };
 
   const tasks = show("tasks")
-    ? await dashboardTasks(ctx, args.tenantId, args.userId, args.permissions)
+    ? await dashboardTasks(ctx, args.tenantId, args.userId, args.permissions, args.assetFilter, args.locationFilter)
     : null;
   const upcomingHandoffs = show("upcoming_handoffs")
     ? await upcomingForCompany(ctx, args.tenantId, args.assetFilter, 10)
@@ -604,13 +606,13 @@ export async function buildDashboard(
     : null;
 
   const alertSummary = show("alerts") ? await alertSummaryFor(ctx, args.tenantId, args.userId) : null;
-  const reliability = show("reliability") ? await reliabilitySummary(ctx, args.tenantId) : null;
+  const reliability = show("reliability") ? await reliabilitySummary(ctx, args.tenantId, args.assetFilter) : null;
   const integrations = show("integrations") ? await integrationHealth(ctx, args.tenantId) : null;
   const financial =
     show("financial") && assetScan
       ? {
           ...financialSnapshot(assetScan.assets, args.now, assetScan.capped, await depreciationLookup(ctx, args.tenantId)),
-          leaseMonthly: await leaseMonthlySpend(ctx, args.tenantId, args.now),
+          leaseMonthly: args.locationFilter ? [] : await leaseMonthlySpend(ctx, args.tenantId, args.now),
           saleProceeds: await saleProceedsTotals(ctx, args.tenantId, args.assetFilter),
         }
       : null;
@@ -623,6 +625,8 @@ async function dashboardTasks(
   tenantId: Id<"tenants">,
   userId: Id<"users">,
   permissions: Permission[],
+  assetFilter?: (asset: Doc<"assets">) => boolean,
+  locationFilter?: (locationId: Id<"locations"> | undefined | null) => boolean,
 ) {
   const tasks: Array<{ key: string; title: string; count: number; href: string | null }> = [];
   if (permissions.includes("acknowledgments.respond")) {
@@ -644,14 +648,15 @@ async function dashboardTasks(
       .query("discrepancies")
       .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", "open"))
       .take(51);
+    const scopedOpen = locationFilter ? open.filter((row) => locationFilter(row.locationId)) : open;
     tasks.push({
       key: "discrepancies",
       title: "Open discrepancies",
-      count: Math.min(open.length, 50),
+      count: Math.min(scopedOpen.length, 50),
       href: "/inventory",
     });
   }
-  if (permissions.includes("discovery.read")) {
+  if (permissions.includes("discovery.read") && !locationFilter) {
     const pending = await ctx.db
       .query("discoveryCandidates")
       .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", "pending"))
@@ -668,10 +673,20 @@ async function dashboardTasks(
       .query("reliabilityReviews")
       .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", "open"))
       .take(51);
+    let count = 0;
+    for (const review of reviews) {
+      if (review.tenantId !== tenantId) continue;
+      if (assetFilter) {
+        const asset = await ctx.db.get(review.assetId);
+        if (!asset || !assetFilter(asset)) continue;
+      }
+      count += 1;
+      if (count >= 50) break;
+    }
     tasks.push({
       key: "reviews",
       title: "Open five-in-90 reviews",
-      count: Math.min(reviews.filter((review) => review.tenantId === tenantId).length, 50),
+      count,
       href: "/support",
     });
   }
@@ -699,7 +714,11 @@ async function alertSummaryFor(ctx: Reader, tenantId: Id<"tenants">, userId: Id<
   };
 }
 
-async function reliabilitySummary(ctx: Reader, tenantId: Id<"tenants">) {
+async function reliabilitySummary(
+  ctx: Reader,
+  tenantId: Id<"tenants">,
+  assetFilter?: (asset: Doc<"assets">) => boolean,
+) {
   const open = await ctx.db
     .query("reliabilityReviews")
     .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", "open"))
@@ -710,9 +729,23 @@ async function reliabilitySummary(ctx: Reader, tenantId: Id<"tenants">) {
       q.eq("tenantId", tenantId).eq("status", "replacement_recommended"),
     )
     .take(51);
+  const filterRows = async (rows: Doc<"reliabilityReviews">[]) => {
+    const kept = [];
+    for (const row of rows) {
+      if (row.tenantId !== tenantId) continue;
+      if (assetFilter) {
+        const asset = await ctx.db.get(row.assetId);
+        if (!asset || !assetFilter(asset)) continue;
+      }
+      kept.push(row);
+    }
+    return kept;
+  };
+  const scopedOpen = await filterRows(open);
+  const scopedRecommended = await filterRows(recommended);
   return {
-    openReviews: Math.min(open.filter((row) => row.tenantId === tenantId).length, 50),
-    replacementRecommended: Math.min(recommended.filter((row) => row.tenantId === tenantId).length, 50),
+    openReviews: Math.min(scopedOpen.length, 50),
+    replacementRecommended: Math.min(scopedRecommended.length, 50),
     capped: open.length > 50 || recommended.length > 50,
   };
 }

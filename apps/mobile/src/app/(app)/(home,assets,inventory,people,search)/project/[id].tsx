@@ -5,6 +5,8 @@ import { Picker, Row, Text } from "@expo/ui";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, Linking } from "react-native";
+import { PromptModal } from "~/components/prompt-modal";
+import { toolbarIcons } from "~/components/toolbar";
 import { ActionRow, Field, FormScreen, InfoRow, Loading, Message, NavRow, Section } from "~/components/ui";
 import { useLive, useMutation, useRun } from "~/lib/data";
 import { formatDay, formatMoney, whole } from "~/lib/format";
@@ -26,14 +28,28 @@ export default function ProjectDetailScreen() {
   const { run } = useRun();
   const detail = useLive(api.projects.get, { projectId });
   const taskFeature = !!detail.data?.features.includes("projectTasks");
+  const costFeature = !!detail.data?.features.includes("projectCosts");
   const tasks = useLive(api.projects.tasks, taskFeature ? { projectId } : "skip");
+  const costs = useLive(api.projects.costs, costFeature ? { projectId } : "skip");
   const links = useLive(api.projects.links, can("assets.read") || can("inventory.read") || can("support.read") ? { projectId } : "skip");
   const setStatus = useMutation(api.projects.setStatus);
+  const setArchived = useMutation(api.projects.setArchived);
   const addTask = useMutation(api.projects.addTask);
+  const updateTask = useMutation(api.projects.updateTask);
+  const moveTask = useMutation(api.projects.moveTask);
+  const removeTask = useMutation(api.projects.removeTask);
   const setTaskDone = useMutation(api.projects.setTaskDone);
   const unlink = useMutation(api.projects.unlink);
   const [newTask, setNewTask] = useState("");
   const [taskKey, setTaskKey] = useState(0);
+  const [editingTask, setEditingTask] = useState<{
+    id: Id<"projectTasks">;
+    title: string;
+    notes?: string | null;
+    dueDay?: string | null;
+    assigneeUserId?: Id<"users"> | null;
+    assigneePersonId?: Id<"directoryPeople"> | null;
+  } | null>(null);
 
   if (detail.status === "loading") return <Loading />;
   if (detail.status === "error") return <Message icon="warning" title="Couldn't load" message={detail.error} />;
@@ -56,6 +72,23 @@ export default function ProjectDetailScreen() {
   return (
     <>
       <Stack.Screen options={{ title: p.name, headerLargeTitle: false }} />
+      {d.canEdit ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Menu icon={toolbarIcons.more()} accessibilityLabel="More">
+            <Stack.Toolbar.MenuAction
+              icon={toolbarIcons.edit()}
+              onPress={() => router.push(routes.projectForm(projectId))}
+            >
+              Edit project
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction
+              onPress={() => void run(() => setArchived({ projectId, archived: !p.isArchived }))}
+            >
+              {p.isArchived ? "Restore project" : "Archive project"}
+            </Stack.Toolbar.MenuAction>
+          </Stack.Toolbar.Menu>
+        </Stack.Toolbar>
+      ) : null}
       <FormScreen>
         <Section>
           <InfoRow label="Status" value={`${PROJECT_STATUS_LABELS[p.status as ProjectStatus]}${p.code ? ` · ${p.code}` : ""}`} />
@@ -96,16 +129,95 @@ export default function ProjectDetailScreen() {
           </Section>
         ) : null}
 
+        {costFeature && costs.data && (costs.data.budget || costs.data.totals.length > 0) ? (
+          <Section title="Costs & budget">
+            {costs.data.budget ? (
+              <InfoRow label="Budget" value={formatMoney(costs.data.budget.amountMinor, costs.data.budget.currency)} />
+            ) : null}
+            {costs.data.totals.map((tot) => (
+              <InfoRow key={tot.currency} label={`Total spent (${tot.currency})`} value={formatMoney(tot.amountMinor, tot.currency)} />
+            ))}
+            {costs.data.budget && costs.data.remainingMinor !== null ? (
+              <InfoRow
+                label={costs.data.remainingMinor < 0 ? "Over budget" : "Remaining"}
+                value={formatMoney(Math.abs(costs.data.remainingMinor), costs.data.budget.currency)}
+              />
+            ) : null}
+            {costs.data.lines.map((line, idx) => (
+              <InfoRow
+                key={`${line.source}-${line.currency}-${idx}`}
+                label={`${line.source.charAt(0).toUpperCase() + line.source.slice(1)} (${whole(line.count)})`}
+                value={formatMoney(line.amountMinor, line.currency)}
+              />
+            ))}
+          </Section>
+        ) : null}
+
         {taskFeature && tasks.data ? (
           <Section title="Tasks">
-            {tasks.data.tasks.map((task) => (
+            {tasks.data.tasks.map((task, idx) => (
               <NavRow
                 key={task.id}
                 icon={task.done ? "checkCircle" : "task"}
                 iconColor={task.done ? theme.success : theme.secondaryText}
                 title={task.title}
                 subtitle={[task.assigneeName, task.dueDay ? formatDay(task.dueDay) : null].filter(Boolean).join(" · ") || undefined}
-                onPress={tasks.data!.canEdit || task.mine ? () => void run(() => setTaskDone({ taskId: task.id, done: !task.done })) : undefined}
+                onPress={
+                  tasks.data!.canEdit
+                    ? () =>
+                        Alert.alert(task.title, task.assigneeName ? `Assigned to ${task.assigneeName}` : undefined, [
+                          {
+                            text: task.done ? "Mark open" : "Mark done",
+                            onPress: () => void run(() => setTaskDone({ taskId: task.id, done: !task.done })),
+                          },
+                          {
+                            text: "Edit title…",
+                            onPress: () => setEditingTask(task),
+                          },
+                          ...(!task.mine && tasks.data?.myUserId
+                            ? [
+                                {
+                                  text: "Assign to me",
+                                  onPress: () =>
+                                    void run(() =>
+                                      updateTask({
+                                        taskId: task.id,
+                                        title: task.title,
+                                        notes: task.notes ?? undefined,
+                                        dueDay: task.dueDay ?? undefined,
+                                        assigneeUserId: tasks.data!.myUserId,
+                                      }),
+                                    ),
+                                },
+                              ]
+                            : []),
+                          ...(idx > 0
+                            ? [
+                                {
+                                  text: "Move up",
+                                  onPress: () => void run(() => moveTask({ taskId: task.id, direction: "up" })),
+                                },
+                              ]
+                            : []),
+                          ...(idx < tasks.data!.tasks.length - 1
+                            ? [
+                                {
+                                  text: "Move down",
+                                  onPress: () => void run(() => moveTask({ taskId: task.id, direction: "down" })),
+                                },
+                              ]
+                            : []),
+                          {
+                            text: "Delete task",
+                            style: "destructive" as const,
+                            onPress: () => void run(() => removeTask({ taskId: task.id })),
+                          },
+                          { text: "Cancel", style: "cancel" as const },
+                        ])
+                    : task.mine
+                      ? () => void run(() => setTaskDone({ taskId: task.id, done: !task.done }))
+                      : undefined
+                }
               />
             ))}
             {tasks.data.canEdit ? (
@@ -117,7 +229,7 @@ export default function ProjectDetailScreen() {
           </Section>
         ) : null}
 
-        {l && l.assets.length ? (
+        {l && (l.assets.length || (d.canEdit && can("assets.read"))) ? (
           <Section title="Assets">
             {l.assets.map((asset) => (
               <NavRow
@@ -126,9 +238,20 @@ export default function ProjectDetailScreen() {
                 title={asset.assetTag}
                 subtitle={asset.name}
                 value={PROJECT_ASSET_ROLE_LABELS[asset.role as ProjectAssetRole] ?? asset.role}
-                onPress={() => router.push(routes.asset(asset.assetId))}
+                onPress={() =>
+                  d.canEdit
+                    ? Alert.alert(`${asset.assetTag} · ${asset.name}`, undefined, [
+                        { text: "Open asset", onPress: () => router.push(routes.asset(asset.assetId)) },
+                        { text: "Unlink", style: "destructive", onPress: () => confirmUnlink(asset.linkId, asset.assetTag) },
+                        { text: "Cancel", style: "cancel" },
+                      ])
+                    : router.push(routes.asset(asset.assetId))
+                }
               />
             ))}
+            {d.canEdit && can("assets.read") ? (
+              <ActionRow icon="link" label="Link an asset" onPress={() => router.push({ pathname: "/project-link", params: { projectId, kind: "asset" } })} />
+            ) : null}
           </Section>
         ) : null}
 
@@ -191,6 +314,29 @@ export default function ProjectDetailScreen() {
           </Section>
         ) : null}
       </FormScreen>
+      <PromptModal
+        visible={Boolean(editingTask)}
+        title="Edit task"
+        defaultValue={editingTask?.title ?? ""}
+        placeholder="Task title"
+        confirmLabel="Save"
+        onCancel={() => setEditingTask(null)}
+        onConfirm={(val) => {
+          const target = editingTask;
+          setEditingTask(null);
+          if (!target || !val.trim()) return;
+          void run(() =>
+            updateTask({
+              taskId: target.id,
+              title: val.trim(),
+              notes: target.notes ?? undefined,
+              dueDay: target.dueDay ?? undefined,
+              assigneeUserId: target.assigneeUserId ?? undefined,
+              assigneePersonId: target.assigneePersonId ?? undefined,
+            }),
+          );
+        }}
+      />
     </>
   );
 }

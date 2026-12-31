@@ -9,11 +9,46 @@ import {
   useQueries,
 } from "convex/react";
 import { type FunctionArgs, type FunctionReference, type FunctionReturnType, getFunctionName } from "convex/server";
-import { useCallback, useMemo, useState } from "react";
-import { Alert } from "react-native";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Alert, AppState } from "react-native";
 import { isCancelled } from "./safety";
 
 type AnyQuery = FunctionReference<"query">;
+
+let foregroundListeners: Set<() => void> | null = null;
+let isForeground = AppState.currentState !== "background";
+
+function subscribeAppForeground(listener: () => void) {
+  if (!foregroundListeners) {
+    foregroundListeners = new Set();
+    AppState.addEventListener("change", (next) => {
+      const nextForeground = next !== "background";
+      if (nextForeground !== isForeground) {
+        isForeground = nextForeground;
+        for (const cb of foregroundListeners ?? []) cb();
+      }
+    });
+  }
+  foregroundListeners.add(listener);
+  return () => {
+    foregroundListeners?.delete(listener);
+  };
+}
+
+/** True unless the OS moved the app to the background (pauses live WebSocket churn while screen-locked). */
+export function useAppForeground() {
+  return useSyncExternalStore(subscribeAppForeground, () => isForeground, () => true);
+}
+
+/** Debounces a fast-changing search or override value before triggering Convex queries. */
+export function useDebounced<T>(value: T, delayMs = 250): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
 
 /** Bounded in-memory cache so switching tabs renders last-known data immediately while Convex re-subscribes. */
 const MAX_CACHE = 80;
@@ -64,14 +99,17 @@ export function errorMessage(error: unknown): string {
  * permission is missing).
  */
 export function useLive<Q extends AnyQuery>(query: Q, args: FunctionArgs<Q> | "skip"): Live<FunctionReturnType<Q>> {
+  const foreground = useAppForeground();
+  const effectiveArgs = foreground ? args : "skip";
   // `api.x.y` is a new proxy on every access, so key the memo by the function's name.
   const name = getFunctionName(query);
   const key = args === "skip" ? "skip" : JSON.stringify(args);
+  const effectiveKey = effectiveArgs === "skip" ? "skip" : key;
   const cacheKey = `${name}:${key}`;
   const queries = useMemo(
-    () => (args === "skip" ? {} : { value: { query, args } }),
+    () => (effectiveArgs === "skip" ? {} : { value: { query, args: effectiveArgs } }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [name, key],
+    [name, effectiveKey],
   );
   const result = useQueries(queries as Parameters<typeof useQueries>[0]).value as unknown;
   if (result === undefined) {
@@ -91,9 +129,11 @@ export function useLivePage<Query extends PaginatedQueryReference>(
   args: PaginatedQueryArgs<Query> | "skip",
   options: { initialNumItems: number },
 ): UsePaginatedQueryReturnType<Query> {
+  const foreground = useAppForeground();
+  const effectiveArgs = foreground ? args : "skip";
   const name = getFunctionName(query);
   const cacheKey = args === "skip" ? null : `${name}:${JSON.stringify(args)}:${options.initialNumItems}`;
-  const page = usePaginatedQuery(query, args, options);
+  const page = usePaginatedQuery(query, effectiveArgs, options);
   if (cacheKey && page.status !== "LoadingFirstPage") {
     remember(pageCache, cacheKey, {
       results: page.results,

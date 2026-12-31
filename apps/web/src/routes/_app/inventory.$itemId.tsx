@@ -74,6 +74,10 @@ export const Route = createFileRoute("/_app/inventory/$itemId")({
 
 function StockItemPage() {
   const { itemId } = Route.useParams();
+  return <StockItemDetail key={itemId} itemId={itemId} />;
+}
+
+function StockItemDetail({ itemId }: { itemId: string }) {
   const navigate = useNavigate();
   const access = useMyAccess();
   const detail = useQuery(api.stock.get, { stockItemId: itemId as never });

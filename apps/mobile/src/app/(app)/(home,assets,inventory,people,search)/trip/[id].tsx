@@ -2,9 +2,11 @@ import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { ENTRY_STATUS_LABELS, type EntryStatus } from "@itam/shared";
 import { Text } from "@expo/ui";
+import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { Alert, Linking } from "react-native";
+import { toolbarIcons } from "~/components/toolbar";
 import { ActionRow, FormScreen, InfoRow, Loading, Message, NavRow, Section } from "~/components/ui";
 import { useLive, useMutation, useRun } from "~/lib/data";
 import { preparePhoto, uploadToSignedUrl } from "~/lib/files";
@@ -27,6 +29,7 @@ export default function TripDetailScreen() {
   const remove = useMutation(api.mileage.remove);
   const uploadUrl = useMutation(api.mileage.uploadUrl);
   const recordFile = useMutation(api.mileage.recordFile);
+  const removeFile = useMutation(api.mileage.removeFile);
   if (detail.status === "loading") return <Loading />;
   if (detail.status === "error") return <Message icon="warning" title="Couldn't load" message={detail.error} />;
   const { trip, attachments, can } = detail.data;
@@ -47,9 +50,39 @@ export default function TripDetailScreen() {
     }, "Photo not added");
   }
 
+  async function addPdfReceipt() {
+    const picked = await DocumentPicker.getDocumentAsync({
+      type: ["application/pdf", "image/*"],
+      copyToCacheDirectory: true,
+    });
+    if (picked.canceled || !picked.assets[0]) return;
+    const f = picked.assets[0];
+    const mime = f.mimeType ?? "application/pdf";
+    await run(async () => {
+      const { uploadUrl: url } = await uploadUrl({ tripId, kind: "receipt" });
+      const storageId = await uploadToSignedUrl(url, f.uri, mime);
+      await recordFile({
+        tripId,
+        kind: "receipt",
+        storageId,
+        fileName: f.name,
+        contentType: mime,
+      });
+    }, "Receipt not added");
+  }
+
   return (
     <>
       <Stack.Screen options={{ title: trip.purpose, headerLargeTitle: false }} />
+      {can.edit ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            icon={toolbarIcons.edit()}
+            accessibilityLabel="Edit trip"
+            onPress={() => router.push(routes.tripForm(tripId))}
+          />
+        </Stack.Toolbar>
+      ) : null}
       <FormScreen>
         <Section>
           <InfoRow label={ENTRY_STATUS_LABELS[trip.status as EntryStatus]} value={formatDay(trip.day)} />
@@ -77,11 +110,36 @@ export default function TripDetailScreen() {
               key={file.id}
               icon={file.kind === "photo" ? "photo" : "document"}
               title={file.fileName}
-              onPress={file.url ? () => void Linking.openURL(file.url!) : undefined}
+              onPress={
+                can.edit
+                  ? () =>
+                      Alert.alert(file.fileName, undefined, [
+                        ...(file.url ? [{ text: "Open", onPress: () => void Linking.openURL(file.url!) }] : []),
+                        {
+                          text: "Remove",
+                          style: "destructive" as const,
+                          onPress: () => void run(() => removeFile({ attachmentId: file.id })),
+                        },
+                        { text: "Cancel", style: "cancel" as const },
+                      ])
+                  : file.url
+                    ? () => void Linking.openURL(file.url!)
+                    : undefined
+              }
             />
           ))}
-          {can.edit ? <ActionRow icon="camera" label={busy ? "Uploading…" : "Add odometer or receipt photo"} disabled={busy} onPress={() => void addPhotos()} /> : null}
+          {can.edit ? (
+            <>
+              <ActionRow icon="camera" label={busy ? "Uploading…" : "Add odometer or receipt photo"} disabled={busy} onPress={() => void addPhotos()} />
+              <ActionRow icon="upload" label="Attach PDF receipt" disabled={busy} onPress={() => void addPdfReceipt()} />
+            </>
+          ) : null}
         </Section>
+        {can.edit ? (
+          <Section>
+            <ActionRow icon="edit" label="Edit trip" onPress={() => router.push(routes.tripForm(tripId))} />
+          </Section>
+        ) : null}
         {can.submit ? (
           <Section>
             <ActionRow icon="upload" label="Submit for approval" onPress={() => void run(() => decide({ tripIds: [tripId], decision: "submit" }))} />

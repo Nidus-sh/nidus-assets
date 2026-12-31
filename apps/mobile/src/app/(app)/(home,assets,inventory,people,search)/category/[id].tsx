@@ -3,10 +3,14 @@ import type { Id } from "@itam/convex/dataModel";
 import { CATEGORY_KIND_LABELS, type CategoryKind, FIELD_TYPE_LABELS, type FieldType } from "@itam/shared";
 import { Text } from "@expo/ui";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
 import { Alert } from "react-native";
+import { PromptModal } from "~/components/prompt-modal";
+import { RecordFieldsSection } from "~/components/record-fields";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, InfoRow, Loading, Message, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { useLive, useMutation, useRun } from "~/lib/data";
+import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
 
@@ -22,6 +26,8 @@ export default function CategoryDetailScreen() {
   const category = useLive(api.categories.get, { categoryId });
   const archive = useMutation(api.categories.archive);
   const archiveField = useMutation(api.categories.archiveField);
+  const saveFromCategory = useMutation(api.categoryTemplates.saveFromCategory);
+  const [saveTplOpen, setSaveTplOpen] = useState(false);
   if (category.status === "loading") return <Loading />;
   if (category.status === "error") return <Message icon="warning" title="Couldn't load" message={category.error} />;
   const c = category.data;
@@ -39,6 +45,11 @@ export default function CategoryDetailScreen() {
             {can("assets.write") ? (
               <Stack.Toolbar.MenuAction icon={toolbarIcons.add()} onPress={() => router.push({ pathname: "/field-form", params: { categoryId } })}>
                 Add field
+              </Stack.Toolbar.MenuAction>
+            ) : null}
+            {can("assets.write") ? (
+              <Stack.Toolbar.MenuAction onPress={() => setSaveTplOpen(true)}>
+                Save as template
               </Stack.Toolbar.MenuAction>
             ) : null}
             {!c.isArchived ? (
@@ -95,7 +106,24 @@ export default function CategoryDetailScreen() {
             <Note>Every asset in this category fills these in. Tap a field to archive it.</Note>
           </SectionFooter>
         </Section>
+        <RecordFieldsSection kind="categories" id={categoryId} />
       </FormScreen>
+      <PromptModal
+        visible={saveTplOpen}
+        title="Save as template"
+        message="Save this category and its active fields as a reusable company template."
+        defaultValue={c.name}
+        placeholder="Template name"
+        confirmLabel="Save"
+        onCancel={() => setSaveTplOpen(false)}
+        onConfirm={(val) => {
+          setSaveTplOpen(false);
+          void run(async () => {
+            await saveFromCategory({ categoryId, name: val.trim() || c.name });
+            router.push(routes.categoryTemplates);
+          });
+        }}
+      />
     </>
   );
 }

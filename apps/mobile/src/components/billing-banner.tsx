@@ -1,29 +1,28 @@
 import { api } from "@itam/convex/api";
-import { useQuery } from "convex/react";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ActionRow, NavRow, Section } from "~/components/ui";
+import { DashboardCard, DashboardRow } from "~/components/wide-home";
+import { useLive } from "~/lib/data";
 import { formatDate, formatMoney, whole } from "~/lib/format";
 import { daysLeft } from "~/lib/purchases";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
 
-/**
- * The web's cap, trial and payment banners (#97–#99) inside the Home screen:
- * a failed renewal, the asset cap, or trial days left — one at a time, most urgent first.
- */
-export function BillingBanner() {
+function useBillingNoticeState() {
   const { access, can, isDemo } = useSession();
   const theme = useTheme();
-  const router = useRouter();
   const [dismissed, setDismissed] = useState<string | null>(null);
 
   const enabled = access?.status === "allowed" && !isDemo;
-  const payment = useQuery(api.billing.paymentNotice, enabled ? {} : "skip");
-  const cap = useQuery(api.billing.capNotice, enabled ? {} : "skip");
-  const trial = useQuery(api.billing.trialNotice, enabled ? {} : "skip");
+  const paymentQuery = useLive(api.billing.paymentNotice, enabled ? {} : "skip");
+  const capQuery = useLive(api.billing.capNotice, enabled ? {} : "skip");
+  const trialQuery = useLive(api.billing.trialNotice, enabled ? {} : "skip");
 
   if (!enabled) return null;
+  const payment = paymentQuery.data;
+  const cap = capQuery.data;
+  const trial = trialQuery.data;
   const canManage = can("admin.access");
 
   const notice = (() => {
@@ -35,7 +34,9 @@ export function BillingBanner() {
         text:
           payment.source === "apple"
             ? "Your last App Store renewal did not go through. Everything keeps working while Apple retries."
-            : "Your last payment did not go through. Everything keeps working while Stripe retries.",
+            : payment.source === "google"
+              ? "Your last Google Play renewal did not go through. Everything keeps working while Google Play retries."
+              : "Your last payment did not go through. Everything keeps working while Stripe retries.",
         dismissable: false,
         action: canManage ? "Open billing" : null,
       };
@@ -85,6 +86,18 @@ export function BillingBanner() {
   })();
 
   if (!notice || notice.key === dismissed) return null;
+  return { notice, dismiss: () => setDismissed(notice.key) };
+}
+
+/**
+ * The web's cap, trial and payment banners (#97–#99) inside the Home screen:
+ * a failed renewal, the asset cap, or trial days left — one at a time, most urgent first.
+ */
+export function BillingBanner() {
+  const router = useRouter();
+  const state = useBillingNoticeState();
+  if (!state) return null;
+  const { notice, dismiss } = state;
 
   return (
     <Section>
@@ -95,7 +108,26 @@ export function BillingBanner() {
         value={notice.action ?? undefined}
         onPress={notice.action ? () => router.push("/account/billing") : undefined}
       />
-      {notice.dismissable ? <ActionRow label="Hide for now" onPress={() => setDismissed(notice.key)} /> : null}
+      {notice.dismissable ? <ActionRow label="Hide for now" onPress={dismiss} /> : null}
     </Section>
+  );
+}
+
+/** Wide dashboard card variant for iPad, unfolded foldables, and Android tablets. */
+export function WideBillingBanner() {
+  const router = useRouter();
+  const state = useBillingNoticeState();
+  if (!state) return null;
+  const { notice, dismiss } = state;
+
+  return (
+    <DashboardCard title="Plan & billing" icon={notice.icon} tint={notice.color}>
+      <DashboardRow
+        title={notice.text}
+        value={notice.action ?? undefined}
+        onPress={notice.action ? () => router.push("/account/billing") : undefined}
+      />
+      {notice.dismissable ? <DashboardRow title="Hide for now" onPress={dismiss} /> : null}
+    </DashboardCard>
   );
 }

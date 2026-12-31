@@ -29,7 +29,7 @@ import { hasFeature, requireFeature } from "./lib/features";
 import { loadHandoffTemplate } from "./lib/handoffTemplates";
 import { heldAssets, heldSeats, holdsAnyAsset, holdsAnySeat, openChecklistFor, returnedAssetsSince, startChecklist } from "./lib/lifecycle";
 import { cancelRemoteReturns, shipmentsFor } from "./remoteReturns";
-import { inScope, type LocationScope } from "./lib/locationScope";
+import { assertUnscoped, denialFor, inScope, type LocationScope } from "./lib/locationScope";
 import { activeKit } from "./kits";
 import { releaseSeatsForPerson } from "./licenses";
 import { scheduledForPerson } from "./scheduledCheckouts";
@@ -432,6 +432,7 @@ export const freeSeats = mutation({
   args: { checklistId: v.id("lifecycleChecklists") },
   handler: async (ctx, args) => {
     const access = await requireFeature(ctx, "lifecycle", "people.write");
+    assertUnscoped(access.scope, denialFor(access, "lifecycle.license_seats_freed"), "Freeing software license seats");
     const tenantId = access.company._id;
     if (!hasFeature(access.modules, "licenses")) throw itamError("BAD_REQUEST", "Software licenses are turned off for this company.");
     const checklist = await loadChecklist(ctx, tenantId, args.checklistId);

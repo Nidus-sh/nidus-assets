@@ -143,6 +143,7 @@ public final class NidusNativeModule: Module, @unchecked Sendable {
     private static let legacyService = "sh.nidus.app.session"
     private let state = StoreKitState()
     private let sizeClass = OSAllocatedUnfairLock(initialState: "unknown")
+    @MainActor private var sceneObserver: (any NSObjectProtocol)?
     @MainActor private lazy var sizeClassWatcher = SizeClassWatcher()
 
     @MainActor private func startWatchingSizeClass() {
@@ -166,9 +167,25 @@ public final class NidusNativeModule: Module, @unchecked Sendable {
                 KeyCommands.handler = { [weak self] id in self?.sendEvent("onKeyCommand", ["id": id]) }
                 KeyCommands.install()
                 // The root view controller may not exist yet, and a fold or new window brings a new one.
-                NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { _ in
+                if let observer = self.sceneObserver {
+                    NotificationCenter.default.removeObserver(observer)
+                }
+                self.sceneObserver = NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { _ in
                     MainActor.assumeIsolated { KeyCommands.install() }
                 }
+            }
+        }
+
+        OnDestroy {
+            let state = self.state
+            DispatchQueue.main.async {
+                if let observer = self.sceneObserver {
+                    NotificationCenter.default.removeObserver(observer)
+                    self.sceneObserver = nil
+                }
+                KeyCommands.handler = nil
+                state.updateTask?.cancel()
+                state.updateTask = nil
             }
         }
 

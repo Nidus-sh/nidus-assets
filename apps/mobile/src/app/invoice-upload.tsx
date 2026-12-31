@@ -1,4 +1,6 @@
+import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
+import { Switch } from "@expo/ui";
 import { useConvex } from "convex/react";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
@@ -7,9 +9,10 @@ import { useState } from "react";
 import { Alert } from "react-native";
 import { SheetHeader } from "~/components/sheet";
 import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, Note, Section, SectionFooter } from "~/components/ui";
-import { errorMessage } from "~/lib/data";
+import { errorMessage, useLive, useMutation } from "~/lib/data";
 import { preparePhoto } from "~/lib/files";
-import { INVOICE_MAX_BYTES, type PickedFile, uploadInvoice } from "~/lib/invoices";
+import { INVOICE_MAX_BYTES, type PickedFile, uploadInvoiceWithResult } from "~/lib/invoices";
+import { routes } from "~/lib/routes";
 
 /** Upload an invoice (PDF, image or a photo of the paper), linked to an asset or stock item when opened from one. */
 export default function InvoiceUploadSheet() {
@@ -18,8 +21,11 @@ export default function InvoiceUploadSheet() {
   const convex = useConvex();
   const [number, setNumber] = useState("");
   const [file, setFile] = useState<PickedFile | null>(null);
+  const [autoRead, setAutoRead] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const aiReadEnabled = useLive(api.invoiceImport.enabled, {});
+  const startRead = useMutation(api.invoiceImport.start);
 
   async function chooseFile() {
     const result = await DocumentPicker.getDocumentAsync({ type: ["application/pdf", "image/jpeg", "image/png", "image/webp"], copyToCacheDirectory: true });
@@ -54,12 +60,17 @@ export default function InvoiceUploadSheet() {
             setBusy(true);
             setError(null);
             try {
-              const outcome = await uploadInvoice(convex, file, {
+              const outcome = await uploadInvoiceWithResult(convex, file, {
                 invoiceNumber: number.trim() || undefined,
                 assetId: (params.assetId || undefined) as Id<"assets"> | undefined,
                 stockItemId: (params.stockItemId || undefined) as Id<"stockItems"> | undefined,
               });
-              Alert.alert("Invoice uploaded", outcome);
+              if (aiReadEnabled.data && autoRead) {
+                await startRead({ invoiceId: outcome.invoiceId }).catch(() => undefined);
+                router.replace(routes.invoice(outcome.invoiceId));
+                return;
+              }
+              Alert.alert("Invoice uploaded", outcome.message);
               router.back();
             } catch (caught) {
               setError(errorMessage(caught));
@@ -76,6 +87,9 @@ export default function InvoiceUploadSheet() {
           <ActionRow icon="document" label="Choose PDF or file" onPress={() => void chooseFile()} />
           <ActionRow icon="photo" label="Choose photo" onPress={() => void choosePhoto(false)} />
           <ActionRow icon="camera" label="Take photo" onPress={() => void choosePhoto(true)} />
+          {aiReadEnabled.data ? (
+            <Switch label="Read invoice with AI after upload" value={autoRead} onValueChange={setAutoRead} />
+          ) : null}
           <SectionFooter>
             <Note>PDF, JPEG, PNG or WebP, up to 25 MB. The same file or number is stored once.</Note>
           </SectionFooter>

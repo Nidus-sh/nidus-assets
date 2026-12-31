@@ -9,6 +9,7 @@ import { HeaderTextButton } from "~/components/sheet";
 import { ActionRow, Field, FormScreen, InfoRow, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { errorMessage, useMutation } from "~/lib/data";
 import { unsentDraftCount } from "~/lib/drafts";
+import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { USE_COMPANY_LOCATIONS_KEY, useTrips } from "~/lib/trips";
 
@@ -119,9 +120,25 @@ export default function AccountScreen() {
           </>
         ) : null}
         <Section>
+          <NavRow
+            icon="download"
+            title="Get apps"
+            onPress={() => {
+              router.dismiss();
+              router.push(routes.getApps);
+            }}
+          />
+          <NavRow
+            icon="bug"
+            title="Bug reports"
+            onPress={() => {
+              router.dismiss();
+              router.push(routes.bugReports);
+            }}
+          />
           <NavRow icon="help" title="Help & docs" onPress={() => void Linking.openURL("https://nidus.sh/doc")} />
           <SectionFooter>
-            <Note>How to use Nidus, on nidus.sh.</Note>
+            <Note>Desktop and mobile downloads, bug reports, and documentation on nidus.sh.</Note>
           </SectionFooter>
         </Section>
         <Section>

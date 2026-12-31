@@ -199,8 +199,10 @@ function BillingPage() {
   const canceled = billing.status === "canceled";
   const enterprise = paidPlan === "enterprise" && !canceled;
   const nonprofitPercent = billing.nonprofit && !billing.nonprofit.expired ? billing.nonprofit.percent : null;
-  // Bought in the iOS or Mac app (#100): Apple bills it, so plan changes happen there.
+  // Bought in the iOS/Mac app (#100) or Google Play: the store bills it, so plan changes happen there.
   const appStore = payment.source === "apple";
+  const playStore = payment.source === "google";
+  const storeBilled = appStore || playStore;
   const overage = billing.overage;
   const cheaperPlan = overage?.billed && billing.assetCount !== null ? cheaperPlanAt(paidPlan, billing.assetCount) : null;
 
@@ -250,9 +252,19 @@ function BillingPage() {
             To change or cancel it, open Account → Plan & billing in the app, or Subscriptions in the Apple account that bought it.
           </AlertDescription>
         </Alert>
+      ) : playStore ? (
+        <Alert>
+          <AlertTitle>Billed through Google Play</AlertTitle>
+          <AlertDescription>
+            {payment.google?.autoRenew === false && billing.currentPeriodEnd
+              ? `This plan was bought through Google Play and ends on ${formatDate(billing.currentPeriodEnd)}. `
+              : "This plan was bought through Google Play. "}
+            To change or cancel it, open Google Play → Payments & subscriptions on the Google account that bought it.
+          </AlertDescription>
+        </Alert>
       ) : null}
 
-      {billing.status === "past_due" && !appStore ? (
+      {billing.status === "past_due" && !storeBilled ? (
         <Alert variant="destructive">
           <AlertTitle>Payment failed</AlertTitle>
           <AlertDescription>
@@ -273,7 +285,7 @@ function BillingPage() {
         </Alert>
       ) : null}
 
-      {payment.cancelAtPeriodEnd && billing.currentPeriodEnd && !appStore ? (
+      {payment.cancelAtPeriodEnd && billing.currentPeriodEnd && !storeBilled ? (
         <Alert>
           <AlertTitle>Your subscription ends on {formatDate(billing.currentPeriodEnd)}</AlertTitle>
           <AlertDescription>
@@ -299,7 +311,9 @@ function BillingPage() {
               : `You have ${billing.assets.count.toLocaleString()} assets on a ${billing.assetCap?.toLocaleString()} limit. Asset work carries on; upgrade to keep within your plan.`}
             {overage?.reason === "apple"
               ? " Plans bought in the App Store are not billed per extra asset, so choose a bigger plan in the app, or pay on the web to pay per extra asset."
-              : null}
+              : overage?.reason === "google"
+                ? " Plans bought in Google Play are not billed per extra asset, so choose a bigger plan in Google Play, or pay on the web to pay per extra asset."
+                : null}
           </AlertDescription>
         </Alert>
       ) : null}

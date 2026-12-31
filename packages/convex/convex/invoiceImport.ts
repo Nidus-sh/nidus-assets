@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
+import { invoiceVisible, viewerFor } from "./invoices";
 import { requireAnyPermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
@@ -10,6 +11,8 @@ import { itamError } from "./lib/errors";
 import { storedFileUrl } from "./lib/files";
 import { resolveAiFor } from "./lib/aiConfig";
 import { assertModuleOn } from "./lib/features";
+import { inScope, type LocationScope } from "./lib/locationScope";
+import { consumeRateLimits } from "./lib/rateLimit";
 
 /** A read still "reading" after this long is treated as lost (the action died). */
 const STALE_READ_MS = 5 * 60_000;
@@ -24,6 +27,10 @@ export const start = mutation({
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
     await assertModuleOn(ctx, access.company._id, "invoices");
     const invoice = await requireCompanyDoc(await ctx.db.get(args.invoiceId), access.company._id, "Invoice was not found.");
+    const viewer = await viewerFor(ctx, access);
+    if (!(await invoiceVisible(ctx, invoice, viewer))) {
+      throw itamError("NOT_FOUND", "Invoice was not found.");
+    }
     const ai = await resolveAiFor(ctx, invoice.tenantId);
     if (!ai.enabled) {
       throw itamError("BAD_REQUEST", ai.reason);
@@ -32,6 +39,18 @@ export const start = mutation({
     const now = Date.now();
     if (latest && latest.status === "reading" && now - latest.updatedAt < STALE_READ_MS) {
       return { extractionId: latest._id };
+    }
+    const limitMessage = "Too many invoice reads right now. Try again in a minute.";
+    const limit = await consumeRateLimits(
+      ctx,
+      [
+        { key: `invoice-read:user:${access.user._id}`, windowMs: 60_000, max: 10, message: limitMessage },
+        { key: `invoice-read:company:${invoice.tenantId}`, windowMs: 60_000, max: 40, message: limitMessage },
+      ],
+      1,
+    );
+    if (!limit.ok) {
+      throw itamError("BAD_REQUEST", limit.message);
     }
     const extractionId = await ctx.db.insert("invoiceExtractions", {
       tenantId: invoice.tenantId,
@@ -101,6 +120,10 @@ export const saveDeviceRead = mutation({
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
     await assertModuleOn(ctx, access.company._id, "invoices");
     const invoice = await requireCompanyDoc(await ctx.db.get(args.invoiceId), access.company._id, "Invoice was not found.");
+    const viewer = await viewerFor(ctx, access);
+    if (!(await invoiceVisible(ctx, invoice, viewer))) {
+      throw itamError("NOT_FOUND", "Invoice was not found.");
+    }
     if (!DEVICE_READER.test(args.readBy)) {
       throw itamError("BAD_REQUEST", "Device reads must name an Apple on-device model.");
     }
@@ -147,6 +170,8 @@ export const latest = query({
     await assertModuleOn(ctx, access.company._id, "invoices");
     const invoice = await ctx.db.get(args.invoiceId);
     if (!invoice || invoice.tenantId !== access.company._id) return null;
+    const viewer = await viewerFor(ctx, access);
+    if (!(await invoiceVisible(ctx, invoice, viewer))) return null;
     const row = await latestFor(ctx, invoice.tenantId, invoice._id);
     const enabled = (await resolveAiFor(ctx, invoice.tenantId)).enabled;
     if (!row) return { enabled, extraction: null };
@@ -161,7 +186,7 @@ export const latest = query({
         error: stale ? "The read did not finish. Try again." : (row.error ?? null),
         createdAt: row.createdAt,
         result,
-        matches: result ? await lineMatches(ctx, invoice.tenantId, result) : [],
+        matches: result ? await lineMatches(ctx, invoice.tenantId, result, viewer.scope) : [],
         appliedSummary: row.appliedSummaryJson ? (JSON.parse(row.appliedSummaryJson) as unknown) : null,
       },
     };
@@ -175,6 +200,10 @@ export const markApplied = mutation({
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
     await assertModuleOn(ctx, access.company._id, "invoices");
     const row = await requireCompanyDoc(await ctx.db.get(args.extractionId), access.company._id, "That invoice read was not found.");
+    const invoice = await ctx.db.get(row.invoiceId);
+    if (!invoice || invoice.tenantId !== access.company._id || !(await invoiceVisible(ctx, invoice, await viewerFor(ctx, access)))) {
+      throw itamError("NOT_FOUND", "That invoice read was not found.");
+    }
     if (row.status !== "ready") {
       throw itamError("BAD_REQUEST", "That invoice read is not waiting for review.");
     }
@@ -260,7 +289,12 @@ type LineMatch = {
   categoryId: Id<"categories"> | null;
 };
 
-async function lineMatches(ctx: QueryCtx, tenantId: Id<"tenants">, result: InvoiceExtraction): Promise<LineMatch[]> {
+async function lineMatches(
+  ctx: QueryCtx,
+  tenantId: Id<"tenants">,
+  result: InvoiceExtraction,
+  scope: LocationScope,
+): Promise<LineMatch[]> {
   const categories = await ctx.db
     .query("categories")
     .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
@@ -277,7 +311,7 @@ async function lineMatches(ctx: QueryCtx, tenantId: Id<"tenants">, result: Invoi
           .withIndex("by_company_and_serial", (q) => q.eq("tenantId", tenantId).eq("serialNormalized", normalized))
           .first();
         const asset: Doc<"assets"> | null = found ? await ctx.db.get(found.assetId) : null;
-        if (asset && asset.tenantId === tenantId) {
+        if (asset && asset.tenantId === tenantId && inScope(scope, asset.locationId)) {
           existingAssets.push({ serial, assetId: asset._id, assetTag: asset.assetTag, name: asset.name });
         }
       }

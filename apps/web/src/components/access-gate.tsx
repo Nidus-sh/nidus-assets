@@ -89,7 +89,14 @@ export function AccessGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Wait for the browser's Convex session: with the server snapshot in hand,
     // `access` is known before the token attaches, and the action would run signed out.
-    if (authLoading || access === undefined || access.status === "signed_out" || access.status === "password_change_required" || attempted) {
+    if (
+      authLoading ||
+      access === undefined ||
+      access.status === "signed_out" ||
+      access.status === "password_change_required" ||
+      ("demo" in access && access.demo === true) ||
+      attempted
+    ) {
       return;
     }
     setAttempted(true);

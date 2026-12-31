@@ -131,6 +131,10 @@ function hasVisibleDeviceLink(link: DeviceLink | undefined) {
 
 function AssetDetailPage() {
   const { assetId } = Route.useParams();
+  return <AssetDetailContent key={assetId} assetId={assetId} />;
+}
+
+function AssetDetailContent({ assetId }: { assetId: string }) {
   const access = useMyAccess();
   // While a delete is in flight, stop reading the asset so its removal does
   // not surface as a "not found" error before we navigate away.

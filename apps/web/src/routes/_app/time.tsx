@@ -99,11 +99,11 @@ function Timesheet() {
             </TabsList>
           </Tabs>
         ) : null}
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <Button type="button" variant="outline" size="icon" aria-label="Previous week" onClick={() => setWeek(shiftDay(week, -7))}>
             <ChevronLeft />
           </Button>
-          <span className="min-w-48 text-center text-sm font-medium">
+          <span className="min-w-0 px-1 text-center text-xs font-medium sm:min-w-48 sm:text-sm">
             {formatDay(days[0])} – {formatDay(days[6])}
           </span>
           <Button type="button" variant="outline" size="icon" aria-label="Next week" onClick={() => setWeek(shiftDay(week, 7))}>
@@ -115,19 +115,19 @@ function Timesheet() {
         </div>
       </Toolbar>
 
-      <div className="grid grid-cols-7 gap-1 rounded-lg border p-2 text-center text-sm">
+      <div className="grid grid-cols-7 gap-0.5 rounded-lg border p-1.5 text-center text-xs sm:gap-1 sm:p-2 sm:text-sm">
         {days.map((day, index) => (
           <button
             key={day}
             type="button"
-            className="flex flex-col gap-0.5 rounded-md p-2 hover:bg-muted"
+            className="flex min-w-0 flex-col gap-0.5 rounded-md px-0.5 py-1.5 hover:bg-muted sm:p-2"
             onClick={() => setEditing(newTimeDraft(undefined, day))}
             aria-label={`Log time on ${formatDay(day)}`}
           >
-            <span className="text-xs text-muted-foreground">
+            <span className="truncate text-[11px] text-muted-foreground sm:text-xs">
               {WEEKDAYS[index]} {Number(day.slice(8))}
             </span>
-            <span className="font-medium tabular-nums">{perDay.get(day) ? formatMinutes(perDay.get(day)!) : "—"}</span>
+            <span className="truncate font-medium tabular-nums">{perDay.get(day) ? formatMinutes(perDay.get(day)!) : "—"}</span>
           </button>
         ))}
       </div>

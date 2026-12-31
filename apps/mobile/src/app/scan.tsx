@@ -98,6 +98,7 @@ export default function ScanScreen() {
   }
 
   function onBarcode(result: BarcodeScanningResult) {
+    if (looking || matches.length > 0) return;
     const now = Date.now();
     const next = gateScan(gate.current, result.data, now);
     gate.current = next.state;
@@ -178,6 +179,16 @@ export default function ScanScreen() {
                 </View>
               </Pressable>
             ))}
+            <Pressable
+              style={[styles.pill, { alignSelf: "center" }]}
+              onPress={() => {
+                setMatches([]);
+                setCode(null);
+              }}
+              accessibilityRole="button"
+            >
+              <Text style={styles.pillText}>Scan again</Text>
+            </Pressable>
           </View>
         ) : null}
 

@@ -160,11 +160,11 @@ export default function AdminUserDetailScreen() {
           </SectionFooter>
         </Section>
 
-        {user.hasPassword ? (
+        {(user.hasPassword || (detail.data.passwordEnabled && Boolean(user.email))) ? (
           <Section title="Password">
             {detail.data.emailReady && user.email ? (
               <ActionRow
-                label={user.invitePending ? "Resend invite" : "Send reset link"}
+                label={!user.hasPassword || user.invitePending ? "Send password invite link" : "Send reset link"}
                 disabled={busy}
                 onPress={() =>
                   void (async () => {
@@ -185,20 +185,20 @@ export default function AdminUserDetailScreen() {
             ) : null}
             {!showPasswordField ? (
               <ActionRow
-                label="Set temporary password"
+                label={user.hasPassword ? "Set temporary password" : "Set initial password"}
                 disabled={busy}
                 onPress={() => {
                   if (Platform.OS === "ios" && typeof Alert.prompt === "function") {
                     Alert.prompt(
-                      "Temporary password",
-                      "At least 8 characters. They change it at next sign-in.",
+                      user.hasPassword ? "Temporary password" : "Initial password",
+                      "At least 12 characters. They change it at next sign-in.",
                       [
                         { text: "Cancel", style: "cancel" },
                         {
                           text: "Set",
                           onPress: (value?: string) => {
-                            if (!value || value.length < 8) {
-                              setError("Password must be at least 8 characters.");
+                            if (!value || value.length < 12) {
+                              setError("Password must be at least 12 characters.");
                               return;
                             }
                             void act(
@@ -220,13 +220,13 @@ export default function AdminUserDetailScreen() {
               <>
                 <Field
                   label="Temporary password"
-                  placeholder="At least 8 characters"
+                  placeholder="At least 12 characters"
                   secureTextEntry
                   onChangeText={setTempPassword}
                 />
                 <ActionRow
                   label="Save temporary password"
-                  disabled={busy || tempPassword.length < 8}
+                  disabled={busy || tempPassword.length < 12}
                   onPress={() =>
                     void act(async () => {
                       await resetPassword({ userId, password: tempPassword });

@@ -32,10 +32,11 @@ export const Route = createFileRoute("/_app/licenses_/$licenseId")({
 });
 
 function LicensePage() {
+  const { licenseId } = Route.useParams();
   const on = useFeature("licenses");
   if (on === undefined) return <PageSkeleton variant="detail" label="Loading license…" />;
   if (!on) return <ModuleOff feature="licenses" />;
-  return <LicenseDetail />;
+  return <LicenseDetail key={licenseId} />;
 }
 
 function LicenseDetail() {

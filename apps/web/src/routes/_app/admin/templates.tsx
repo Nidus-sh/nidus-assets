@@ -38,6 +38,7 @@ import {
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { useDebounced } from "~/lib/use-debounced";
 import { Textarea } from "~/components/ui/textarea";
 import { printHtmlDocument } from "~/lib/print-html";
 import { cn } from "~/lib/utils";
@@ -251,8 +252,9 @@ function TemplateEditor({ row }: { row: TemplateRow }) {
       };
 
   const validation = validateHandoffTemplate(kind, payload);
+  const debouncedPayload = useDebounced(payload, 250);
   const preview = useQuery(api.handoffTemplates.preview, {
-    ...payload,
+    ...debouncedPayload,
     ...(isPrintable ? { signedPreview } : {}),
   });
 

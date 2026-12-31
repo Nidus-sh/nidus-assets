@@ -1,6 +1,6 @@
 import { bytesToBase64Url } from "@itam/shared";
 import { expect, test } from "vitest";
-import { bootTwoCompanies, makeAsset } from "../test/kit";
+import { bootTwoCompanies, IDS, makeAsset } from "../test/kit";
 import { api, internal } from "./_generated/api";
 import { handleMcpHttp, handleOAuthHttp, type McpRunner } from "./lib/mcpHttp";
 
@@ -442,4 +442,183 @@ test("OAuth 2.1 allows RFC 8252 ephemeral ports on loopback redirect URIs", asyn
     }),
   );
   expect(tokenRes.status).toBe(200);
+});
+
+test("OAuth MCP tools enforce location scope on mutations, contracts, projects, repairs, and block mustChangePassword accounts", async () => {
+  const { t, admin, tech, userId } = await bootTwoCompanies(["api", "projects", "contracts", "maintenance"]);
+  const runner = runnerFor(t);
+
+  // Give tech user the manager role via Entra group mapping so they hold projects.write + contracts.read + assets.write
+  await admin.mutation(api.authz.upsertGroupMapping, {
+    entraGroupObjectId: IDS.TECH_GROUP,
+    roleKey: "manager",
+  });
+  await t.mutation(internal.authz.applyDirectorySync, {
+    betterAuthUserId: "ba-tech",
+    entraObjectId: IDS.TECH_OID,
+    entraTenantId: IDS.TENANT_A,
+    displayName: "Tim Tech",
+    email: "tim@contoso.example",
+    groupIds: [IDS.TECH_GROUP],
+    source: "graph",
+  });
+  const techUserId = await userId("ba-tech");
+
+  const redirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
+  const dcrRes = await handleOAuthHttp(
+    runner,
+    new Request("https://acme.nidus.sh/oauth/register", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client_name: "ChatGPT", redirect_uris: [redirectUri] }),
+    }),
+  );
+  const client = (await dcrRes.json()) as { client_id: string };
+
+  const { locationId: northId } = await admin.mutation(api.locations.create, { name: "North", kind: "office" });
+  const { locationId: northClosetId } = await admin.mutation(api.locations.create, {
+    name: "North Closet",
+    kind: "room",
+    parentId: northId,
+  });
+  const { locationId: southId } = await admin.mutation(api.locations.create, { name: "South", kind: "office" });
+
+  const northAsset = await makeAsset(admin, "NORTH-SCOPE-1");
+  const southAsset = await makeAsset(admin, "SOUTH-SCOPE-1");
+  await t.run(async (ctx) => {
+    await ctx.db.patch(northAsset, { locationId: northId });
+    await ctx.db.patch(southAsset, { locationId: southId });
+  });
+
+  await admin.mutation(api.contracts.create, {
+    name: "Global Support Agreement",
+    kind: "support",
+    autoRenews: false,
+  });
+
+  await admin.mutation(api.companyUsers.setLocationScope, { userId: techUserId, locationIds: [northId] });
+
+  const verifier = "nidus-scope-pkce-verifier-0123456789abcdefghijklmnopqrstuvwxyz";
+  const challenge = await s256(verifier);
+  const { code } = await tech.mutation(api.mcpOAuth.approveAuthorization, {
+    clientId: client.client_id,
+    redirectUri,
+    codeChallenge: challenge,
+    codeChallengeMethod: "S256",
+    scopes: ["assets.read", "assets.write", "projects.read", "projects.write", "contracts.read"],
+  });
+
+  const tokenRes = await handleOAuthHttp(
+    runner,
+    new Request("https://acme.nidus.sh/oauth/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: client.client_id,
+        code,
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
+      }).toString(),
+    }),
+  );
+  expect(tokenRes.status).toBe(200);
+  const tokens = (await tokenRes.json()) as { access_token: string; refresh_token: string };
+
+  const callTool = async (name: string, args: Record<string, unknown>) => {
+    const res = await handleMcpHttp(
+      runner,
+      new Request("https://acme.nidus.sh/api/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${tokens.access_token}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: name,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      }),
+    );
+    return {
+      status: res.status,
+      json: (await res.json()) as {
+        result?: { isError?: boolean; content?: Array<{ text?: string }> };
+        error?: { code: number; message: string };
+      },
+    };
+  };
+
+  // Out-of-scope destination location on assign_asset is denied
+  const moveOutOfScope = await callTool("assign_asset", {
+    assetId: northAsset,
+    assigneeLocation: southId,
+  });
+  expect(moveOutOfScope.json.result?.isError).toBe(true);
+
+  // In-scope move succeeds and records an assetTransfers audit row
+  const moveInScope = await callTool("assign_asset", {
+    assetId: northAsset,
+    assigneeLocation: northClosetId,
+  });
+  expect(moveInScope.json.result?.isError).not.toBe(true);
+  const transfers = await t.run(async (ctx) =>
+    ctx.db.query("assetTransfers").filter((q) => q.eq(q.field("assetId"), northAsset)).collect(),
+  );
+  expect(transfers).toHaveLength(1);
+  expect(transfers[0]).toMatchObject({ fromLocationId: northId, toLocationId: northClosetId });
+
+  // Out-of-scope open_repair is denied
+  const outRepair = await callTool("open_repair", {
+    assetId: southAsset,
+    issue: "Broken screen",
+  });
+  expect(outRepair.json.result?.isError).toBe(true);
+
+  // Scoped user cannot create an unscoped or out-of-scope project via MCP
+  const unscopedProject = await callTool("create_project", { name: "All Sites Rollout" });
+  expect(unscopedProject.json.result?.isError).toBe(true);
+  const southProject = await callTool("create_project", { name: "South Rollout", locations: [southId] });
+  expect(southProject.json.result?.isError).toBe(true);
+  const northProject = await callTool("create_project", { name: "North Rollout", locations: [northId] });
+  expect(northProject.json.result?.isError).not.toBe(true);
+
+  // Scoped user cannot list company-wide contracts via MCP
+  const contractsCall = await callTool("search_contracts", {});
+  expect(contractsCall.json.result?.isError).toBe(true);
+
+  // Requiring a password change immediately blocks existing OAuth access and refresh tokens
+  await t.run(async (ctx) => {
+    const user = await ctx.db.get(techUserId);
+    const now = Date.now();
+    await ctx.db.insert("companyCredentials", {
+      tenantId: user!.tenantId,
+      userId: techUserId,
+      email: "tim@contoso.example",
+      passwordHash: "hash",
+      passwordSetAt: now,
+      mustChangePassword: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const blockedMcp = await callTool("search_assets", {});
+  expect(blockedMcp.status).toBe(403);
+
+  const blockedRefresh = await handleOAuthHttp(
+    runner,
+    new Request("https://acme.nidus.sh/oauth/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: client.client_id,
+        refresh_token: tokens.refresh_token,
+      }).toString(),
+    }),
+  );
+  expect(blockedRefresh.status).toBe(403);
 });
