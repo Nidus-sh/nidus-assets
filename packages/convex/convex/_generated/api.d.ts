@@ -218,6 +218,8 @@ import type * as platformConsole from "../platformConsole.js";
 import type * as platformNotice from "../platformNotice.js";
 import type * as playBilling from "../playBilling.js";
 import type * as profile from "../profile.js";
+import type * as projectPlans from "../projectPlans.js";
+import type * as projectPlansAnalyze from "../projectPlansAnalyze.js";
 import type * as projects from "../projects.js";
 import type * as purchaseOrders from "../purchaseOrders.js";
 import type * as publicApi from "../publicApi.js";
@@ -464,6 +466,8 @@ declare const fullApi: ApiFromModules<{
   platformNotice: typeof platformNotice;
   playBilling: typeof playBilling;
   profile: typeof profile;
+  projectPlans: typeof projectPlans;
+  projectPlansAnalyze: typeof projectPlansAnalyze;
   projects: typeof projects;
   purchaseOrders: typeof purchaseOrders;
   publicApi: typeof publicApi;
