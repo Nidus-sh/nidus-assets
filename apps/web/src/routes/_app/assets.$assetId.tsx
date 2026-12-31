@@ -30,6 +30,7 @@ import { RecordProjects } from "~/components/record-projects";
 import { AssetPhotos } from "~/components/asset-photos";
 import { AssetEditForm } from "~/components/asset-edit-form";
 import { AssetSupportActions } from "~/components/asset-support-actions";
+import { TicketSummaryPanel } from "~/components/ticket-summary-panel";
 import { extraFieldRows } from "~/components/extra-fields-editor";
 import { EditAssetTagDialog } from "~/components/edit-asset-tag-dialog";
 import { LinkAssetInventoryDialog } from "~/components/link-asset-inventory-dialog";
@@ -1129,6 +1130,7 @@ function AssetDetailPage() {
                     ))}
                   </div>
                 ) : null}
+                <TicketSummaryPanel scope="asset" assetId={asset.id} />
                 <TableFrame>
                   <Table>
                     <TableHeader>

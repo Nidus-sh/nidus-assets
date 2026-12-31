@@ -236,6 +236,8 @@ import type * as support from "../support.js";
 import type * as system from "../system.js";
 import type * as tenantLifecycle from "../tenantLifecycle.js";
 import type * as tenants from "../tenants.js";
+import type * as ticketSummaries from "../ticketSummaries.js";
+import type * as ticketSummariesAnalyze from "../ticketSummariesAnalyze.js";
 import type * as timeEntries from "../timeEntries.js";
 import type * as validators from "../validators.js";
 import type * as vehicles from "../vehicles.js";
@@ -476,6 +478,8 @@ declare const fullApi: ApiFromModules<{
   system: typeof system;
   tenantLifecycle: typeof tenantLifecycle;
   tenants: typeof tenants;
+  ticketSummaries: typeof ticketSummaries;
+  ticketSummariesAnalyze: typeof ticketSummariesAnalyze;
   timeEntries: typeof timeEntries;
   validators: typeof validators;
   vehicles: typeof vehicles;

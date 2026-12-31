@@ -50,6 +50,8 @@ export const routes = {
   receipts: h("/receipts"),
   receipt: (id: string) => h(`/receipt/${id}`),
   support: h("/support"),
+  ticketSummaries: (params?: { assetId?: string; runId?: string }) =>
+    h(params ? { pathname: "/ticket-summaries", params } : "/ticket-summaries"),
   createTicket: (params: { assetId: string; assetTag?: string; assetName?: string; provider?: string }) =>
     h({ pathname: "/create-ticket", params }),
   linkTicket: (params?: { assetTag?: string; provider?: string }) =>
@@ -139,6 +141,10 @@ export function linkTarget(href: string | null | undefined): LinkTarget | null {
       }
       return route(routes.discovery(query.get("bucket") ?? "new"));
     case "support":
+      if (query.get("tab") === "summary") {
+        const runId = query.get("runId");
+        return route(routes.ticketSummaries(runId ? { runId } : undefined));
+      }
       return route(routes.support);
     case "budgets":
       if (query.get("view") === "refresh") {

@@ -583,6 +583,13 @@ export default function AssetDetailScreen() {
                 />
               );
             })}
+            {can("support.read") ? (
+              <NavRow
+                icon="sparkles"
+                title="Summarize ticket history (AI)"
+                onPress={() => router.push(routes.ticketSummaries({ assetId }))}
+              />
+            ) : null}
             {can("support.write") && (tickets.data.connectedProviders ?? []).some((provider) => provider.supportsCreate) ? (
               <NavRow
                 icon="add"
