@@ -25,6 +25,7 @@ export default function AdminAiScreen() {
   const [hardwareReplacements, setHardwareReplacements] = useState(false);
   const [csvImportAssist, setCsvImportAssist] = useState(false);
   const [ticketSummaries, setTicketSummaries] = useState(false);
+  const [monthlyExecutiveSummary, setMonthlyExecutiveSummary] = useState(false);
   const [provider, setProvider] = useState<AiProvider>("anthropic");
   const [model, setModel] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -47,6 +48,7 @@ export default function AdminAiScreen() {
     setHardwareReplacements(row.hardwareReplacements);
     setCsvImportAssist(row.csvImportAssist);
     setTicketSummaries(row.ticketSummaries);
+    setMonthlyExecutiveSummary(row.monthlyExecutiveSummary);
     setProvider(row.provider);
     setModel(row.model ?? "");
     setApiKey("");
@@ -74,7 +76,7 @@ export default function AdminAiScreen() {
   const savedKeyFits = row.keyProvider === provider && row.keyLast4;
   const canTest =
     row.enabled &&
-    (invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || csvImportAssist || ticketSummaries || askNidus || askNidusActions) &&
+    (invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || csvImportAssist || ticketSummaries || monthlyExecutiveSummary || askNidus || askNidusActions) &&
     provider === row.provider &&
     !apiKey.trim() &&
     model.trim() === (row.model ?? "");
@@ -92,6 +94,7 @@ export default function AdminAiScreen() {
         hardwareReplacements,
         csvImportAssist,
         ticketSummaries,
+        monthlyExecutiveSummary,
         askNidus,
         askNidusActions: askNidus ? askNidusActions : false,
         provider,
@@ -126,7 +129,7 @@ export default function AdminAiScreen() {
   function confirmRemoveKey() {
     Alert.alert(
       "Remove saved AI key?",
-      "This removes the saved API key and turns off GUS, invoice reading, contract reading, SaaS overlap review, equipment photo reading, hardware replacement recommendations, CSV import mapping, and support ticket summaries for this company.",
+      "This removes the saved API key and turns off GUS, invoice reading, contract reading, SaaS overlap review, equipment photo reading, hardware replacement recommendations, CSV import mapping, support ticket summaries, and monthly executive summaries for this company.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -188,9 +191,10 @@ export default function AdminAiScreen() {
           <Switch label="Prioritize hardware replacements (AI)" value={hardwareReplacements} onValueChange={setHardwareReplacements} />
           <Switch label="Map & clean CSV imports (AI)" value={csvImportAssist} onValueChange={setCsvImportAssist} />
           <Switch label="Summarize support tickets & hardware issues (AI)" value={ticketSummaries} onValueChange={setTicketSummaries} />
+          <Switch label="Draft monthly executive summaries (AI)" value={monthlyExecutiveSummary} onValueChange={setMonthlyExecutiveSummary} />
           <SectionFooter>
             <Note>
-              Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. Equipment photo reading sends the photo and asset category names. Hardware replacement recommendations send anonymized age, warranty, repair, and ticket summaries (no employee names, emails, or serial numbers). CSV import mapping sends uploaded CSV headers, up to 10 sample rows, and allowed import column names (never the full file or existing inventory records). Support ticket summaries send anonymized asset hardware details and sanitized ticket subjects/excerpts within your location scope (never requester emails, attachments, employee names, or serial numbers). SaaS overlap review sends anonymized license and Entra app summaries (no employee names or emails). GUS sends your chat messages and only the specific records looked up for your conversation (within your role and location scope); proposed edits always require approval before applying.
+              Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. Equipment photo reading sends the photo and asset category names. Hardware replacement recommendations send anonymized age, warranty, repair, and ticket summaries (no employee names, emails, or serial numbers). CSV import mapping sends uploaded CSV headers, up to 10 sample rows, and allowed import column names (never the full file or existing inventory records). Support ticket summaries send anonymized asset hardware details and sanitized ticket subjects/excerpts within your location scope (never requester emails, attachments, employee names, or serial numbers). Monthly executive summaries send aggregate monthly spending, inventory counts, fiscal-year cost-center budgets, and upcoming risk counts (no employee names, emails, serial numbers, or file names). SaaS overlap review sends anonymized license and Entra app summaries (no employee names or emails). GUS sends your chat messages and only the specific records looked up for your conversation (within your role and location scope); proposed edits always require approval before applying.
             </Note>
           </SectionFooter>
         </Section>

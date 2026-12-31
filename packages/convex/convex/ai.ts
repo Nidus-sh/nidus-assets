@@ -28,6 +28,7 @@ export const settings = query({
       hardwareReplacements: row?.hardwareReplacements ?? false,
       csvImportAssist: row?.csvImportAssist ?? false,
       ticketSummaries: row?.ticketSummaries ?? false,
+      monthlyExecutiveSummary: row?.monthlyExecutiveSummary ?? false,
       askNidus: row?.askNidus ?? false,
       askNidusActions: Boolean(row?.askNidus && row?.askNidusActions),
       askRates: row?.askRates ?? null,
@@ -59,6 +60,7 @@ export const save = mutation({
     hardwareReplacements: v.optional(v.boolean()),
     csvImportAssist: v.optional(v.boolean()),
     ticketSummaries: v.optional(v.boolean()),
+    monthlyExecutiveSummary: v.optional(v.boolean()),
     askNidus: v.optional(v.boolean()),
     askNidusActions: v.optional(v.boolean()),
     askRates: v.optional(v.union(v.null(), v.object({ input: v.number(), output: v.number() }))),
@@ -92,13 +94,14 @@ export const save = mutation({
     const hardwareReplacements = args.hardwareReplacements ?? existing?.hardwareReplacements ?? false;
     const csvImportAssist = args.csvImportAssist ?? existing?.csvImportAssist ?? false;
     const ticketSummaries = args.ticketSummaries ?? existing?.ticketSummaries ?? false;
+    const monthlyExecutiveSummary = args.monthlyExecutiveSummary ?? existing?.monthlyExecutiveSummary ?? false;
     const askNidus = args.askNidus ?? existing?.askNidus ?? false;
     const askNidusActions = askNidus ? (args.askNidusActions ?? existing?.askNidusActions ?? false) : false;
     const rates = args.askRates === undefined ? (sameModel ? existing?.askRates : undefined) : args.askRates ?? undefined;
     if (rates && Object.values(rates).some((n) => !Number.isFinite(n) || n < 0 || n > 1_000_000)) {
       throw itamError("BAD_REQUEST", "Enter valid non-negative token prices.");
     }
-    if ((args.invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || csvImportAssist || ticketSummaries || askNidus || askNidusActions) && !key.apiKey) {
+    if ((args.invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || csvImportAssist || ticketSummaries || monthlyExecutiveSummary || askNidus || askNidusActions) && !key.apiKey) {
       throw itamError("BAD_REQUEST", `Enter ${args.provider === "gemini" ? "a" : "an"} ${AI_PROVIDER_LABELS[args.provider]} API key to enable AI.`);
     }
     const next = {
@@ -110,6 +113,7 @@ export const save = mutation({
       hardwareReplacements,
       csvImportAssist,
       ticketSummaries,
+      monthlyExecutiveSummary,
       askNidus,
       askNidusActions,
       askRates: rates,
@@ -139,6 +143,7 @@ export const save = mutation({
         hardwareReplacements: existing?.hardwareReplacements ?? false,
         csvImportAssist: existing?.csvImportAssist ?? false,
         ticketSummaries: existing?.ticketSummaries ?? false,
+        monthlyExecutiveSummary: existing?.monthlyExecutiveSummary ?? false,
         askNidus: existing?.askNidus ?? false,
         askNidusActions: Boolean(existing?.askNidus && existing?.askNidusActions),
         provider: existing?.provider ?? null,
@@ -153,6 +158,7 @@ export const save = mutation({
         hardwareReplacements,
         csvImportAssist,
         ticketSummaries,
+        monthlyExecutiveSummary,
         askNidus,
         askNidusActions,
         provider: next.provider,
@@ -183,6 +189,7 @@ export const removeKey = mutation({
       hardwareReplacements: false,
       csvImportAssist: false,
       ticketSummaries: false,
+      monthlyExecutiveSummary: false,
       askNidus: false,
       askNidusActions: false,
       updatedByUserId: access.user._id,

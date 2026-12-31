@@ -1340,6 +1340,24 @@ export const DOC_PAGES: readonly DocPage[] = [
         ],
       },
       {
+        id: "monthly-executive-summary",
+        heading: "Monthly executive summary",
+        blocks: [
+          p(
+            "Open **Reports → Monthly summary** (or choose **Executive summary** on the **Month-end report** card under **Exports**, or **Reports → Monthly executive summary** on mobile) to draft a concise leadership summary of monthly spending, inventory changes, fiscal-year cost-center budget variances, and upcoming 90-day risks from your existing report totals.",
+          ),
+          p(
+            "To draft the narrative with AI, an admin turns on **Let report owners draft executive summaries for monthly reports with AI** under **Administration → AI** with the company's Anthropic, OpenAI, or Google Gemini API key. This opt-in is separate from other AI features, and Nidus supplies no AI of its own. Report owners can also create and export a manual summary even when AI is turned off.",
+          ),
+          list(
+            "**Access and privacy:** requires Reports and Assets access across all locations (creating and editing also requires Assets write access). Optional modules—Invoices, Inventory, Support, Contracts, and Software licenses—are included only when enabled and permitted for the report owner. Only aggregate totals, counts, and cost-center variances go to your AI provider (never employee names, emails, serial numbers, or file names).",
+            "**Currencies, fiscal periods, and comparability:** every monetary total is reported separately by currency without conversion, calendar months are distinguished from fiscal-year budget periods (including partial months), empty months and missing costs are disclosed explicitly, and month-over-month deltas appear only when both periods are complete, active, in the same fiscal year, and free of missing-cost gaps.",
+            "**Section-linked claims and owner review:** every AI highlight links directly to its report section (Spending, Inventory changes, Budget variances, or Upcoming risks). Only the report owner or an admin can edit the draft and click **Mark reviewed & ready to share** before exporting as Markdown or PDF; exports carry a draft notice until reviewed.",
+            "**Provider failure resilience:** if the AI provider fails or is retried later, deterministic report totals and any manual edits already saved by the report owner stay intact and are never overwritten.",
+          ),
+        ],
+      },
+      {
         id: "budgets",
         heading: "Budgets",
         blocks: [
@@ -1586,7 +1604,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           list(
             "**Alerts**: alert rules, the Teams webhook, and the default reorder point.",
             "**Finance** sets depreciation, the fiscal year start and hardware refresh policies.",
-            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for GUS, invoice reading, contract reading, SaaS overlap and savings review, equipment and label photo reading, and hardware replacement recommendations. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
+            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for GUS, invoice reading, contract reading, SaaS overlap and savings review, equipment and label photo reading, hardware replacement recommendations, CSV import mapping, support ticket summaries, and monthly executive summaries. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
             "**Branding**: company name, logo, colors, and favicon, used on your address and installed app.",
             "**Templates**: customize the wording of checkout, check-in, receipt request, and signed receipt emails plus the printable receipt and acceptance form, using placeholders such as `{{person}}`, `{{assets}}`, `{{date}}`, and `{{company}}`, with live preview and reset to default.",
             "**Audit**: every change, who made it, and when, plus a recovery check.",

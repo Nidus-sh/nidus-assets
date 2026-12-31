@@ -91,9 +91,14 @@ function ReportsPage() {
         actions={
           <>
             {!scoped ? (
-              <Button variant="outline" asChild>
-                <Link to="/budgets" search={{ view: "refresh" }}>Hardware refresh</Link>
-              </Button>
+              <>
+                <Button variant="outline" asChild>
+                  <Link to="/reports/monthly">Monthly summary</Link>
+                </Button>
+                <Button variant="outline" asChild>
+                  <Link to="/budgets" search={{ view: "refresh" }}>Hardware refresh</Link>
+                </Button>
+              </>
             ) : null}
             <Button type="button" variant="outline" onClick={() => setExportJob({ format: "excel" })}>
               <FileSpreadsheet />
