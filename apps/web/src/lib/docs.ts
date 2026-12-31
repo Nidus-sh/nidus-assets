@@ -1051,10 +1051,25 @@ export const DOC_PAGES: readonly DocPage[] = [
             "Open the order and select the delivery location. Enter only the stock quantities that arrived. Scan or enter one serial per asset, up to 25 assets per delivery. Receiving creates tagged assets and updates stock counts. Repeat for any remaining items.",
           ),
           p(
-            "Open the invoice and read it or search for the order by number. Check the suggested match and any differences in vendor, currency, total, model, SKU, quantity or price against the full order. Confirm the link yourself. Each order takes one invoice, which can arrive before or after the goods.",
+            "Open the invoice and read it or search for the order by number. Check the suggested match and any differences in vendor, currency, total, model, SKU, quantity or price against the full order. Confirm the link yourself. One purchase order can link to a single invoice or multiple split invoices, arriving before or after the goods.",
           ),
           p(
             "Receive items through the linked order to avoid duplicates. Unlinking removes the invoice links the order created and keeps your deliveries and manual links intact.",
+          ),
+        ],
+      },
+      {
+        id: "po-matching",
+        heading: "Matching invoice lines to purchase orders",
+        blocks: [
+          p(
+            "On any invoice page (web or mobile), use **Line-item reconciliation & discrepancy check** under **Purchase order** to match extracted invoice lines against open purchase orders. To let AI suggest matching purchase orders and line items from verbose vendor descriptions, an admin turns on **Let people match invoice lines to purchase orders with AI** under **Administration → AI** with the company's Anthropic, OpenAI, or Google Gemini API key. This opt-in is separate from invoice reading and other AI features, and Nidus supplies no AI of its own. Deterministic manual matching works even when AI is turned off.",
+          ),
+          list(
+            "**Access and privacy:** requires the Invoices module, all-locations access, and write permission for the item types on each candidate purchase order (`assets.write` for assets, `inventory.write` for stock). Only sanitized invoice line summaries and permitted purchase order summaries go to your AI provider (never employee names, emails, file keys, or raw serial numbers).",
+            "**Deterministic math and flags:** Nidus calculates every quantity, unit price, tax, shipping/fee, currency, subtotal, and grand total deterministically without converting across currencies. It flags unmatched invoice lines, remaining unbilled PO lines, partial deliveries (billed ahead of receipt), split-invoice over-billing, possible duplicate invoices (same invoice number, same vendor/amount within 30 days, or overlapping serial numbers), and overlapping vendor or PO references.",
+            "**Separate approval, receiving, and payment:** matching never links records automatically—you review and override any line mapping, explicitly acknowledge any flagged discrepancies, and click **Approve & link to PO**. Linking associates the invoice with the PO only; receive deliveries into inventory separately on the purchase order, and handle vendor payments separately.",
+            "**Provider failure resilience:** if the AI provider fails or is retried later, your selected purchase order, manual line mappings, and reviewer notes stay intact and can still be approved manually.",
           ),
         ],
       },
@@ -1604,7 +1619,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           list(
             "**Alerts**: alert rules, the Teams webhook, and the default reorder point.",
             "**Finance** sets depreciation, the fiscal year start and hardware refresh policies.",
-            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for GUS, invoice reading, contract reading, SaaS overlap and savings review, equipment and label photo reading, hardware replacement recommendations, CSV import mapping, support ticket summaries, and monthly executive summaries. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
+            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for GUS, invoice reading, invoice-to-PO matching, contract reading, SaaS overlap and savings review, equipment and label photo reading, hardware replacement recommendations, CSV import mapping, support ticket summaries, and monthly executive summaries. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
             "**Branding**: company name, logo, colors, and favicon, used on your address and installed app.",
             "**Templates**: customize the wording of checkout, check-in, receipt request, and signed receipt emails plus the printable receipt and acceptance form, using placeholders such as `{{person}}`, `{{assets}}`, `{{date}}`, and `{{company}}`, with live preview and reset to default.",
             "**Audit**: every change, who made it, and when, plus a recovery check.",

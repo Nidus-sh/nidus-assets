@@ -5,6 +5,7 @@ import { Picker } from "@expo/ui";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { useLive, useMutation, useRun } from "~/lib/data";
+import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { ActionRow, Field, NavRow, Section } from "./ui";
 
@@ -46,7 +47,11 @@ export function OrderInvoice({ invoiceId, linked }: { invoiceId: Id<"invoices">;
           <Picker selectedValue={selected?.id ?? ""} onValueChange={(value) => setId(String(value))}>
             <Picker.Item label="Choose order" value="" />
             {orders.data?.map((o) => (
-              <Picker.Item key={o.id} value={o.id} label={`${o.suggested ? "Suggested · " : ""}${o.number} · ${o.vendor}`} />
+              <Picker.Item
+                key={o.id}
+                value={o.id}
+                label={`${o.suggested ? "Suggested · " : ""}${o.number} · ${o.vendor}${o.linkedInvoiceCount > 0 ? ` (${o.linkedInvoiceCount} linked)` : ""}`}
+              />
             ))}
           </Picker>
         </>
@@ -79,6 +84,12 @@ export function OrderInvoice({ invoiceId, linked }: { invoiceId: Id<"invoices">;
       ) : linked ? (
         <NavRow title="Receive items from the linked order." />
       ) : null}
+      <NavRow
+        icon="sparkles"
+        title="Match lines & check discrepancies"
+        subtitle="Compare quantities, prices, taxes, split invoices & duplicates"
+        onPress={() => router.push(routes.invoicePoMatch(invoiceId))}
+      />
     </Section>
   );
 }

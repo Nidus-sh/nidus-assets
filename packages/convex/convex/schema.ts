@@ -1989,6 +1989,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_company", ["tenantId"])
+    .index("by_company_and_po", ["tenantId", "purchaseOrderId"])
     .index("by_company_and_hash", ["tenantId", "contentSha256"])
     .index("by_company_and_number", ["tenantId", "invoiceNumber"])
     .index("by_storage", ["storageId"])
@@ -2034,6 +2035,7 @@ export default defineSchema({
     csvImportAssist: v.optional(v.boolean()),
     ticketSummaries: v.optional(v.boolean()),
     monthlyExecutiveSummary: v.optional(v.boolean()),
+    invoicePoMatching: v.optional(v.boolean()),
     askNidus: v.optional(v.boolean()),
     askNidusActions: v.optional(v.boolean()),
     askRates: v.optional(v.object({ input: v.number(), output: v.number() })),
@@ -2644,6 +2646,42 @@ export default defineSchema({
   })
     .index("by_company_created", ["tenantId", "createdAt"])
     .index("by_company_period_created", ["tenantId", "period", "createdAt"]),
+
+  /**
+   * One invoice-to-purchase-order reconciliation and AI line-matching run
+   * (#221). Stores a sanitized snapshot of invoice lines, candidate POs, split
+   * invoice siblings, and duplicate-billing signals, plus the user's manual
+   * overrides and approval state. Never links records, receives inventory, or
+   * triggers payment automatically.
+   */
+  invoicePoMatchRuns: defineTable({
+    tenantId: v.id("tenants"),
+    invoiceId: v.id("invoices"),
+    extractionId: v.optional(v.id("invoiceExtractions")),
+    requestedByUserId: v.id("users"),
+    status: v.union(
+      v.literal("draft"),
+      v.literal("running"),
+      v.literal("ready"),
+      v.literal("approved"),
+      v.literal("failed"),
+    ),
+    readBy: v.optional(v.string()),
+    error: v.optional(v.string()),
+    snapshotJson: v.string(),
+    aiResultJson: v.optional(v.string()),
+    selectedOrderId: v.optional(v.id("purchaseOrders")),
+    mappingsJson: v.string(),
+    editedByUser: v.boolean(),
+    manualNotes: v.optional(v.string()),
+    linkedOrderId: v.optional(v.id("purchaseOrders")),
+    approvedAt: v.optional(v.number()),
+    approvedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_created", ["tenantId", "createdAt"])
+    .index("by_company_invoice_created", ["tenantId", "invoiceId", "createdAt"]),
 
   /** An asset covered by a contract. */
   contractAssets: defineTable({

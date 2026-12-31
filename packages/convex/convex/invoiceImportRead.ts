@@ -54,7 +54,7 @@ Classify each line item:
 - "other": anything that is not a physical item to inventory: shipping, tax, fees, discounts, services, labor, licenses, subscriptions, warranties and support plans.
 
 Field rules:
-- Amounts are plain numbers in the invoice currency (1299.99, no symbols or separators). unitPrice is per unit; lineTotal is the line's extended amount.
+- Amounts are plain numbers in the invoice currency (1299.99, no symbols or separators). unitPrice is per unit; lineTotal is the line's extended amount. Include printed tax, shipping, fee, and discount lines as kind "other" so totals reconcile cleanly.
 - currency is a 3-letter ISO code; infer it from symbols only when unambiguous.
 - invoiceDate is yyyy-mm-dd.
 - purchaseOrderNumber is the buyer's PO reference exactly as printed. Keep it separate from the seller's invoiceNumber.

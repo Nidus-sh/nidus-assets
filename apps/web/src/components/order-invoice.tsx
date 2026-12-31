@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { InvoicePoMatcher } from "./invoice-po-matcher";
 import { OptionSelect } from "./option-select";
 import { Section } from "./page-kit";
 import { Button } from "./ui/button";
@@ -72,7 +73,7 @@ export function OrderInvoice({ invoiceId, linked }: { invoiceId: Id<"invoices">;
             onValueChange={setChosen}
             options={(orders ?? []).map((row) => ({
               value: row.id,
-              label: `${row.suggested ? "Suggested · " : ""}${row.number} · ${row.vendor} · ${formatMinor(row.totalMinor, row.currency)}`,
+              label: `${row.suggested ? "Suggested · " : ""}${row.number} · ${row.vendor} · ${formatMinor(row.totalMinor, row.currency)}${row.linkedInvoiceCount > 0 ? ` · ${row.linkedInvoiceCount} linked` : ""}`,
             }))}
           />
         </div>
@@ -92,6 +93,7 @@ export function OrderInvoice({ invoiceId, linked }: { invoiceId: Id<"invoices">;
       ) : linked && orders ? (
         <p>This invoice is linked to an order outside your permissions.</p>
       ) : null}
+      <InvoicePoMatcher invoiceId={invoiceId} linked={linked} />
     </Section>
   );
 }

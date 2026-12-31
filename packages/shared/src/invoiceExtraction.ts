@@ -26,6 +26,8 @@ export type InvoiceExtraction = {
   /** UTC midnight. */
   invoiceDate: number | null;
   currency: string | null;
+  subtotalMinor?: number | null;
+  taxMinor?: number | null;
   totalMinor: number | null;
   lines: InvoiceExtractionLine[];
 };
@@ -61,6 +63,8 @@ export type RawInvoiceRead = {
   purchaseOrderNumber?: string | null;
   invoiceDate: string | null;
   currency: string | null;
+  subtotal?: number | null;
+  tax?: number | null;
   total: number | null;
   lines: Array<{
     description: string;
@@ -95,12 +99,16 @@ function cleanText(value: string | null | undefined, max: number) {
  */
 export function normalizeInvoiceRead(parsed: RawInvoiceRead): InvoiceExtraction {
   const currency = parsed.currency?.trim().toUpperCase();
+  const subtotalMinor = parsed.subtotal === undefined ? undefined : majorToMinor(parsed.subtotal);
+  const taxMinor = parsed.tax === undefined ? undefined : majorToMinor(parsed.tax);
   return {
     vendor: cleanText(parsed.vendor, 120),
     invoiceNumber: cleanText(parsed.invoiceNumber, 64),
     ...(parsed.purchaseOrderNumber ? { purchaseOrderNumber: cleanText(parsed.purchaseOrderNumber, 64) } : {}),
     invoiceDate: isoDateToUtc(parsed.invoiceDate),
     currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : null,
+    ...(subtotalMinor !== undefined && subtotalMinor !== null ? { subtotalMinor } : {}),
+    ...(taxMinor !== undefined && taxMinor !== null ? { taxMinor } : {}),
     totalMinor: majorToMinor(parsed.total),
     lines: parsed.lines.slice(0, INVOICE_READ_MAX_LINES).map((line) => ({
       description: cleanText(line.description, 200) ?? "Line item",

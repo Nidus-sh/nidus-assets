@@ -239,15 +239,24 @@ function Detail({ id }: { id: Id<"purchaseOrders"> }) {
             ))}
           </Section>
         ) : null}
-        <Section title="Invoice">
-          {order.invoice && order.invoiceId ? (
+        <Section title={order.linkedInvoices.length > 1 ? `Invoices (${order.linkedInvoices.length} split)` : "Invoice"}>
+          {order.linkedInvoices.length > 0 ? (
             <>
-              <NavRow title={order.invoice.label} onPress={() => router.push(routes.invoice(order.invoiceId!))} />
-              {order.invoice.issues.length ? (
-                order.invoice.issues.map((issue, i) => <NavRow key={i} title={issue} icon="warning" />)
-              ) : (
-                <NavRow title="Invoice matches the order" />
-              )}
+              {order.linkedInvoices.map((inv) => (
+                <NavRow
+                  key={inv.id}
+                  title={inv.label}
+                  value={inv.amountMinor !== null && inv.currency ? formatMinor(inv.amountMinor, inv.currency) : undefined}
+                  onPress={() => router.push(routes.invoice(inv.id))}
+                />
+              ))}
+              {order.invoice && order.linkedInvoices.length === 1 ? (
+                order.invoice.issues.length ? (
+                  order.invoice.issues.map((issue, i) => <NavRow key={i} title={issue} icon="warning" />)
+                ) : (
+                  <NavRow title="Invoice matches the order" />
+                )
+              ) : null}
             </>
           ) : (
             <NavRow title="Choose this order on the invoice to link it." />
