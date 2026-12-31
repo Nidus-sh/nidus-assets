@@ -126,6 +126,16 @@ export default function SupportScreen() {
             ))}
           </Section>
         ) : null}
+        {can("assets.read") ? (
+          <Section title="AI insights">
+            <NavRow
+              icon="sparkles"
+              title="Ticket summary & recurring hardware (AI)"
+              subtitle="Summarize linked tickets by model and location"
+              onPress={() => router.push(routes.ticketSummaries())}
+            />
+          </Section>
+        ) : null}
         <Section title="Tickets">
           {o.tickets.length === 0 ? <InfoRow label="No tickets yet" value="" /> : null}
           {o.tickets.map((ticket) => (

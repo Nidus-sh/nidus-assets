@@ -64,6 +64,7 @@ type Settings = {
   assetPhotoReading: boolean;
   hardwareReplacements: boolean;
   csvImportAssist: boolean;
+  ticketSummaries: boolean;
   askNidus: boolean;
   askNidusActions: boolean;
   askRates: { input: number; output: number } | null;
@@ -87,6 +88,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const [assetPhotoReading, setAssetPhotoReading] = useState(settings.assetPhotoReading);
   const [hardwareReplacements, setHardwareReplacements] = useState(settings.hardwareReplacements);
   const [csvImportAssist, setCsvImportAssist] = useState(settings.csvImportAssist);
+  const [ticketSummaries, setTicketSummaries] = useState(settings.ticketSummaries);
   const [askNidus, setAskNidus] = useState(settings.askNidus);
   const [askNidusActions, setAskNidusActions] = useState(settings.askNidusActions);
   const [inputPrice, setInputPrice] = useState(settings.askRates?.input.toString() ?? "");
@@ -100,7 +102,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const savedKeyFits = settings.keyProvider === provider && settings.keyLast4;
   const canTest =
     settings.enabled &&
-    (invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || csvImportAssist || askNidus || askNidusActions) &&
+    (invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || csvImportAssist || ticketSummaries || askNidus || askNidusActions) &&
     provider === settings.provider &&
     !apiKey.trim() &&
     model.trim() === (settings.model ?? "");
@@ -112,7 +114,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
       title="AI features"
       description={
         <div className="space-y-3 text-sm text-muted-foreground">
-          <p>Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. Equipment photo reading sends the captured or uploaded photo and asset category names. Hardware replacement recommendations send anonymized asset age, warranty, repair, and ticket summaries (no employee names, emails, or serial numbers). CSV import mapping sends uploaded CSV headers, up to 10 sample rows, and allowed import column names (never the full file or existing inventory records). SaaS overlap and savings review sends anonymized license and Entra app summaries (no employee names or emails). GUS sends your chat messages and only the specific records fetched for your conversation (within your role and location scope); when GUS actions are enabled, proposed edits always require user approval before applying.</p>
+          <p>Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Contract reading sends the uploaded contract PDF. Equipment photo reading sends the captured or uploaded photo and asset category names. Hardware replacement recommendations send anonymized asset age, warranty, repair, and ticket summaries (no employee names, emails, or serial numbers). CSV import mapping sends uploaded CSV headers, up to 10 sample rows, and allowed import column names (never the full file or existing inventory records). Support ticket summaries send anonymized asset hardware details and sanitized ticket subjects/excerpts within your location scope (never requester emails, raw ticket payloads, attachments, employee names, or serial numbers). SaaS overlap and savings review sends anonymized license and Entra app summaries (no employee names or emails). GUS sends your chat messages and only the specific records fetched for your conversation (within your role and location scope); when GUS actions are enabled, proposed edits always require user approval before applying.</p>
           {settings.enabled && <p>Using <span className="font-mono">{settings.readBy}</span></p>}
           {usage && <div>
             <p>GUS · {usage.requests} requests with this model · {usage.metered} with token counts</p>
@@ -134,6 +136,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
             assetPhotoReading,
             hardwareReplacements,
             csvImportAssist,
+            ticketSummaries,
             askNidus,
             askNidusActions: askNidus ? askNidusActions : false,
             askRates: inputPrice && outputPrice ? { input: Number(inputPrice), output: Number(outputPrice) } : null,
@@ -223,6 +226,17 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 id="ai-csv-import-assist"
                 checked={csvImportAssist}
                 onCheckedChange={setCsvImportAssist}
+              />
+            }
+          />
+          <SettingsRow
+            htmlFor="ai-ticket-summaries"
+            title="Let people summarize support tickets and recurring hardware issues with AI"
+            control={
+              <Switch
+                id="ai-ticket-summaries"
+                checked={ticketSummaries}
+                onCheckedChange={setTicketSummaries}
               />
             }
           />
@@ -329,7 +343,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
               <ConfirmDialog
                 destructive
                 title="Remove saved AI key?"
-                description="This removes the saved API key and turns off GUS, invoice reading, contract reading, SaaS overlap review, equipment photo reading, hardware replacement recommendations, and CSV import mapping for this company. You can add a new key at any time."
+                description="This removes the saved API key and turns off GUS, invoice reading, contract reading, SaaS overlap review, equipment photo reading, hardware replacement recommendations, CSV import mapping, and support ticket summaries for this company. You can add a new key at any time."
                 confirmLabel="Remove key"
                 trigger={
                   <Button type="button" variant="ghost" className="text-destructive">

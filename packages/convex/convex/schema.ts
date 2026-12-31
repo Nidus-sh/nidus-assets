@@ -2032,6 +2032,7 @@ export default defineSchema({
     assetPhotoReading: v.optional(v.boolean()),
     hardwareReplacements: v.optional(v.boolean()),
     csvImportAssist: v.optional(v.boolean()),
+    ticketSummaries: v.optional(v.boolean()),
     askNidus: v.optional(v.boolean()),
     askNidusActions: v.optional(v.boolean()),
     askRates: v.optional(v.object({ input: v.number(), output: v.number() })),
@@ -2571,6 +2572,37 @@ export default defineSchema({
   })
     .index("by_company_created", ["tenantId", "createdAt"])
     .index("by_company_user_created", ["tenantId", "requestedByUserId", "createdAt"]),
+
+  /**
+   * One AI support ticket summary and recurring hardware problem analysis run
+   * (#219). Scoped either to a single asset or to linked support tickets across
+   * the requester's accessible locations. Stores only anonymized/sanitized
+   * ticket and asset snapshots (never requester emails, rawJson, attachments,
+   * employee names, or serial numbers). Manual notes and review statuses live
+   * here and survive provider failures.
+   */
+  ticketSummaryRuns: defineTable({
+    tenantId: v.id("tenants"),
+    scope: v.union(v.literal("asset"), v.literal("fleet")),
+    assetId: v.optional(v.id("assets")),
+    windowDays: v.number(),
+    providerFilter: v.optional(ticketingProvider),
+    /** Sorted allowed location IDs when the run was created under a location scope; omitted when unscoped. */
+    scopeLocationIds: v.optional(v.array(v.id("locations"))),
+    status: v.union(v.literal("running"), v.literal("ready"), v.literal("failed")),
+    readBy: v.optional(v.string()),
+    error: v.optional(v.string()),
+    snapshotJson: v.string(),
+    resultJson: v.optional(v.string()),
+    decisionsJson: v.optional(v.string()),
+    manualNotes: v.optional(v.string()),
+    requestedByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_created", ["tenantId", "createdAt"])
+    .index("by_company_scope_created", ["tenantId", "scope", "createdAt"])
+    .index("by_company_asset_created", ["tenantId", "assetId", "createdAt"]),
 
   /** An asset covered by a contract. */
   contractAssets: defineTable({

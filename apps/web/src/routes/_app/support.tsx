@@ -32,6 +32,7 @@ import {
   formatDate,
 } from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
+import { TicketSummaryPanel } from "~/components/ticket-summary-panel";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -50,16 +51,24 @@ import {
 } from "~/lib/ticketing";
 
 export const Route = createFileRoute("/_app/support")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    tab: typeof search.tab === "string" ? search.tab : undefined,
+    runId: typeof search.runId === "string" ? search.runId : undefined,
+  }),
   head: () => ({ meta: [{ title: "Support · Nidus" }] }),
   component: SupportPage,
 });
 
 function SupportPage() {
+  const { tab: initialTab, runId: initialRunId } = Route.useSearch();
   const access = useMyAccess();
   const allowed = access?.permissions.includes("support.read") ?? false;
+  const canReadAssets = access?.permissions.includes("assets.read") ?? false;
   const overview = useQuery(api.support.overview, allowed ? {} : "skip");
   const canWrite = access?.permissions.includes("support.write") ?? false;
-  const [tab, setTab] = useState("tickets");
+  const [tab, setTab] = useState(
+    initialTab === "reviews" || initialTab === "recurring" || initialTab === "summary" ? initialTab : "tickets",
+  );
   const [linking, setLinking] = useState(false);
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState<TicketingProvider | "">("");
@@ -190,6 +199,12 @@ function SupportPage() {
             ) : null}
           </TabsTrigger>
           <TabsTrigger value="recurring">Recurring</TabsTrigger>
+          {canReadAssets ? (
+            <TabsTrigger value="summary">
+              <Sparkles className="mr-1 size-3.5" />
+              AI summary
+            </TabsTrigger>
+          ) : null}
         </TabsList>
 
         <TabsContent value="tickets" className="flex flex-col gap-3">
@@ -386,6 +401,12 @@ function SupportPage() {
             </Table>
           </TableFrame>
         </TabsContent>
+
+        {canReadAssets ? (
+          <TabsContent value="summary" className="flex flex-col gap-3">
+            <TicketSummaryPanel scope="fleet" initialRunId={initialRunId} />
+          </TabsContent>
+        ) : null}
       </Tabs>
 
       <Dialog open={linking} onOpenChange={setLinking}>

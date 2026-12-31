@@ -1012,6 +1012,22 @@ export const DOC_PAGES: readonly DocPage[] = [
           ),
         ],
       },
+      {
+        id: "ai-summaries",
+        heading: "Ticket summaries and recurring hardware problems (AI)",
+        blocks: [
+          p(
+            "To summarize an asset's support history or surface recurring hardware issues by model and by location, an admin turns on **Let people summarize support tickets and recurring hardware issues with AI** under **Administration → AI** with the company's Anthropic, OpenAI, or Google Gemini API key. This opt-in is separate from other AI features, and Nidus supplies no AI of its own.",
+          ),
+          list(
+            "**Single-asset summary**: open an asset's **Support** tab and choose **Summarize with AI** to condense its linked tickets over the selected period (30, 90, 180, or 365 days, or all recorded history).",
+            "**Recurring problems by model and location**: open **Support → AI summary** (or **Support → Ticket summary & recurring hardware (AI)** in the mobile app) to aggregate linked tickets across your accessible locations and highlight hardware patterns grouped by model and by location.",
+            "**Grounded counts and clear separation**: ticket counts, qualifying counts, affected asset counts, and date ranges are calculated directly from Nidus records. Every finding links back to its supporting tickets and assets, and separates **Observed from tickets** from **Suggested possible causes (unverified)**.",
+            "**Privacy and access**: summaries respect the **Support tickets** module, support and asset permissions, and each user's location scope. Requester emails, raw ticket payloads, attachments, employee names, and serial numbers are never sent to the AI provider, and inline emails, phone numbers, and URLs are redacted before sending.",
+            "**Sparse histories and provider failures**: sparse ticket histories are flagged explicitly rather than stretched into false patterns. If an AI provider fails, deterministic counts, model/location rollups, finding review statuses, and **Investigation notes (manual)** remain intact and you can retry at any time.",
+          ),
+        ],
+      },
     ],
   },
   {
