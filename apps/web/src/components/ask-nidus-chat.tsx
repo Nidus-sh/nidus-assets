@@ -1158,11 +1158,11 @@ export function AskComposer({
         handleSubmit();
       }}
     >
-      <div className="flex items-end gap-2 rounded-2xl border border-border/80 bg-card/70 px-3.5 py-2 shadow-2xs transition-shadow focus-within:border-brand/60 focus-within:ring-2 focus-within:ring-brand/15">
+      <div className="flex items-end gap-2 rounded-2xl border border-border/80 bg-card/70 py-1.5 pr-1.5 pl-3.5 shadow-2xs transition-shadow focus-within:border-brand/60 focus-within:ring-2 focus-within:ring-brand/15">
         <textarea
           ref={inputRef}
           aria-label="Message GUS"
-          className="max-h-28 min-h-6 flex-1 resize-none bg-transparent text-[13.5px] leading-6 outline-none placeholder:text-muted-foreground"
+          className="block max-h-28 min-h-8 flex-1 resize-none bg-transparent py-1 text-[13.5px] leading-6 outline-none placeholder:text-muted-foreground"
           placeholder={placeholder}
           rows={1}
           maxLength={GUS_MAX_MESSAGE_CHARS}
