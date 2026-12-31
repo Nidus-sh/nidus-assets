@@ -25,6 +25,7 @@ import { OptionSelect } from "~/components/option-select";
 import { DetailList, Page, PageHeader, Section, StatGrid, StatTile, TableFrame, TableMessage, formatDate, formatWhen } from "~/components/page-kit";
 import { PersonPicker, type PickedPerson } from "~/components/person-picker";
 import { ProjectForm, type ProjectDraft } from "~/components/project-form";
+import { ProjectPlanDrafter } from "~/components/project-plan-drafter";
 import { ModuleOff, ProjectStatusBadge, formatDay, formatDistance } from "~/components/projects-kit";
 import { TimeEntryForm, newTimeDraft } from "~/components/time-entry-form";
 import { TripForm, newTripDraft } from "~/components/trip-form";
@@ -131,9 +132,10 @@ function ProjectDetail() {
 
       <Overview detail={detail} />
 
-      <Tabs defaultValue={has("projectTasks") ? "tasks" : "linked"} className="gap-4">
+      <Tabs defaultValue={has("projectTasks") ? "tasks" : "plan"} className="gap-4">
         <TabsList>
           {has("projectTasks") ? <TabsTrigger value="tasks">Tasks</TabsTrigger> : null}
+          <TabsTrigger value="plan">Plan</TabsTrigger>
           <TabsTrigger value="linked">Linked records</TabsTrigger>
           {has("mileage") ? <TabsTrigger value="mileage">Mileage</TabsTrigger> : null}
           {has("timeLog") ? <TabsTrigger value="time">Time</TabsTrigger> : null}
@@ -145,6 +147,9 @@ function ProjectDetail() {
             <TasksPanel projectId={projectId} />
           </TabsContent>
         ) : null}
+        <TabsContent value="plan">
+          <ProjectPlanDrafter projectId={projectId} />
+        </TabsContent>
         <TabsContent value="linked">
           <LinkedPanel projectId={projectId} />
         </TabsContent>

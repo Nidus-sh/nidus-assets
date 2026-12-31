@@ -1495,6 +1495,21 @@ export const DOC_PAGES: readonly DocPage[] = [
           ),
         ],
       },
+      {
+        id: "ai-plan",
+        heading: "Draft a project plan with AI",
+        blocks: [
+          p(
+            "Open the **Plan** tab on any project (or **Draft project plan** in the mobile app) to describe a rollout, office move, or hardware refresh and draft a checklist, timeline, equipment list, and budget. To enable AI drafting, an admin turns on the separate **Let project owners draft IT project plans with AI** switch in **Administration → AI** with an Anthropic, OpenAI, or Google Gemini API key. Manual plan drafts work even when AI is turned off.",
+          ),
+          list(
+            "**Uses accessible stock and recorded prices**: when your role and modules include Inventory or Assets, Nidus checks on-hand stock quantities, spare devices, and recorded unit/replacement prices strictly within your company and location scope. Out-of-scope locations, employee names, emails, and serial numbers are never sent to the AI provider.",
+            "**Honest cost labels and assumptions**: recorded catalog prices are labeled as recorded, ballpark figures are labeled as **Estimate**, and unpriced items are labeled as **Unknown cost** and excluded from totals. Multi-currency lists stay grouped per currency without conversion. Every quantity and date shows the assumption behind it.",
+            "**Edit or discard before applying**: only the project owner (or an admin) can edit, discard, or apply a draft. Clicking **Confirm & apply plan** creates unchecked, unassigned tasks (and optionally updates project dates or a single-currency budget) — Nidus never assigns staff, reserves equipment, or sends notifications without confirmation.",
+            "**Resilient to provider failures**: if your AI provider fails or times out, your manual edits and notes remain intact so you can keep editing manually or retry AI later.",
+          ),
+        ],
+      },
     ],
   },
   {
@@ -1619,7 +1634,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           list(
             "**Alerts**: alert rules, the Teams webhook, and the default reorder point.",
             "**Finance** sets depreciation, the fiscal year start and hardware refresh policies.",
-            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for GUS, invoice reading, invoice-to-PO matching, contract reading, SaaS overlap and savings review, equipment and label photo reading, hardware replacement recommendations, CSV import mapping, support ticket summaries, and monthly executive summaries. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
+            "**AI** lets you choose Anthropic, OpenAI, or Google Gemini for GUS, invoice reading, invoice-to-PO matching, contract reading, SaaS overlap and savings review, equipment and label photo reading, hardware replacement recommendations, CSV import mapping, support ticket summaries, monthly executive summaries, and IT project plan drafting. Turn on each feature separately. For Gemini, create a Gemini API key in Google AI Studio. Leave the model blank to use the suggested default. Save your settings and test the connection.",
             "**Branding**: company name, logo, colors, and favicon, used on your address and installed app.",
             "**Templates**: customize the wording of checkout, check-in, receipt request, and signed receipt emails plus the printable receipt and acceptance form, using placeholders such as `{{person}}`, `{{assets}}`, `{{date}}`, and `{{company}}`, with live preview and reset to default.",
             "**Audit**: every change, who made it, and when, plus a recovery check.",

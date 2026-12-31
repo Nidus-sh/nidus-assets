@@ -69,6 +69,7 @@ export const routes = {
   imports: h("/imports"),
   projects: h("/projects"),
   project: (id: string) => h(`/project/${id}`),
+  projectPlan: (projectId: string) => h({ pathname: "/project-plan", params: { projectId } }),
   mileage: h("/mileage"),
   trip: (id: string) => h(`/trip/${id}`),
   time: h("/time"),

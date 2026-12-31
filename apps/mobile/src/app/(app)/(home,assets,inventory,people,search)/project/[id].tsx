@@ -82,8 +82,14 @@ export default function ProjectDetailScreen() {
           </Section>
         ) : null}
 
-        {!p.isArchived && (has("mileage") || has("timeLog")) ? (
+        {!p.isArchived ? (
           <Section>
+            <NavRow
+              icon="sparkles"
+              title="Draft project plan"
+              subtitle="Checklist, timeline, equipment & budget"
+              onPress={() => router.push(routes.projectPlan(projectId))}
+            />
             {has("mileage") ? <NavRow icon="car" title="Log a trip" onPress={() => router.push({ pathname: "/trip-form", params: { projectId } })} /> : null}
             {has("mileage") && !trips.active ? <NavRow icon="location" title="Start a GPS trip" onPress={() => void trips.start(projectId)} /> : null}
             {has("timeLog") ? <NavRow icon="clock" title="Log time" onPress={() => router.push({ pathname: "/time-form", params: { projectId } })} /> : null}

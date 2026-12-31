@@ -2036,6 +2036,7 @@ export default defineSchema({
     ticketSummaries: v.optional(v.boolean()),
     monthlyExecutiveSummary: v.optional(v.boolean()),
     invoicePoMatching: v.optional(v.boolean()),
+    projectPlanning: v.optional(v.boolean()),
     askNidus: v.optional(v.boolean()),
     askNidusActions: v.optional(v.boolean()),
     askRates: v.optional(v.object({ input: v.number(), output: v.number() })),
@@ -2682,6 +2683,51 @@ export default defineSchema({
   })
     .index("by_company_created", ["tenantId", "createdAt"])
     .index("by_company_invoice_created", ["tenantId", "invoiceId", "createdAt"]),
+
+  /**
+   * One IT project plan draft (#222): checklist, timeline, equipment list,
+   * assumptions, and per-currency budget built manually or with the company's
+   * configured AI provider. Never creates tasks, assigns staff, reserves
+   * equipment, or sends notifications until the project owner explicitly
+   * confirms and applies the draft.
+   */
+  projectPlanDrafts: defineTable({
+    tenantId: v.id("tenants"),
+    projectId: v.id("projects"),
+    requestedByUserId: v.id("users"),
+    kind: v.union(v.literal("rollout"), v.literal("move"), v.literal("refresh"), v.literal("other")),
+    brief: v.string(),
+    targetStartDay: v.optional(v.string()),
+    targetDueDay: v.optional(v.string()),
+    status: v.union(
+      v.literal("draft"),
+      v.literal("running"),
+      v.literal("ready"),
+      v.literal("applied"),
+      v.literal("discarded"),
+      v.literal("failed"),
+    ),
+    readBy: v.optional(v.string()),
+    error: v.optional(v.string()),
+    snapshotJson: v.string(),
+    aiDraftJson: v.optional(v.string()),
+    editedDraftJson: v.string(),
+    editedByOwner: v.boolean(),
+    manualNotes: v.optional(v.string()),
+    /** Sorted allowed location IDs when built under a location scope; omitted when unscoped. */
+    scopeLocationIds: v.optional(v.array(v.id("locations"))),
+    includesInventory: v.boolean(),
+    includesAssets: v.boolean(),
+    appliedAt: v.optional(v.number()),
+    appliedByUserId: v.optional(v.id("users")),
+    appliedSummaryJson: v.optional(v.string()),
+    discardedAt: v.optional(v.number()),
+    discardedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_created", ["tenantId", "createdAt"])
+    .index("by_company_project_created", ["tenantId", "projectId", "createdAt"]),
 
   /** An asset covered by a contract. */
   contractAssets: defineTable({

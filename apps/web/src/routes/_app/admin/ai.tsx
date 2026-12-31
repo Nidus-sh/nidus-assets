@@ -67,6 +67,7 @@ type Settings = {
   ticketSummaries: boolean;
   monthlyExecutiveSummary: boolean;
   invoicePoMatching: boolean;
+  projectPlanning: boolean;
   askNidus: boolean;
   askNidusActions: boolean;
   askRates: { input: number; output: number } | null;
@@ -93,6 +94,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const [ticketSummaries, setTicketSummaries] = useState(settings.ticketSummaries);
   const [monthlyExecutiveSummary, setMonthlyExecutiveSummary] = useState(settings.monthlyExecutiveSummary);
   const [invoicePoMatching, setInvoicePoMatching] = useState(settings.invoicePoMatching);
+  const [projectPlanning, setProjectPlanning] = useState(settings.projectPlanning);
   const [askNidus, setAskNidus] = useState(settings.askNidus);
   const [askNidusActions, setAskNidusActions] = useState(settings.askNidusActions);
   const [inputPrice, setInputPrice] = useState(settings.askRates?.input.toString() ?? "");
@@ -106,7 +108,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const savedKeyFits = settings.keyProvider === provider && settings.keyLast4;
   const canTest =
     settings.enabled &&
-    (invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || csvImportAssist || ticketSummaries || monthlyExecutiveSummary || invoicePoMatching || askNidus || askNidusActions) &&
+    (invoiceReading || contractReading || saasSavings || assetPhotoReading || hardwareReplacements || csvImportAssist || ticketSummaries || monthlyExecutiveSummary || invoicePoMatching || projectPlanning || askNidus || askNidusActions) &&
     provider === settings.provider &&
     !apiKey.trim() &&
     model.trim() === (settings.model ?? "");
@@ -118,7 +120,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
       title="AI features"
       description={
         <div className="space-y-3 text-sm text-muted-foreground">
-          <p>Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Invoice-to-PO matching sends extracted invoice lines and open purchase order line summaries within your permissions (no employee names, emails, or serial numbers). Contract reading sends the uploaded contract PDF. Equipment photo reading sends the captured or uploaded photo and asset category names. Hardware replacement recommendations send anonymized asset age, warranty, repair, and ticket summaries (no employee names, emails, or serial numbers). CSV import mapping sends uploaded CSV headers, up to 10 sample rows, and allowed import column names (never the full file or existing inventory records). Support ticket summaries send anonymized asset hardware details and sanitized ticket subjects/excerpts within your location scope (never requester emails, raw ticket payloads, attachments, employee names, or serial numbers). Monthly executive summaries send aggregate monthly spending, inventory movement counts, fiscal-year cost-center budget totals, and upcoming risk counts (no employee names, emails, serial numbers, or file names). SaaS overlap and savings review sends anonymized license and Entra app summaries (no employee names or emails). GUS sends your chat messages and only the specific records fetched for your conversation (within your role and location scope); when GUS actions are enabled, proposed edits always require user approval before applying.</p>
+          <p>Your provider bills your account for enabled features. Invoice reading sends the selected file and category names. Invoice-to-PO matching sends extracted invoice lines and open purchase order line summaries within your permissions (no employee names, emails, or serial numbers). Contract reading sends the uploaded contract PDF. Equipment photo reading sends the captured or uploaded photo and asset category names. Hardware replacement recommendations send anonymized asset age, warranty, repair, and ticket summaries (no employee names, emails, or serial numbers). CSV import mapping sends uploaded CSV headers, up to 10 sample rows, and allowed import column names (never the full file or existing inventory records). Support ticket summaries send anonymized asset hardware details and sanitized ticket subjects/excerpts within your location scope (never requester emails, raw ticket payloads, attachments, employee names, or serial numbers). Monthly executive summaries send aggregate monthly spending, inventory movement counts, fiscal-year cost-center budget totals, and upcoming risk counts (no employee names, emails, serial numbers, or file names). AI project planning sends your project brief, accessible location names, existing task titles, and permitted stock quantities and recorded category/asset reference prices within your role and location scope (no employee names, emails, or serial numbers). SaaS overlap and savings review sends anonymized license and Entra app summaries (no employee names or emails). GUS sends your chat messages and only the specific records fetched for your conversation (within your role and location scope); when GUS actions are enabled, proposed edits always require user approval before applying.</p>
           {settings.enabled && <p>Using <span className="font-mono">{settings.readBy}</span></p>}
           {usage && <div>
             <p>GUS · {usage.requests} requests with this model · {usage.metered} with token counts</p>
@@ -143,6 +145,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
             ticketSummaries,
             monthlyExecutiveSummary,
             invoicePoMatching,
+            projectPlanning,
             askNidus,
             askNidusActions: askNidus ? askNidusActions : false,
             askRates: inputPrice && outputPrice ? { input: Number(inputPrice), output: Number(outputPrice) } : null,
@@ -268,6 +271,17 @@ function SettingsForm({ settings }: { settings: Settings }) {
               />
             }
           />
+          <SettingsRow
+            htmlFor="ai-project-planning"
+            title="Let project owners draft IT project plans with AI"
+            control={
+              <Switch
+                id="ai-project-planning"
+                checked={projectPlanning}
+                onCheckedChange={setProjectPlanning}
+              />
+            }
+          />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
             <Field>
@@ -371,7 +385,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
               <ConfirmDialog
                 destructive
                 title="Remove saved AI key?"
-                description="This removes the saved API key and turns off GUS, invoice reading, invoice-to-PO matching, contract reading, SaaS overlap review, equipment photo reading, hardware replacement recommendations, CSV import mapping, support ticket summaries, and monthly executive summaries for this company. You can add a new key at any time."
+                description="This removes the saved API key and turns off GUS, invoice reading, invoice-to-PO matching, contract reading, SaaS overlap review, equipment photo reading, hardware replacement recommendations, CSV import mapping, support ticket summaries, monthly executive summaries, and AI project planning for this company. You can add a new key at any time."
                 confirmLabel="Remove key"
                 trigger={
                   <Button type="button" variant="ghost" className="text-destructive">
