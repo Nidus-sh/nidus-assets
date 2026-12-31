@@ -128,6 +128,7 @@ import { Route as AppMileageStatementRouteImport } from './routes/_app/mileage_.
 import { Route as AppPeopleUserIdRouteImport } from './routes/_app/people.$userId'
 import { Route as AppProjectsProjectIdRouteImport } from './routes/_app/projects_.$projectId'
 import { Route as AppReceiptsReceiptIdRouteImport } from './routes/_app/receipts.$receiptId'
+import { Route as AppReportsMonthlyRouteImport } from './routes/_app/reports_.monthly'
 import { Route as AppVehiclesVehicleIdRouteImport } from './routes/_app/vehicles_.$vehicleId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
@@ -752,6 +753,11 @@ const AppReceiptsReceiptIdRoute = AppReceiptsReceiptIdRouteImport.update({
   path: '/$receiptId',
   getParentRoute: () => AppReceiptsRoute,
 } as any)
+const AppReportsMonthlyRoute = AppReportsMonthlyRouteImport.update({
+  id: '/reports_/monthly',
+  path: '/reports/monthly',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppVehiclesVehicleIdRoute = AppVehiclesVehicleIdRouteImport.update({
   id: '/vehicles_/$vehicleId',
   path: '/vehicles/$vehicleId',
@@ -992,6 +998,7 @@ export interface FileRoutesByFullPath {
   '/people/$userId': typeof AppPeopleUserIdRoute
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
+  '/reports/monthly': typeof AppReportsMonthlyRoute
   '/vehicles/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
@@ -1133,6 +1140,7 @@ export interface FileRoutesByTo {
   '/people/$userId': typeof AppPeopleUserIdRoute
   '/projects/$projectId': typeof AppProjectsProjectIdRoute
   '/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
+  '/reports/monthly': typeof AppReportsMonthlyRoute
   '/vehicles/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
@@ -1277,6 +1285,7 @@ export interface FileRoutesById {
   '/_app/people/$userId': typeof AppPeopleUserIdRoute
   '/_app/projects_/$projectId': typeof AppProjectsProjectIdRoute
   '/_app/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
+  '/_app/reports_/monthly': typeof AppReportsMonthlyRoute
   '/_app/vehicles_/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
@@ -1421,6 +1430,7 @@ export interface FileRouteTypes {
     | '/people/$userId'
     | '/projects/$projectId'
     | '/receipts/$receiptId'
+    | '/reports/monthly'
     | '/vehicles/$vehicleId'
     | '/api/auth/$'
     | '/api/v1/$'
@@ -1562,6 +1572,7 @@ export interface FileRouteTypes {
     | '/people/$userId'
     | '/projects/$projectId'
     | '/receipts/$receiptId'
+    | '/reports/monthly'
     | '/vehicles/$vehicleId'
     | '/api/auth/$'
     | '/api/v1/$'
@@ -1705,6 +1716,7 @@ export interface FileRouteTypes {
     | '/_app/people/$userId'
     | '/_app/projects_/$projectId'
     | '/_app/receipts/$receiptId'
+    | '/_app/reports_/monthly'
     | '/_app/vehicles_/$vehicleId'
     | '/api/auth/$'
     | '/api/v1/$'
@@ -2624,6 +2636,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppReceiptsReceiptIdRouteImport
       parentRoute: typeof AppReceiptsRoute
     }
+    '/_app/reports_/monthly': {
+      id: '/_app/reports_/monthly'
+      path: '/reports/monthly'
+      fullPath: '/reports/monthly'
+      preLoaderRoute: typeof AppReportsMonthlyRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/vehicles_/$vehicleId': {
       id: '/_app/vehicles_/$vehicleId'
       path: '/vehicles/$vehicleId'
@@ -2964,6 +2983,7 @@ interface AppRouteChildren {
   AppMileageTripIdRoute: typeof AppMileageTripIdRoute
   AppMileageStatementRoute: typeof AppMileageStatementRoute
   AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
+  AppReportsMonthlyRoute: typeof AppReportsMonthlyRoute
   AppVehiclesVehicleIdRoute: typeof AppVehiclesVehicleIdRoute
   AppCategoriesTemplatesTemplateIdRoute: typeof AppCategoriesTemplatesTemplateIdRoute
   AppReceiptsReceiptIdSignRoute: typeof AppReceiptsReceiptIdSignRoute
@@ -3012,6 +3032,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMileageTripIdRoute: AppMileageTripIdRoute,
   AppMileageStatementRoute: AppMileageStatementRoute,
   AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
+  AppReportsMonthlyRoute: AppReportsMonthlyRoute,
   AppVehiclesVehicleIdRoute: AppVehiclesVehicleIdRoute,
   AppCategoriesTemplatesTemplateIdRoute: AppCategoriesTemplatesTemplateIdRoute,
   AppReceiptsReceiptIdSignRoute: AppReceiptsReceiptIdSignRoute,

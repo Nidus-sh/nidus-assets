@@ -25,9 +25,9 @@ import {
   type ExportKind,
   zipStored,
 } from "@itam/shared";
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useConvex, useMutation, useQuery } from "convex/react";
-import { CalendarClock, Download, FileDown } from "lucide-react";
+import { CalendarClock, Download, FileDown, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton, TableSkeleton } from "~/components/loading";
@@ -221,6 +221,14 @@ function ExportCard({
           <CalendarClock />
           Schedule
         </Button>
+        {kind === "month_end" ? (
+          <Button variant="ghost" asChild>
+            <Link to="/reports/monthly" search={period ? { period } : {}}>
+              <Sparkles />
+              Executive summary
+            </Link>
+          </Button>
+        ) : null}
       </CardFooter>
     </Card>
   );

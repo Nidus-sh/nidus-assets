@@ -58,6 +58,8 @@ export const routes = {
     h(params ? { pathname: "/link-ticket", params } : "/link-ticket"),
   inventoryActivity: h("/inventory-activity"),
   reports: h("/reports"),
+  monthlySummary: (params?: { summaryId?: string; period?: string }) =>
+    h(params ? { pathname: "/monthly-summary", params } : "/monthly-summary"),
   hardwareRefresh: h("/hardware-refresh"),
   hardwareReplacements: (runId?: string) =>
     h(runId ? { pathname: "/hardware-replacements", params: { runId } } : "/hardware-replacements"),
@@ -153,6 +155,11 @@ export function linkTarget(href: string | null | undefined): LinkTarget | null {
       }
       return route(routes.saleProceeds);
     case "reports":
+      if (id === "monthly") {
+        const summaryId = query.get("summaryId") ?? undefined;
+        const period = query.get("period") ?? undefined;
+        return route(routes.monthlySummary(summaryId || period ? { summaryId, period } : undefined));
+      }
       return route(routes.reports);
     case "exports":
       return route(routes.exports);

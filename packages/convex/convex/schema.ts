@@ -2033,6 +2033,7 @@ export default defineSchema({
     hardwareReplacements: v.optional(v.boolean()),
     csvImportAssist: v.optional(v.boolean()),
     ticketSummaries: v.optional(v.boolean()),
+    monthlyExecutiveSummary: v.optional(v.boolean()),
     askNidus: v.optional(v.boolean()),
     askNidusActions: v.optional(v.boolean()),
     askRates: v.optional(v.object({ input: v.number(), output: v.number() })),
@@ -2603,6 +2604,46 @@ export default defineSchema({
     .index("by_company_created", ["tenantId", "createdAt"])
     .index("by_company_scope_created", ["tenantId", "scope", "createdAt"])
     .index("by_company_asset_created", ["tenantId", "assetId", "createdAt"]),
+
+  /**
+   * One owner-reviewed monthly executive summary (#220) combining deterministic
+   * monthly spending, inventory changes, fiscal-year budget variances, and
+   * upcoming risks with an optional AI-generated draft. Report owners can edit
+   * and approve the narrative before export or distribution; manual edits
+   * survive AI provider failures and retries intact.
+   */
+  monthlyExecutiveSummaries: defineTable({
+    tenantId: v.id("tenants"),
+    ownerUserId: v.id("users"),
+    period: v.string(),
+    timeZone: v.string(),
+    fiscalYear: v.number(),
+    fiscalQuarter: v.number(),
+    isPartialMonth: v.boolean(),
+    status: v.union(
+      v.literal("draft"),
+      v.literal("running"),
+      v.literal("ready"),
+      v.literal("approved"),
+      v.literal("failed"),
+    ),
+    readBy: v.optional(v.string()),
+    error: v.optional(v.string()),
+    snapshotJson: v.string(),
+    aiDraftJson: v.optional(v.string()),
+    editedDraftJson: v.string(),
+    includesSupport: v.boolean(),
+    includesContracts: v.boolean(),
+    includesLicenses: v.boolean(),
+    includesInventory: v.boolean(),
+    includesInvoices: v.boolean(),
+    reviewedAt: v.optional(v.number()),
+    reviewedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_created", ["tenantId", "createdAt"])
+    .index("by_company_period_created", ["tenantId", "period", "createdAt"]),
 
   /** An asset covered by a contract. */
   contractAssets: defineTable({

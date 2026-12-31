@@ -26,6 +26,12 @@ describe("linkTarget", () => {
       href: routes.hardwareReplacements("run-9"),
     });
     expect(linkTarget("/budgets")).toEqual({ kind: "route", href: routes.saleProceeds });
+    expect(linkTarget("/reports")).toEqual({ kind: "route", href: routes.reports });
+    expect(linkTarget("/reports/monthly")).toEqual({ kind: "route", href: routes.monthlySummary() });
+    expect(linkTarget("/reports/monthly?summaryId=sum-3&period=2026-10")).toEqual({
+      kind: "route",
+      href: routes.monthlySummary({ summaryId: "sum-3", period: "2026-10" }),
+    });
     expect(linkTarget("/ask")).toEqual({ kind: "route", href: routes.ask });
     expect(linkTarget("/discovery?view=saas")).toEqual({ kind: "route", href: routes.saas });
     expect(linkTarget("/discovery?view=saas&appId=app-42")).toEqual({ kind: "route", href: routes.saasApp("app-42") });
