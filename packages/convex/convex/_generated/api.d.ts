@@ -67,6 +67,8 @@ import type * as http from "../http.js";
 import type * as imports from "../imports.js";
 import type * as invoiceImport from "../invoiceImport.js";
 import type * as invoiceImportRead from "../invoiceImportRead.js";
+import type * as invoicePoMatching from "../invoicePoMatching.js";
+import type * as invoicePoMatchingAnalyze from "../invoicePoMatchingAnalyze.js";
 import type * as kits from "../kits.js";
 import type * as invoices from "../invoices.js";
 import type * as leaseReturns from "../leaseReturns.js";
@@ -311,6 +313,8 @@ declare const fullApi: ApiFromModules<{
   imports: typeof imports;
   invoiceImport: typeof invoiceImport;
   invoiceImportRead: typeof invoiceImportRead;
+  invoicePoMatching: typeof invoicePoMatching;
+  invoicePoMatchingAnalyze: typeof invoicePoMatchingAnalyze;
   kits: typeof kits;
   invoices: typeof invoices;
   leaseReturns: typeof leaseReturns;

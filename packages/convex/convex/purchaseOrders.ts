@@ -139,13 +139,25 @@ export const get = query({
     lines: v.array(purchaseLine),
     assets: v.array(v.object({ id: v.id("assets"), tag: v.string() })),
     invoice: v.union(v.null(), v.object({ label: v.string(), ...comparison.fields })),
+    linkedInvoices: v.array(
+      v.object({
+        id: invoiceId,
+        label: v.string(),
+        amountMinor: v.union(v.number(), v.null()),
+        currency: v.union(v.string(), v.null()),
+      }),
+    ),
   }),
   handler: async (ctx, args) => {
     const access = await buyer(ctx);
     const order = await load(ctx, access, args.orderId);
-    const invoice = order.invoiceId
+    const linkedRows = await ctx.db
+      .query("invoices")
+      .withIndex("by_company_and_po", (q) => q.eq("tenantId", order.tenantId).eq("purchaseOrderId", order._id))
+      .take(50);
+    const primaryInvoice = order.invoiceId
       ? await requireCompanyDoc(await ctx.db.get(order.invoiceId), order.tenantId, "Invoice was not found.")
-      : null;
+      : linkedRows[0] ?? null;
     const assets = [];
     for (const id of order.lines.flatMap((l) => l.assetIds)) {
       const asset = await ctx.db.get(id);
@@ -155,9 +167,15 @@ export const get = query({
       ...describe(order),
       lines: order.lines,
       assets,
-      invoice: invoice
-        ? { label: invoice.invoiceNumber ?? invoice.fileName, ...(await invoiceMatch(ctx, invoice)).compare(order) }
+      invoice: primaryInvoice
+        ? { label: primaryInvoice.invoiceNumber ?? primaryInvoice.fileName, ...(await invoiceMatch(ctx, primaryInvoice)).compare(order) }
         : null,
+      linkedInvoices: linkedRows.map((inv) => ({
+        id: inv._id,
+        label: inv.invoiceNumber ?? inv.fileName,
+        amountMinor: inv.amountMinor ?? null,
+        currency: inv.currency ?? null,
+      })),
     };
   },
 });
@@ -360,9 +378,10 @@ export const receive = mutation({
 });
 
 // A read suggests a PO. Staff confirm it even on an exact match. AI never posts inventory.
+// Supports split invoices: non-cancelled POs remain selectable even when another invoice is already linked.
 export const forInvoice = query({
   args: { invoiceId, search: v.optional(v.string()) },
-  returns: v.array(v.object({ ...summary.fields, ...comparison.fields })),
+  returns: v.array(v.object({ ...summary.fields, ...comparison.fields, linkedInvoiceCount: v.number() })),
   handler: async (ctx, args) => {
     const access = await buyer(ctx);
     const invoice = await requireCompanyDoc(await ctx.db.get(args.invoiceId), access.company._id, "Invoice was not found.");
@@ -375,15 +394,22 @@ export const forInvoice = query({
         : []
       : (await recent(ctx, access, needle || read?.purchaseOrderNumber || undefined)).filter(
           (o) =>
-            !o.invoiceId &&
             o.status !== "cancelled" &&
             (!needle || o.number.includes(needle) || orderNumber(o.vendor).includes(needle)),
         );
-    return orders
+    const top = orders
       .map((order) => ({ order, rank: order.number === needle ? 2 : Number(suggestPurchase(order, read, invoice)) }))
       .sort((a, b) => b.rank - a.rank)
-      .slice(0, 30)
-      .map(({ order }) => ({ ...describe(order), ...compare(order) }));
+      .slice(0, 30);
+    const out = [];
+    for (const { order } of top) {
+      const siblingLinks = await ctx.db
+        .query("invoices")
+        .withIndex("by_company_and_po", (q) => q.eq("tenantId", access.company._id).eq("purchaseOrderId", order._id))
+        .take(50);
+      out.push({ ...describe(order), ...compare(order), linkedInvoiceCount: siblingLinks.length });
+    }
+    return out;
   },
 });
 
@@ -398,8 +424,8 @@ export const setInvoice = mutation({
     if (order.status === "cancelled") throw itamError("BAD_REQUEST", "This order is cancelled.");
     if (
       args.unlink
-        ? order.invoiceId !== invoice._id || invoice.purchaseOrderId !== order._id
-        : !!order.invoiceId || !!invoice.purchaseOrderId
+        ? invoice.purchaseOrderId !== order._id
+        : !!invoice.purchaseOrderId
     )
       throw itamError("CONFLICT", "The invoice or order link has changed.");
     // Remove only links created by this PO. Preserve any older manual links.
@@ -433,8 +459,18 @@ export const setInvoice = mutation({
       }
     }
     await ctx.db.patch(invoice._id, { purchaseOrderId: args.unlink ? undefined : order._id });
+    let nextPrimaryInvoiceId = order.invoiceId;
+    if (!args.unlink) {
+      nextPrimaryInvoiceId = order.invoiceId ?? invoice._id;
+    } else if (order.invoiceId === invoice._id) {
+      const remaining = await ctx.db
+        .query("invoices")
+        .withIndex("by_company_and_po", (q) => q.eq("tenantId", tenantId).eq("purchaseOrderId", order._id))
+        .take(5);
+      nextPrimaryInvoiceId = remaining.find((r) => r._id !== invoice._id)?._id;
+    }
     await ctx.db.patch(order._id, {
-      invoiceId: args.unlink ? undefined : invoice._id,
+      invoiceId: nextPrimaryInvoiceId,
       updatedAt: Date.now(),
       revision: order.revision + 1,
     });

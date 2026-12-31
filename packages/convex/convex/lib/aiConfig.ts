@@ -18,6 +18,7 @@ export type AiFeature =
   | "csvImport"
   | "ticketSummaries"
   | "monthlyExecutiveSummary"
+  | "invoicePoMatching"
   | "test";
 
 export type AiResolution =
@@ -76,6 +77,12 @@ export function resolveAi(row: Doc<"aiSettings"> | null, feature: AiFeature = "i
       reason: "Monthly executive summaries are off. An admin can turn them on with a provider API key in Administration → AI.",
     };
   }
+  if (feature === "invoicePoMatching" && !row?.invoicePoMatching) {
+    return {
+      enabled: false,
+      reason: "Invoice-to-PO matching is off. An admin can turn it on with a provider API key in Administration → AI.",
+    };
+  }
   if (feature === "invoice" && !row?.invoiceReading) {
     return { enabled: false, reason: "Invoice reading is off. An admin can turn it on with a provider API key in Administration → AI." };
   }
@@ -89,7 +96,8 @@ export function resolveAi(row: Doc<"aiSettings"> | null, feature: AiFeature = "i
     !row?.hardwareReplacements &&
     !row?.csvImportAssist &&
     !row?.ticketSummaries &&
-    !row?.monthlyExecutiveSummary
+    !row?.monthlyExecutiveSummary &&
+    !row?.invoicePoMatching
   ) {
     return { enabled: false, reason: "Turn on an AI feature with a provider API key in Administration → AI." };
   }

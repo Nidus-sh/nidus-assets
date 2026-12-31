@@ -41,6 +41,7 @@ export const routes = {
   category: (id: string) => h(`/category/${id}`),
   invoices: h("/invoices"),
   invoice: (id: string) => h(`/invoice/${id}`),
+  invoicePoMatch: (invoiceId: string) => h({ pathname: "/invoice-po-match", params: { invoiceId } }),
   contracts: h("/contracts"),
   contract: (id: string) => h(`/contract/${id}`),
   contractForm: (contractId?: string) =>

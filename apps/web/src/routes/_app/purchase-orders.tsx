@@ -510,20 +510,36 @@ function Detail({ id }: { id: Id<"purchaseOrders"> }) {
           </div>
         </Section>
       ) : null}
-      <Section title="Invoice">
-        {order.invoiceId && order.invoice ? (
-          <>
-            <Link className="underline" to="/invoices/$invoiceId" params={{ invoiceId: order.invoiceId }}>
-              {order.invoice.label}
-            </Link>
-            <Differences issues={order.invoice.issues} />
-          </>
+      <Section title={order.linkedInvoices.length > 1 ? `Invoices (${order.linkedInvoices.length} split)` : "Invoice"}>
+        {order.linkedInvoices.length > 0 ? (
+          <div className="flex flex-col gap-3">
+            <ul className="flex flex-col gap-1.5 text-sm">
+              {order.linkedInvoices.map((inv) => (
+                <li key={inv.id} className="flex flex-wrap items-center gap-2">
+                  <Link className="font-medium underline" to="/invoices/$invoiceId" params={{ invoiceId: inv.id }}>
+                    {inv.label}
+                  </Link>
+                  {inv.amountMinor !== null && inv.currency ? (
+                    <span className="tabular-nums text-muted-foreground">
+                      {formatMinor(inv.amountMinor, inv.currency)}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            {order.invoice && order.linkedInvoices.length === 1 ? <Differences issues={order.invoice.issues} /> : null}
+            {order.linkedInvoices.length > 1 ? (
+              <p className="text-xs text-muted-foreground">
+                Open any linked invoice to review split-invoice line reconciliation and cumulative billing totals.
+              </p>
+            ) : null}
+          </div>
         ) : (
           <p className="text-sm">
             <Link className="underline" to="/invoices">
               Open or upload the invoice
             </Link>{" "}
-            and choose this order.
+            and match or link it to this order.
           </p>
         )}
       </Section>
