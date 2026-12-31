@@ -4,7 +4,8 @@
  * approval-gated operational actions).
  */
 
-import type { CompanyFeature } from "./projects";
+import { ASSET_STATUS_LABELS } from "./model";
+import { PROJECT_STATUS_LABELS, type CompanyFeature } from "./projects";
 import type { Permission } from "./roles";
 
 /** Maximum tool-calling rounds per GUS message before returning a final response. */
@@ -790,6 +791,84 @@ export function isGusWriteTool(name: string): name is GusWriteToolName {
   return (GUS_WRITE_TOOL_NAMES as readonly string[]).includes(name);
 }
 
+const GUS_STATUS_LABELS: Record<string, string> = {
+  ...ASSET_STATUS_LABELS,
+  ...PROJECT_STATUS_LABELS,
+  active: "Active",
+  decide_soon: "Decide soon",
+  decision_passed: "Decision passed",
+  ended: "Ended",
+  open: "Open",
+  done: "Done",
+  cancelled: "Cancelled",
+  checked_out: "Checked out",
+  reserved: "Reserved",
+  overdue: "Overdue",
+  new: "New",
+  good: "Good",
+  fair: "Fair",
+  poor: "Poor",
+};
+
+const MONEY_TEXT_RE = /^([A-Z]{3})\s+(-?\d[\d,]*(?:\.\d{1,2})?)$/;
+
+/** Converts raw backend enum statuses (e.g. `in_stock`, `assigned`) into readable labels. */
+export function humanizeGusStatus(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  return GUS_STATUS_LABELS[trimmed.toLowerCase()] ?? trimmed;
+}
+
+/** Formats `USD 1399.00` into a clean display currency like `$1,399.00`. */
+export function formatGusMoney(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const match = MONEY_TEXT_RE.exec(trimmed);
+  if (!match) return trimmed;
+  const currency = match[1]!;
+  const numeric = Number(match[2]!.replace(/,/g, ""));
+  if (!Number.isFinite(numeric)) return trimmed;
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(numeric);
+  } catch {
+    return trimmed;
+  }
+}
+
+function cleanText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function joinDistinctTitle(primary: unknown, secondary: unknown, fallback?: unknown): string {
+  const p = cleanText(primary);
+  const s = cleanText(secondary);
+  const f = cleanText(fallback);
+  if (p && s && p.toLowerCase() !== s.toLowerCase()) return `${p} · ${s}`;
+  if (p && f && p.toLowerCase() !== f.toLowerCase()) return `${p} · ${f}`;
+  return p || s || f;
+}
+
+function assetDescriptor(item: Record<string, unknown>): string {
+  const make = cleanText(item.make);
+  const model = cleanText(item.model);
+  if (make && model) {
+    return model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`;
+  }
+  return make || model || cleanText(item.category);
+}
+
+function labelDate(prefix: string, raw: unknown): string {
+  const d = cleanText(raw);
+  return d ? `${prefix} ${d}` : "";
+}
+
 export function formatGusDiffValue(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "boolean") return value ? "Yes" : "No";
@@ -868,9 +947,9 @@ export function summarizeGusToolCall(
   if (toolName === "nidus_overview") {
     detail = "Loaded workspace modules, counts, locations, and categories";
   } else if (toolName === "get_asset" && typeof data.assetTag === "string") {
-    detail = `${data.assetTag}${typeof data.name === "string" ? ` · ${data.name}` : ""}`;
+    detail = joinDistinctTitle(data.assetTag, data.name, assetDescriptor(data));
   } else if (toolName === "get_project" && typeof data.name === "string") {
-    detail = `${data.name}${typeof data.status === "string" ? ` (${data.status})` : ""}`;
+    detail = `${data.name}${typeof data.status === "string" ? ` (${humanizeGusStatus(data.status)})` : ""}`;
   } else if (total !== null) {
     detail = `${queryArg ? `${queryArg} · ` : ""}${total} ${total === 1 ? "match" : "matches"}`;
   } else if (queryArg) {
@@ -905,10 +984,10 @@ export function extractGusRecords(toolName: string, data: unknown): GusRecordCar
     push({
       id: obj.id,
       kind: "asset",
-      title: [obj.assetTag, obj.name].filter(Boolean).join(" · "),
-      detail: [obj.status, holder, loc].filter(Boolean).join(" · "),
-      date: typeof obj.warrantyExpires === "string" ? obj.warrantyExpires : "",
-      cost: typeof obj.purchaseCost === "string" ? obj.purchaseCost : "",
+      title: joinDistinctTitle(obj.assetTag, obj.name, assetDescriptor(obj)),
+      detail: [humanizeGusStatus(obj.status), holder, loc].filter(Boolean).join(" · "),
+      date: labelDate("Warranty", obj.warrantyExpires),
+      cost: formatGusMoney(obj.purchaseCost),
     });
   } else if (toolName === "search_assets" && Array.isArray(obj.assets)) {
     for (const item of obj.assets as Array<Record<string, unknown>>) {
@@ -916,10 +995,10 @@ export function extractGusRecords(toolName: string, data: unknown): GusRecordCar
       push({
         id: item.id,
         kind: "asset",
-        title: [item.assetTag, item.name].filter(Boolean).join(" · "),
-        detail: [item.status, item.holder, item.location].filter(Boolean).join(" · "),
-        date: typeof item.warrantyExpires === "string" ? item.warrantyExpires : "",
-        cost: typeof item.purchaseCost === "string" ? item.purchaseCost : "",
+        title: joinDistinctTitle(item.assetTag, item.name, assetDescriptor(item)),
+        detail: [humanizeGusStatus(item.status), cleanText(item.holder), cleanText(item.location)].filter(Boolean).join(" · "),
+        date: labelDate("Warranty", item.warrantyExpires),
+        cost: formatGusMoney(item.purchaseCost),
       });
     }
   } else if (toolName === "list_refresh_forecast" && Array.isArray(obj.assets)) {
@@ -928,10 +1007,10 @@ export function extractGusRecords(toolName: string, data: unknown): GusRecordCar
       push({
         id: item.id,
         kind: "asset",
-        title: [item.assetTag, item.name].filter(Boolean).join(" · "),
-        detail: [item.category, item.priceSource].filter(Boolean).join(" · "),
-        date: typeof item.dueDay === "string" ? item.dueDay : "",
-        cost: typeof item.estimate === "string" ? item.estimate : "",
+        title: joinDistinctTitle(item.assetTag, item.name, assetDescriptor(item)),
+        detail: [cleanText(item.category), cleanText(item.priceSource)].filter(Boolean).join(" · "),
+        date: labelDate("Refresh", item.dueDay),
+        cost: formatGusMoney(item.estimate),
       });
     }
   } else if (toolName === "search_stock" && Array.isArray(obj.stock)) {
@@ -940,7 +1019,7 @@ export function extractGusRecords(toolName: string, data: unknown): GusRecordCar
       push({
         id: item.id,
         kind: "stock",
-        title: [item.sku, item.name].filter(Boolean).join(" · "),
+        title: joinDistinctTitle(item.sku, item.name),
         detail: `${String(item.onHand ?? 0)} ${String(item.unit ?? "each")} on hand${item.lowStock ? " · Low stock" : ""}`,
         date: "",
         cost: "",
@@ -952,20 +1031,20 @@ export function extractGusRecords(toolName: string, data: unknown): GusRecordCar
       push({
         id: item.id,
         kind: "project",
-        title: [item.code, item.name].filter(Boolean).join(" · "),
-        detail: [item.statusLabel ?? item.status, item.owner].filter(Boolean).join(" · "),
-        date: typeof item.dueDay === "string" ? item.dueDay : "",
-        cost: typeof item.budget === "string" ? item.budget : "",
+        title: joinDistinctTitle(item.code, item.name),
+        detail: [cleanText(item.statusLabel) || humanizeGusStatus(item.status), cleanText(item.owner)].filter(Boolean).join(" · "),
+        date: labelDate("Due", item.dueDay),
+        cost: formatGusMoney(item.budget),
       });
     }
   } else if (toolName === "get_project" && typeof obj.id === "string") {
     push({
       id: obj.id,
       kind: "project",
-      title: [obj.code, obj.name].filter(Boolean).join(" · "),
-      detail: [obj.status, obj.owner].filter(Boolean).join(" · "),
-      date: typeof obj.dueDay === "string" ? obj.dueDay : "",
-      cost: typeof obj.budget === "string" ? obj.budget : "",
+      title: joinDistinctTitle(obj.code, obj.name),
+      detail: [humanizeGusStatus(obj.status), cleanText(obj.owner)].filter(Boolean).join(" · "),
+      date: labelDate("Due", obj.dueDay),
+      cost: formatGusMoney(obj.budget),
     });
   } else if (toolName === "search_contracts" && Array.isArray(obj.contracts)) {
     for (const item of obj.contracts as Array<Record<string, unknown>>) {
@@ -973,10 +1052,10 @@ export function extractGusRecords(toolName: string, data: unknown): GusRecordCar
       push({
         id: item.id,
         kind: "contract",
-        title: [item.reference, item.name].filter(Boolean).join(" · "),
-        detail: [item.vendor, item.state].filter(Boolean).join(" · "),
-        date: typeof item.endDay === "string" ? item.endDay : "",
-        cost: typeof item.annualCost === "string" ? item.annualCost : "",
+        title: joinDistinctTitle(item.reference, item.name),
+        detail: [cleanText(item.vendor), humanizeGusStatus(item.state)].filter(Boolean).join(" · "),
+        date: labelDate("Ends", item.endDay),
+        cost: formatGusMoney(item.annualCost),
       });
     }
   } else if (toolName === "search_licenses" && Array.isArray(obj.licenses)) {
@@ -985,10 +1064,10 @@ export function extractGusRecords(toolName: string, data: unknown): GusRecordCar
       push({
         id: item.id,
         kind: "license",
-        title: String(item.name ?? ""),
-        detail: [item.vendor, `${String(item.seatsUsed ?? 0)} seats used`].filter(Boolean).join(" · "),
-        date: typeof item.renewalDay === "string" ? item.renewalDay : "",
-        cost: typeof item.annualCost === "string" ? item.annualCost : "",
+        title: cleanText(item.name),
+        detail: [cleanText(item.vendor), `${String(item.seatsUsed ?? 0)} seats used`].filter(Boolean).join(" · "),
+        date: labelDate("Renews", item.renewalDay),
+        cost: formatGusMoney(item.annualCost),
       });
     }
   } else if (toolName === "list_repairs" && Array.isArray(obj.repairs)) {
@@ -997,10 +1076,10 @@ export function extractGusRecords(toolName: string, data: unknown): GusRecordCar
       push({
         id: item.assetId,
         kind: "asset",
-        title: [item.assetTag, item.assetName].filter(Boolean).join(" · "),
-        detail: [item.title, item.status].filter(Boolean).join(" · "),
-        date: typeof item.openedAt === "string" ? item.openedAt : "",
-        cost: typeof item.cost === "string" ? item.cost : "",
+        title: joinDistinctTitle(item.assetTag, item.assetName),
+        detail: [cleanText(item.title), humanizeGusStatus(item.status)].filter(Boolean).join(" · "),
+        date: labelDate("Opened", item.openedAt),
+        cost: formatGusMoney(item.cost),
       });
     }
   } else if (toolName === "list_loaners" && Array.isArray(obj.loaners)) {
@@ -1009,9 +1088,9 @@ export function extractGusRecords(toolName: string, data: unknown): GusRecordCar
       push({
         id: item.assetId,
         kind: "asset",
-        title: [item.assetTag, item.assetName].filter(Boolean).join(" · "),
-        detail: [item.status, item.borrower].filter(Boolean).join(" · "),
-        date: typeof item.dueAt === "string" ? item.dueAt : "",
+        title: joinDistinctTitle(item.assetTag, item.assetName),
+        detail: [humanizeGusStatus(item.status), cleanText(item.borrower)].filter(Boolean).join(" · "),
+        date: labelDate("Due", item.dueAt),
         cost: "",
       });
     }

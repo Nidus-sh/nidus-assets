@@ -4,6 +4,10 @@ import {
   ROLE_PERMISSIONS,
   allowedGusTools,
   extractGusRecords,
+  formatGusMoney,
+  humanizeGusStatus,
+  parseGusMarkdown,
+  stripGusMarkdown,
   summarizeGusToolCall,
 } from "@itam/shared";
 
@@ -102,18 +106,57 @@ test("summarizeGusToolCall produces crisp trace steps for reads, proposals, clar
   assert.match(errStep.detail, /Multiple people/);
 });
 
-test("extractGusRecords extracts grounded clickable record links across catalogs", () => {
+test("extractGusRecords extracts grounded clickable record links with deduplicated titles, readable statuses, labeled dates, and formatted costs", () => {
   const assets = extractGusRecords("search_assets", {
-    assets: [{ id: "a1", assetTag: "LAP-1", name: "MacBook", status: "in_stock", location: "HQ", purchaseCost: "USD 1,500.00" }],
+    assets: [
+      {
+        id: "a1",
+        assetTag: "LAP-1",
+        name: "MacBook",
+        status: "in_stock",
+        location: "HQ",
+        warrantyExpires: "2027-02-02",
+        purchaseCost: "USD 1399.00",
+      },
+      // Duplicate tag == name falls back to make/model instead of "LT-1 · LT-1"
+      {
+        id: "a2",
+        assetTag: "LT-0PX007436476",
+        name: "LT-0PX007436476",
+        make: "ASUS",
+        model: "Zenbook 14",
+        status: "assigned",
+        holder: "Ja'Vare De Grace",
+        location: "4 South Main Street",
+        warrantyExpires: "2027-02-02",
+        purchaseCost: "USD 1399.00",
+      },
+    ],
   });
   assert.deepEqual(assets, [
-    { id: "a1", kind: "asset", title: "LAP-1 · MacBook", detail: "in_stock · HQ", date: "", cost: "USD 1,500.00" },
+    {
+      id: "a1",
+      kind: "asset",
+      title: "LAP-1 · MacBook",
+      detail: "In stock · HQ",
+      date: "Warranty 2027-02-02",
+      cost: "$1,399.00",
+    },
+    {
+      id: "a2",
+      kind: "asset",
+      title: "LT-0PX007436476 · ASUS Zenbook 14",
+      detail: "Assigned · Ja'Vare De Grace · 4 South Main Street",
+      date: "Warranty 2027-02-02",
+      cost: "$1,399.00",
+    },
   ]);
 
   const stock = extractGusRecords("search_stock", {
-    stock: [{ id: "s1", sku: "USB-1", name: "USB-C Cable", onHand: 2, unit: "each", lowStock: true }],
+    stock: [{ id: "s1", sku: "USB-1", name: "USB-1", onHand: 2, unit: "each", lowStock: true }],
   });
   assert.equal(stock[0]!.kind, "stock");
+  assert.equal(stock[0]!.title, "USB-1");
   assert.match(stock[0]!.detail, /Low stock/);
 
   const projects = extractGusRecords("search_projects", {
@@ -121,4 +164,77 @@ test("extractGusRecords extracts grounded clickable record links across catalogs
   });
   assert.equal(projects[0]!.kind, "project");
   assert.equal(projects[0]!.title, "MOVE-1 · Office Move");
+  assert.equal(projects[0]!.date, "Due 2027-01-15");
+});
+
+test("parseGusMarkdown and stripGusMarkdown cleanly render real GUS markdown and block unsafe links", () => {
+  const sample = [
+    "Ja'Vare De Grace (`jdegrace@peopleincfr.org`) currently has 1 assigned asset:",
+    "",
+    "- **LT-0PX007436476** — ASUS Zenbook 14",
+    "  (`UX3405CA_UX3405CA`, Laptop)",
+    "- **Status:** Assigned (in_stock_test stays literal)",
+    "- [Open asset](/assets/123) and [bad](javascript:alert(1))",
+  ].join("\n");
+
+  const blocks = parseGusMarkdown(sample);
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0]!.type, "paragraph");
+  assert.equal(blocks[1]!.type, "list");
+  if (blocks[1]!.type === "list") {
+    assert.equal(blocks[1]!.ordered, false);
+    assert.equal(blocks[1]!.items.length, 3);
+    // Underscores inside identifiers must never become italic nodes.
+    const statusItem = blocks[1]!.items[1]!;
+    assert.equal(statusItem.inlines.some((n) => n.type === "italic"), false);
+    // Safe internal link is parsed; javascript: link stays inert plain text.
+    const linkItem = blocks[1]!.items[2]!;
+    const links = linkItem.inlines.filter((n) => n.type === "link");
+    assert.equal(links.length, 1);
+    assert.equal(links[0]!.type === "link" && links[0]!.href, "/assets/123");
+  }
+
+  const plain = stripGusMarkdown(sample);
+  assert.equal(plain.includes("**"), false);
+  assert.equal(plain.includes("`"), false);
+  assert.match(plain, /• LT-0PX007436476 — ASUS Zenbook 14/);
+  assert.match(plain, /• Status: Assigned/);
+});
+
+test("parseGusMarkdown supports headings, tables, ordered lists, and fenced code", () => {
+  const md = [
+    "### Summary",
+    "",
+    "| Tag | Status |",
+    "| --- | --- |",
+    "| `LAP-1` | **Assigned** |",
+    "",
+    "1. First step",
+    "2. Second step",
+    "",
+    "```",
+    "LT-0PX007436476",
+    "```",
+  ].join("\n");
+
+  const blocks = parseGusMarkdown(md);
+  assert.deepEqual(
+    blocks.map((b) => b.type),
+    ["heading", "table", "list", "code"],
+  );
+  if (blocks[1]!.type === "table") {
+    assert.equal(blocks[1]!.headers.length, 2);
+    assert.equal(blocks[1]!.rows.length, 1);
+  }
+});
+
+test("formatGusMoney and humanizeGusStatus format currency and backend enums cleanly", () => {
+  assert.equal(formatGusMoney("USD 1399.00"), "$1,399.00");
+  assert.equal(formatGusMoney("USD 1,500.50"), "$1,500.50");
+  assert.equal(formatGusMoney("EUR 990.00"), "€990.00");
+  assert.equal(formatGusMoney(""), "");
+  assert.equal(humanizeGusStatus("assigned"), "Assigned");
+  assert.equal(humanizeGusStatus("in_stock"), "In stock");
+  assert.equal(humanizeGusStatus("in_repair"), "In repair");
+  assert.equal(humanizeGusStatus("decide_soon"), "Decide soon");
 });

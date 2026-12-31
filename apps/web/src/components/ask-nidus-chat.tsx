@@ -3,8 +3,12 @@ import type { Id } from "@itam/convex/dataModel";
 import {
   GUS_MAX_HISTORY_TURNS,
   GUS_MAX_MESSAGE_CHARS,
+  formatGusMoney,
+  humanizeGusStatus,
   readConvexError,
+  stripGusMarkdown,
   type GusPlanSummary,
+  type GusRecordKind,
   type GusTargetRef,
   type GusTraceStep,
   type Permission,
@@ -18,9 +22,15 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   FileEdit,
+  FileText,
+  FolderKanban,
   HelpCircle,
+  KeyRound,
+  Laptop,
+  Package,
   RotateCcw,
   Search,
   Sparkles,
@@ -37,6 +47,7 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
+import { GusMarkdown } from "~/components/gus-markdown";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
@@ -90,7 +101,7 @@ function canUseAsk(permissions: readonly Permission[]) {
 }
 
 function summarizeAssistantForHistory(msg: Extract<ChatMessage, { answer: AskAnswer }>): string {
-  const parts: string[] = [msg.answer.reply];
+  const parts: string[] = [stripGusMarkdown(msg.answer.reply)];
   if (msg.answer.rows.length > 0) {
     const sample = msg.answer.rows
       .slice(0, 6)
@@ -302,17 +313,17 @@ export function AskNidusTrigger({
   );
 }
 
-export function NidusAvatar({ size = "sm", className }: { size?: "sm" | "md"; className?: string }) {
+export function NidusAvatar({ size = "sm", className }: { size?: "xs" | "sm" | "md"; className?: string }) {
   return (
     <span
       aria-hidden
       className={cn(
-        "grid shrink-0 place-items-center rounded-full bg-primary text-primary-foreground shadow-xs",
-        size === "md" ? "size-8" : "size-7",
+        "grid shrink-0 place-items-center bg-brand/12 text-brand ring-1 ring-inset ring-brand/25",
+        size === "md" ? "size-8 rounded-xl" : size === "xs" ? "size-5 rounded-md" : "size-7 rounded-lg",
         className,
       )}
     >
-      <Sparkles className={size === "md" ? "size-4" : "size-3.5"} />
+      <Sparkles className={size === "md" ? "size-4" : size === "xs" ? "size-3" : "size-3.5"} />
     </span>
   );
 }
@@ -336,23 +347,35 @@ function AskNidusPanel() {
       role="dialog"
       aria-label="GUS chat"
       className={cn(
-        "fixed z-50 flex flex-col overflow-hidden rounded-2xl border bg-background shadow-2xl ring-1 ring-black/5 dark:ring-white/10",
-        "top-[calc(var(--desktop-titlebar,0px)+3.5rem)] right-4 h-[min(680px,calc(100dvh-var(--desktop-titlebar,0px)-4.5rem))] w-[min(470px,calc(100vw-2rem))]",
-        "max-md:inset-x-3 max-md:top-[calc(3.75rem+env(safe-area-inset-top))] max-md:right-3 max-md:h-[min(74dvh,calc(100dvh-9.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] max-md:w-auto",
+        "fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-background shadow-2xl ring-1 ring-black/5 dark:ring-white/10",
+        "top-[calc(var(--desktop-titlebar,0px)+3.5rem)] right-4 h-[min(700px,calc(100dvh-var(--desktop-titlebar,0px)-4.5rem))] w-[min(500px,calc(100vw-2rem))]",
+        "max-md:inset-x-3 max-md:top-[calc(3.75rem+env(safe-area-inset-top))] max-md:right-3 max-md:h-[min(76dvh,calc(100dvh-9.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] max-md:w-auto",
         "animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 duration-150",
       )}
     >
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b bg-card/80 px-3.5 py-2.5 backdrop-blur">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background/95 px-4 py-3 backdrop-blur">
         <div className="flex min-w-0 items-center gap-2.5">
           <NidusAvatar size="md" />
-          <div className="min-w-0 leading-tight">
-            <p className="truncate text-sm font-semibold">GUS</p>
-            <p className="truncate text-[11px] text-muted-foreground">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <p className="truncate text-sm font-semibold tracking-tight text-foreground">GUS</p>
+              <span
+                className={cn(
+                  "inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10.5px] font-medium leading-none",
+                  status.actionsEnabled
+                    ? "border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "bg-muted text-muted-foreground",
+                )}
+              >
+                {status.actionsEnabled ? "Approval mode" : "Read-only"}
+              </span>
+            </div>
+            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
               {busy
                 ? THINKING_LINES[thinkingIdx]
                 : status.actionsEnabled
-                  ? "IT sidekick · Actions require approval"
-                  : "IT sidekick · Read-only"}
+                  ? "IT sidekick · Edits wait for your approval"
+                  : "IT sidekick · Live workspace lookups"}
             </p>
           </div>
         </div>
@@ -364,7 +387,7 @@ function AskNidusPanel() {
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-8"
+                  className="size-8 text-muted-foreground hover:text-foreground"
                   aria-label="New chat"
                   disabled={busy}
                   onClick={clear}
@@ -381,7 +404,7 @@ function AskNidusPanel() {
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-8"
+                className="size-8 text-muted-foreground hover:text-foreground"
                 aria-label="Close GUS"
                 onClick={() => setOpen(false)}
               >
@@ -414,7 +437,7 @@ function AskNidusPanel() {
           messages.length
             ? "Reply or ask a follow-up…"
             : status.actionsEnabled
-              ? "Ask a question or ask GUS to draft a change…"
+              ? "Ask a question or draft a change…"
               : (status.examples[0] ?? "Ask GUS anything…")
         }
         busy={busy}
@@ -458,146 +481,243 @@ export function AskChatThread({
       aria-live="polite"
       className={cn(
         "flex-1 overflow-y-auto scroll-smooth",
-        compact ? "space-y-3.5 px-3.5 py-3.5" : "space-y-5 px-5 py-5",
+        compact ? "px-4 py-4" : "px-6 py-6",
       )}
     >
-      {/* GUS greeting bubble */}
-      <div className="flex items-start gap-2.5">
-        <NidusAvatar />
-        <div className="min-w-0 max-w-[90%] space-y-2.5">
-          <div className="rounded-2xl rounded-tl-sm border bg-card px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs space-y-1.5">
-            <p>
-              Hey! I&apos;m <span className="font-semibold">GUS</span>. Ask me anything about {capabilitiesText}.
-            </p>
-            {status.actionsEnabled ? (
-              <p className="text-xs text-muted-foreground">
-                I can also help {writeText}. I&apos;ll show what I checked, ask if anything is unclear, and always show a preview for your approval before changing anything.
+      {messages.length === 0 ? (
+        <div className="flex h-full flex-col justify-between gap-6 py-2">
+          <div className="space-y-2.5 pt-2">
+            <NidusAvatar size="md" />
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold tracking-tight text-foreground">How can I help?</h2>
+              <p className="text-[13px] leading-relaxed text-muted-foreground">
+                Ask anything about {capabilitiesText}.
+                {status.actionsEnabled
+                  ? ` I can also ${writeText} — always with a preview for your approval first.`
+                  : " I'll show every lookup I run and ask if anything is unclear."}
               </p>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                I&apos;ll show every lookup I run and ask if anything is unclear.
-              </p>
-            )}
+            </div>
           </div>
-          {messages.length === 0 && status.examples.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {status.examples.map((example) => (
-                <button
-                  key={example}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onSend(example)}
-                  className="rounded-full border bg-background px-3 py-1.5 text-left text-xs text-foreground transition-colors hover:border-brand hover:bg-muted disabled:opacity-50"
-                >
-                  {example}
-                </button>
-              ))}
+
+          {status.examples.length > 0 ? (
+            <div className="space-y-2">
+              <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Try asking</p>
+              <div className="space-y-1.5">
+                {status.examples.map((example) => (
+                  <button
+                    key={example}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onSend(example)}
+                    className="group flex w-full items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/50 px-3.5 py-2.5 text-left text-[13px] text-foreground transition-colors hover:border-brand/40 hover:bg-accent/50 disabled:opacity-50"
+                  >
+                    <span className="leading-snug">{example}</span>
+                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+                  </button>
+                ))}
+              </div>
             </div>
           ) : null}
         </div>
-      </div>
-
-      {messages.map((msg, idx) => {
-        const isLast = idx === messages.length - 1;
-        if (msg.role === "user") {
-          return (
-            <div key={msg.id} className="flex justify-end">
-              <div className="max-w-[84%] break-words rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm leading-relaxed text-primary-foreground shadow-2xs">
-                {msg.text}
-              </div>
-            </div>
-          );
-        }
-
-        if ("error" in msg) {
-          return (
-            <div key={msg.id} className="flex items-start gap-2.5">
-              <NidusAvatar />
-              <div className="min-w-0 max-w-[90%] rounded-2xl rounded-tl-sm border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-sm leading-relaxed text-foreground">
-                <p>{msg.error}</p>
-              </div>
-            </div>
-          );
-        }
-
-        const a = msg.answer;
-        const initialPlan = parsePlanJson(a.actionPlanJson);
-        return (
-          <div key={msg.id} className="flex items-start gap-2.5">
-            <NidusAvatar />
-            <div className="min-w-0 flex-1 max-w-[92%] space-y-2.5">
-              <div className="space-y-2.5 rounded-2xl rounded-tl-sm border bg-card px-3.5 py-2.5 text-sm shadow-2xs">
-                {a.steps.length > 0 ? (
-                  <TraceSteps
-                    steps={a.steps}
-                    defaultOpen={a.kind === "proposal" || a.steps.some((s) => s.status === "error")}
-                  />
-                ) : null}
-
-                {a.kind === "clarify" ? (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <ToneBadge tone="info">Needs clarification</ToneBadge>
-                    </div>
-                    {a.clarificationReason ? (
-                      <p className="text-xs text-muted-foreground">{a.clarificationReason}</p>
-                    ) : null}
-                    <p className="whitespace-pre-line leading-relaxed font-medium">{a.reply}</p>
+      ) : (
+        <div className={cn(compact ? "space-y-5" : "space-y-6")}>
+          {messages.map((msg, idx) => {
+            const isLast = idx === messages.length - 1;
+            if (msg.role === "user") {
+              return (
+                <div key={msg.id} className="flex justify-end">
+                  <div className="max-w-[82%] break-words rounded-2xl rounded-br-md border border-border/70 bg-secondary px-3.5 py-2 text-[13.5px] leading-relaxed text-secondary-foreground">
+                    {msg.text}
                   </div>
-                ) : (
-                  <p className="whitespace-pre-line leading-relaxed">{a.reply}</p>
-                )}
-
-                {a.actionPlanId ? (
-                  <ActionPlanCard
-                    planId={a.actionPlanId}
-                    initialPlan={initialPlan}
-                    onNavigateRecord={onNavigateRecord}
-                    onDecided={(note) => onPlanDecision?.(msg.id, note)}
-                  />
-                ) : null}
-
-                {a.rows.length > 0 && a.kind !== "proposal" ? (
-                  <AnswerCard answer={a} compact={compact} onNavigateRecord={onNavigateRecord} />
-                ) : null}
-              </div>
-
-              {isLast && !busy && a.suggestions.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {a.suggestions.map((suggestion) => (
-                    <button
-                      key={suggestion}
-                      type="button"
-                      onClick={() => onSend(suggestion)}
-                      className={cn(
-                        "rounded-full border px-3 py-1.5 text-left text-xs transition-colors hover:border-brand hover:bg-muted",
-                        a.kind === "clarify"
-                          ? "border-brand/40 bg-background font-medium text-foreground"
-                          : "bg-background text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {suggestion}
-                    </button>
-                  ))}
                 </div>
-              ) : null}
-            </div>
-          </div>
-        );
-      })}
+              );
+            }
 
-      {busy ? (
-        <div role="status" className="flex items-start gap-2.5">
-          <NidusAvatar />
-          <div className="flex items-center gap-2 rounded-2xl rounded-tl-sm border bg-card px-3.5 py-2.5 text-sm text-muted-foreground shadow-2xs">
-            <Spinner className="size-3.5" />
-            <span>{thinkingLine}</span>
-          </div>
+            if ("error" in msg) {
+              return (
+                <div key={msg.id} className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <NidusAvatar size="xs" />
+                    <span className="text-xs font-semibold text-foreground">GUS</span>
+                  </div>
+                  <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-3 py-2.5 text-[13px] leading-relaxed text-foreground">
+                    <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />
+                    <p>{msg.error}</p>
+                  </div>
+                </div>
+              );
+            }
+
+            const a = msg.answer;
+            const initialPlan = parsePlanJson(a.actionPlanJson);
+            return (
+              <AssistantTurn
+                key={msg.id}
+                answer={a}
+                initialPlan={initialPlan}
+                compact={compact}
+                showSuggestions={isLast && !busy && a.suggestions.length > 0}
+                onSend={onSend}
+                onNavigateRecord={onNavigateRecord}
+                onDecided={(note) => onPlanDecision?.(msg.id, note)}
+              />
+            );
+          })}
+
+          {busy ? (
+            <div role="status" className="flex items-center gap-2.5 py-1">
+              <NidusAvatar size="xs" />
+              <Spinner className="size-3.5 text-muted-foreground" />
+              <span className="text-xs text-muted-foreground">{thinkingLine}</span>
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      )}
 
       <div ref={bottomRef} />
     </div>
+  );
+}
+
+function AssistantTurn({
+  answer: a,
+  initialPlan,
+  compact,
+  showSuggestions,
+  onSend,
+  onNavigateRecord,
+  onDecided,
+}: {
+  answer: AskAnswer;
+  initialPlan: GusPlanSummary | null;
+  compact: boolean;
+  showSuggestions: boolean;
+  onSend: (question: string) => void;
+  onNavigateRecord?: () => void;
+  onDecided: (note: string) => void;
+}) {
+  const defaultTraceOpen = a.kind === "proposal" || a.steps.some((s) => s.status === "error");
+  const [traceOpen, setTraceOpen] = useState(defaultTraceOpen);
+
+  const traceLabel = useMemo(() => {
+    const readCount = a.steps.filter((s) => s.kind === "read").length;
+    const proposeCount = a.steps.filter((s) => s.kind === "propose").length;
+    const parts: string[] = [];
+    if (readCount > 0) parts.push(`Checked ${readCount} ${readCount === 1 ? "source" : "sources"}`);
+    if (proposeCount > 0) parts.push(`Drafted ${proposeCount} ${proposeCount === 1 ? "change" : "changes"}`);
+    if (parts.length === 0 && a.steps.length > 0) {
+      parts.push(`${a.steps.length} ${a.steps.length === 1 ? "step" : "steps"}`);
+    }
+    return parts.join(" · ");
+  }, [a.steps]);
+
+  return (
+    <div className="space-y-2.5">
+      {/* Compact assistant identity + inline collapsible trace */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <NidusAvatar size="xs" />
+          <span className="text-xs font-semibold text-foreground">GUS</span>
+        </div>
+        {a.steps.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => setTraceOpen((v) => !v)}
+            aria-expanded={traceOpen}
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <span>{traceLabel}</span>
+            {traceOpen ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+          </button>
+        ) : null}
+        {a.kind === "clarify" ? (
+          <ToneBadge tone="info" className="h-5 px-2 text-[10.5px]">
+            Needs clarification
+          </ToneBadge>
+        ) : null}
+      </div>
+
+      {/* Lightweight left-railed activity timeline when expanded */}
+      {traceOpen && a.steps.length > 0 ? (
+        <ul className="ml-2.5 space-y-1.5 border-l border-border/80 pl-3 py-0.5">
+          {a.steps.map((step) => (
+            <TraceStepItem key={step.id} step={step} />
+          ))}
+        </ul>
+      ) : null}
+
+      {/* Main rendered Markdown response */}
+      {a.kind === "clarify" ? (
+        <div className="space-y-1.5 rounded-xl border border-sky-500/25 bg-sky-500/5 px-3.5 py-2.5">
+          {a.clarificationReason ? (
+            <p className="text-xs text-muted-foreground">{a.clarificationReason}</p>
+          ) : null}
+          <GusMarkdown content={a.reply} className="font-medium" />
+        </div>
+      ) : (
+        <GusMarkdown content={a.reply} />
+      )}
+
+      {/* Approval-gated proposed action plan */}
+      {a.actionPlanId ? (
+        <ActionPlanCard
+          planId={a.actionPlanId}
+          initialPlan={initialPlan}
+          onNavigateRecord={onNavigateRecord}
+          onDecided={onDecided}
+        />
+      ) : null}
+
+      {/* Grounded clickable record cards */}
+      {a.rows.length > 0 && a.kind !== "proposal" ? (
+        <AnswerCard answer={a} compact={compact} onNavigateRecord={onNavigateRecord} />
+      ) : null}
+
+      {/* Clarification choices or follow-up suggestions */}
+      {showSuggestions ? (
+        <div className="flex flex-wrap gap-1.5 pt-0.5">
+          {a.suggestions.map((suggestion) => (
+            <button
+              key={suggestion}
+              type="button"
+              onClick={() => onSend(suggestion)}
+              className={cn(
+                "text-left text-xs transition-colors",
+                a.kind === "clarify"
+                  ? "rounded-lg border border-brand/35 bg-card px-3 py-1.5 font-medium text-foreground shadow-2xs hover:border-brand hover:bg-brand/10"
+                  : "rounded-full border border-border/75 bg-card/60 px-3 py-1 text-muted-foreground hover:border-brand/45 hover:text-foreground",
+              )}
+            >
+              {suggestion}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function TraceStepItem({ step }: { step: GusTraceStep }) {
+  return (
+    <li className="flex items-start gap-2 text-[11.5px]">
+      {step.status === "error" ? (
+        <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+      ) : step.kind === "propose" ? (
+        <FileEdit className="mt-0.5 size-3.5 shrink-0 text-brand" />
+      ) : step.kind === "clarify" ? (
+        <HelpCircle className="mt-0.5 size-3.5 shrink-0 text-sky-500" />
+      ) : (
+        <Search className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/80" />
+      )}
+      <div className="min-w-0 flex-1 leading-snug">
+        <span className="font-medium text-foreground/90">{step.label}</span>
+        {step.detail ? (
+          <span className={cn("ml-1.5", step.status === "error" ? "text-destructive" : "text-muted-foreground")}>
+            {step.detail}
+          </span>
+        ) : null}
+      </div>
+    </li>
   );
 }
 
@@ -610,96 +730,59 @@ function parsePlanJson(raw: string | undefined): GusPlanSummary | null {
   }
 }
 
-function TraceSteps({ steps, defaultOpen }: { steps: readonly GusTraceStep[]; defaultOpen: boolean }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const readCount = steps.filter((s) => s.kind === "read").length;
-  const proposeCount = steps.filter((s) => s.kind === "propose").length;
-  const summaryParts: string[] = [];
-  if (readCount > 0) summaryParts.push(`Checked ${readCount} ${readCount === 1 ? "source" : "sources"}`);
-  if (proposeCount > 0) summaryParts.push(`Drafted ${proposeCount} ${proposeCount === 1 ? "change" : "changes"}`);
-  if (summaryParts.length === 0) summaryParts.push(`${steps.length} ${steps.length === 1 ? "step" : "steps"}`);
-
-  return (
-    <div className="rounded-lg border bg-muted/40 text-xs">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[11px] font-medium text-muted-foreground hover:text-foreground"
-      >
-        <span className="truncate">{summaryParts.join(" · ")}</span>
-        <span className="inline-flex shrink-0 items-center gap-0.5">
-          <span>{open ? "Hide" : "Show"}</span>
-          {open ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
-        </span>
-      </button>
-      {open ? (
-        <ul className="divide-y border-t px-2.5 py-1">
-          {steps.map((step) => (
-            <li key={step.id} className="flex items-start gap-2 py-1.5 text-[11px]">
-              {step.status === "error" ? (
-                <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-destructive" />
-              ) : step.kind === "propose" ? (
-                <FileEdit className="mt-0.5 size-3.5 shrink-0 text-brand" />
-              ) : step.kind === "clarify" ? (
-                <HelpCircle className="mt-0.5 size-3.5 shrink-0 text-brand" />
-              ) : (
-                <Search className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="font-medium text-foreground">{step.label}</p>
-                {step.detail ? (
-                  <p className={cn("truncate text-[11px]", step.status === "error" ? "text-destructive" : "text-muted-foreground")}>
-                    {step.detail}
-                  </p>
-                ) : null}
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
-  );
+function formatDiffDisplay(field: string, value: string | null): string {
+  if (value === null) return "—";
+  const f = field.toLowerCase();
+  if (f.includes("status") || f.includes("condition") || f === "state") {
+    return humanizeGusStatus(value) || value;
+  }
+  return formatGusMoney(value);
 }
 
 function TargetRecordLink({
   target,
   onNavigate,
+  className,
+  children,
 }: {
   target: GusTargetRef;
   onNavigate?: () => void;
+  className?: string;
+  children?: ReactNode;
 }) {
-  const className = "font-medium text-brand underline-offset-4 hover:underline";
+  const linkClass = className ?? "font-medium text-brand underline-offset-4 hover:underline";
+  const content = children ?? target.label;
   if (target.kind === "asset") {
     return (
-      <Link to="/assets/$assetId" params={{ assetId: target.id }} className={className} onClick={onNavigate}>
-        {target.label}
+      <Link to="/assets/$assetId" params={{ assetId: target.id }} className={linkClass} onClick={onNavigate}>
+        {content}
       </Link>
     );
   }
   if (target.kind === "stock") {
     return (
-      <Link to="/inventory/$itemId" params={{ itemId: target.id }} className={className} onClick={onNavigate}>
-        {target.label}
+      <Link to="/inventory/$itemId" params={{ itemId: target.id }} className={linkClass} onClick={onNavigate}>
+        {content}
       </Link>
     );
   }
   if (target.kind === "license") {
     return (
-      <Link to="/licenses/$licenseId" params={{ licenseId: target.id }} className={className} onClick={onNavigate}>
-        {target.label}
+      <Link to="/licenses/$licenseId" params={{ licenseId: target.id }} className={linkClass} onClick={onNavigate}>
+        {content}
       </Link>
     );
   }
   if (target.kind === "project") {
     return (
-      <Link to="/projects/$projectId" params={{ projectId: target.id }} className={className} onClick={onNavigate}>
-        {target.label}
+      <Link to="/projects/$projectId" params={{ projectId: target.id }} className={linkClass} onClick={onNavigate}>
+        {content}
       </Link>
     );
   }
   return (
-    <Link to="/contracts/$contractId" params={{ contractId: target.id }} className={className} onClick={onNavigate}>
-      {target.label}
+    <Link to="/contracts/$contractId" params={{ contractId: target.id }} className={linkClass} onClick={onNavigate}>
+      {content}
     </Link>
   );
 }
@@ -777,9 +860,11 @@ function ActionPlanCard({
   }
 
   return (
-    <div className="space-y-2.5 rounded-xl border bg-background p-3 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-semibold text-foreground">Proposed changes</span>
+    <div className="overflow-hidden rounded-xl border border-border/80 bg-card text-xs shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/35 px-3.5 py-2.5">
+        <span className="font-semibold text-foreground">
+          {multiAction ? `Proposed changes (${plan.actions.length})` : "Proposed change"}
+        </span>
         {plan.status === "pending" ? (
           <ToneBadge tone="warn">Awaiting approval</ToneBadge>
         ) : plan.status === "applied" ? (
@@ -792,12 +877,12 @@ function ActionPlanCard({
       </div>
 
       {plan.status === "applied" && plan.results.length > 0 ? (
-        <ul className="divide-y rounded-lg border bg-card">
+        <ul className="divide-y divide-border/60">
           {plan.results.map((outcome) => (
-            <li key={outcome.actionId} className="flex items-start gap-2 px-2.5 py-2">
+            <li key={outcome.actionId} className="flex items-start gap-2.5 px-3.5 py-2.5">
               <CheckCircle2
                 className={cn(
-                  "mt-0.5 size-3.5 shrink-0",
+                  "mt-0.5 size-4 shrink-0",
                   outcome.status === "applied" ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground",
                 )}
               />
@@ -813,18 +898,18 @@ function ActionPlanCard({
           ))}
         </ul>
       ) : (
-        <ul className="space-y-2">
+        <ul className="divide-y divide-border/60">
           {plan.actions.map((action, index) => {
             const checked = !multiAction || selectedSet.has(action.id);
             return (
               <li
                 key={action.id}
                 className={cn(
-                  "space-y-2 rounded-lg border bg-card p-2.5",
-                  !checked && isPending ? "opacity-60" : "",
+                  "space-y-2.5 px-3.5 py-3",
+                  !checked && isPending ? "opacity-55" : "",
                 )}
               >
-                <div className="flex items-start gap-2">
+                <div className="flex items-start gap-2.5">
                   {isPending && multiAction ? (
                     <Checkbox
                       aria-label={`Include step ${index + 1}: ${action.title}`}
@@ -839,10 +924,10 @@ function ActionPlanCard({
                       {multiAction ? `${index + 1}. ` : ""}
                       {action.title}
                     </p>
-                    <p className="text-[11px] text-muted-foreground">{action.summary}</p>
+                    <p className="text-[11.5px] leading-relaxed text-muted-foreground">{action.summary}</p>
                     {action.target ? (
-                      <div className="pt-0.5 text-[11px]">
-                        <span className="text-muted-foreground">Target: </span>
+                      <div className="pt-0.5 text-[11.5px]">
+                        <span className="text-muted-foreground">Record: </span>
                         <TargetRecordLink target={action.target} onNavigate={onNavigateRecord} />
                       </div>
                     ) : null}
@@ -850,21 +935,25 @@ function ActionPlanCard({
                 </div>
 
                 {action.changes.length > 0 ? (
-                  <div className="overflow-x-auto rounded border bg-background">
-                    <table className="w-full text-[11px]">
+                  <div className="overflow-x-auto rounded-lg border border-border/70 bg-background/70">
+                    <table className="w-full text-[11.5px]">
                       <thead>
-                        <tr className="border-b bg-muted/40 text-left text-muted-foreground">
-                          <th className="px-2 py-1 font-medium">Field</th>
-                          <th className="px-2 py-1 font-medium">Before</th>
-                          <th className="px-2 py-1 font-medium">After</th>
+                        <tr className="border-b border-border/60 bg-muted/35 text-left text-[11px] text-muted-foreground">
+                          <th className="px-2.5 py-1.5 font-medium">Field</th>
+                          <th className="px-2.5 py-1.5 font-medium">Before</th>
+                          <th className="px-2.5 py-1.5 font-medium">After</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y">
+                      <tbody className="divide-y divide-border/50">
                         {action.changes.map((diff) => (
                           <tr key={diff.field}>
-                            <td className="px-2 py-1 font-medium text-foreground">{diff.field}</td>
-                            <td className="px-2 py-1 text-muted-foreground">{diff.before ?? "—"}</td>
-                            <td className="px-2 py-1 font-medium text-foreground">{diff.after ?? "—"}</td>
+                            <td className="px-2.5 py-1.5 font-medium text-foreground">{diff.field}</td>
+                            <td className="px-2.5 py-1.5 text-muted-foreground">
+                              {formatDiffDisplay(diff.field, diff.before)}
+                            </td>
+                            <td className="px-2.5 py-1.5 font-medium text-emerald-700 dark:text-emerald-400">
+                              {formatDiffDisplay(diff.field, diff.after)}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -873,7 +962,7 @@ function ActionPlanCard({
                 ) : null}
 
                 {action.warnings.length > 0 ? (
-                  <div className="space-y-0.5 text-[11px] text-amber-700 dark:text-amber-400">
+                  <div className="space-y-0.5 text-[11.5px] text-amber-700 dark:text-amber-400">
                     {action.warnings.map((w, i) => (
                       <p key={i}>Note: {w}</p>
                     ))}
@@ -886,18 +975,18 @@ function ActionPlanCard({
       )}
 
       {actionError ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-2 text-[11px] text-destructive">
+        <div className="border-t border-destructive/30 bg-destructive/8 px-3.5 py-2 text-[11.5px] text-destructive">
           {actionError}
         </div>
       ) : null}
 
       {isPending ? (
-        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/60 bg-muted/25 px-3.5 py-2.5">
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="h-7 text-xs"
+            className="h-7.5 text-xs"
             disabled={submitting !== null}
             onClick={() => void handleCancel()}
           >
@@ -907,7 +996,7 @@ function ActionPlanCard({
           <Button
             type="button"
             size="sm"
-            className="h-7 text-xs"
+            className="h-7.5 text-xs"
             disabled={submitting !== null || (multiAction && selectedIds.length === 0)}
             onClick={() => void handleApprove()}
           >
@@ -924,14 +1013,27 @@ function ActionPlanCard({
   );
 }
 
-function RecordLink({
-  row,
-  onNavigate,
-}: {
-  row: AskAnswer["rows"][number];
-  onNavigate?: () => void;
-}) {
-  return <TargetRecordLink target={{ kind: row.kind, id: row.id, label: row.title }} onNavigate={onNavigate} />;
+function RecordKindIcon({ kind }: { kind: GusRecordKind }) {
+  const cls = "size-4";
+  switch (kind) {
+    case "asset":
+      return <Laptop className={cls} />;
+    case "stock":
+      return <Package className={cls} />;
+    case "license":
+      return <KeyRound className={cls} />;
+    case "project":
+      return <FolderKanban className={cls} />;
+    case "contract":
+      return <FileText className={cls} />;
+  }
+}
+
+function formatRecordHeading(count: number, heading: string): string {
+  const base = heading.trim().toLowerCase();
+  if (!base) return `${count.toLocaleString()} ${count === 1 ? "record" : "records"}`;
+  const normalized = count === 1 && base.endsWith("s") ? base.slice(0, -1) : base;
+  return `${count.toLocaleString()} ${normalized}`;
 }
 
 function AnswerCard({
@@ -948,38 +1050,57 @@ function AnswerCard({
   const visibleRows = compact && !expanded ? a.rows.slice(0, compactLimit) : a.rows;
 
   return (
-    <div className="space-y-2 border-t pt-2.5">
-      {a.heading ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-xs font-medium tabular-nums">
-            <span>{a.count.toLocaleString()}</span>
-            <span className="text-muted-foreground">{a.heading}</span>
-          </span>
-        </div>
-      ) : null}
+    <div className="space-y-1.5 pt-0.5">
+      <p className="text-[11px] font-medium text-muted-foreground">
+        {formatRecordHeading(a.count || a.rows.length, a.heading)}
+      </p>
 
-      <div className="space-y-1">
-        <ul className="divide-y rounded-lg border bg-background">
-          {visibleRows.map((row, i) => (
-            <li key={row.id + i} className="flex items-start justify-between gap-2 px-2.5 py-2 text-xs">
-              <div className="min-w-0">
-                <div className="truncate">
-                  <RecordLink row={row} onNavigate={onNavigateRecord} />
-                </div>
-                {row.detail ? <p className="truncate text-[11px] text-muted-foreground">{row.detail}</p> : null}
-              </div>
-              <div className="shrink-0 text-right text-[11px] text-muted-foreground">
-                {row.cost ? <p className="font-medium text-foreground tabular-nums">{row.cost}</p> : null}
-                {row.date ? <p className="tabular-nums">{row.date}</p> : null}
-              </div>
-            </li>
-          ))}
+      <div className="overflow-hidden rounded-xl border border-border/75 bg-card/75">
+        <ul className="divide-y divide-border/60">
+          {visibleRows.map((row, i) => {
+            const costDisplay = formatGusMoney(row.cost);
+            return (
+              <li key={row.id + i}>
+                <TargetRecordLink
+                  target={{ kind: row.kind, id: row.id, label: row.title }}
+                  onNavigate={onNavigateRecord}
+                  className="group flex items-center gap-2.5 px-3 py-2.5 transition-colors hover:bg-accent/50"
+                >
+                  <span
+                    aria-hidden
+                    className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted/75 text-muted-foreground transition-colors group-hover:text-foreground"
+                  >
+                    <RecordKindIcon kind={row.kind} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12.5px] font-medium text-foreground transition-colors group-hover:text-brand">
+                      {row.title}
+                    </p>
+                    {row.detail ? (
+                      <p className="truncate text-[11.5px] text-muted-foreground">{row.detail}</p>
+                    ) : null}
+                  </div>
+                  {costDisplay || row.date ? (
+                    <div className="shrink-0 text-right leading-snug">
+                      {costDisplay ? (
+                        <p className="text-[12px] font-medium text-foreground tabular-nums">{costDisplay}</p>
+                      ) : null}
+                      {row.date ? (
+                        <p className="text-[11px] text-muted-foreground tabular-nums">{row.date}</p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+                </TargetRecordLink>
+              </li>
+            );
+          })}
         </ul>
         {a.rows.length > compactLimit ? (
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="flex w-full items-center justify-center gap-1 rounded-md py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="flex w-full items-center justify-center gap-1 border-t border-border/60 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
           >
             {expanded ? (
               <>
@@ -1031,17 +1152,17 @@ export function AskComposer({
 
   return (
     <form
-      className={cn("shrink-0 border-t bg-card/60", compact ? "p-2.5" : "p-3.5")}
+      className={cn("shrink-0 border-t border-border/70 bg-background/95", compact ? "px-3.5 py-3" : "px-5 py-4")}
       onSubmit={(e) => {
         e.preventDefault();
         handleSubmit();
       }}
     >
-      <div className="flex items-end gap-2 rounded-xl border bg-background px-3 py-2 focus-within:border-brand focus-within:ring-1 focus-within:ring-brand">
+      <div className="flex items-end gap-2 rounded-2xl border border-border/80 bg-card/70 px-3.5 py-2 shadow-2xs transition-shadow focus-within:border-brand/60 focus-within:ring-2 focus-within:ring-brand/15">
         <textarea
           ref={inputRef}
           aria-label="Message GUS"
-          className="max-h-28 min-h-6 flex-1 resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-muted-foreground"
+          className="max-h-28 min-h-6 flex-1 resize-none bg-transparent text-[13.5px] leading-6 outline-none placeholder:text-muted-foreground"
           placeholder={placeholder}
           rows={1}
           maxLength={GUS_MAX_MESSAGE_CHARS}
@@ -1069,10 +1190,10 @@ export function AskComposer({
           {busy ? <Spinner className="size-3.5" /> : <ArrowUp className="size-4" />}
         </Button>
       </div>
-      <p className="mt-1.5 px-1 text-[11px] text-muted-foreground">
+      <p className="mt-1.5 px-1 text-[11px] text-muted-foreground/85">
         {actionsEnabled
-          ? `${provider} sees your chat & lookups · Every edit requires approval`
-          : `${provider} sees your chat & lookups · Read-only`}
+          ? `${provider} · Every edit requires your approval`
+          : `${provider} · Read-only`}
       </p>
     </form>
   );

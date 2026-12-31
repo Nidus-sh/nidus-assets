@@ -1052,7 +1052,9 @@ export {
   allowedGusTools,
   extractGusRecords,
   formatGusDiffValue,
+  formatGusMoney,
   gusToolByName,
+  humanizeGusStatus,
   isGusWriteTool,
   summarizeGusToolCall,
   type GusActionOutcome,
@@ -1069,3 +1071,11 @@ export {
   type GusTraceStep,
   type GusWriteToolName,
 } from "./gus";
+export {
+  parseGusInlines,
+  parseGusMarkdown,
+  stripGusMarkdown,
+  type GusInline,
+  type GusListItem,
+  type GusMarkdownBlock,
+} from "./gusMarkdown";
