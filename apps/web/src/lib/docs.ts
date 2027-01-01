@@ -274,10 +274,12 @@ export const DOC_PAGES: readonly DocPage[] = [
         id: "desktop",
         heading: "The desktop app (Mac, Windows, and Linux)",
         blocks: [
-          p("**Nidus for IT** is Nidus in its own window, with every page of the web app. It runs on Mac, Windows (x64 and ARM64), and Linux (x64 and ARM64 Flatpak). It keeps you signed in, remembers where you were, and updates itself on Mac and Windows: when a new version is out, a bar at the top offers **Update and restart**."),
+          p("**Nidus for IT** is Nidus in its own window, with every page of the web app. It runs on Mac, Windows (Microsoft Store or x64 and ARM64 installers), and Linux (x64 and ARM64 Flatpak). It keeps you signed in, remembers where you were, and updates automatically—through the Microsoft Store on Store installs, or via the in-app **Update and restart** bar on Mac and direct Windows installs."),
           list(
             "**Read invoices on a Mac**: on a Mac with Apple Intelligence, **Read invoice** reads the file on the Mac itself, so no AI key is needed and the file isn't sent anywhere to be read.",
+            "**Run manual LAN network scans**: from **Discovery** in the desktop (or mobile) app, scan your local subnet with ARP, mDNS, TCP, and SNMP and review discovered devices before submitting them.",
             "**Use your iPhone as the camera**: on **Scan**, a Mac picks your iPhone (Continuity Camera) when it is nearby, locked, and signed in to the same Apple Account. On any computer, choose another camera from the list next to **Stop camera**; your choice is remembered.",
+            "**Install on Windows**: choose **Get it from Microsoft** for signed Microsoft Store packages with automatic updates, or use the direct x64/ARM64 installer.",
             "**Install on Linux**: download the `.flatpak` bundle for x64 or ARM64 and run `flatpak install <file>.flatpak` (or open it in your software center).",
           ),
           note("If you used the earlier Mac app, it updates to the new one by itself. Sign in once more after the update."),
@@ -288,7 +290,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Get the apps",
         blocks: [
           p(
-            "Open the [Download page](/download) on nidus.sh, or open the user menu inside Nidus and choose **Get apps**. On iPhone or iPad, choose **Download on the App Store**. Android (APK), Mac, Windows (x64 and ARM64), and Linux Flatpak (x64 and ARM64) downloads are on the same page, with the version and a SHA-256 checksum for each file.",
+            "Open the [Download page](/download) on nidus.sh, or open the user menu inside Nidus and choose **Get apps**. On iPhone or iPad, choose **Download on the App Store**. On Windows, choose **Get it from Microsoft** (Microsoft Store) when shown, or use the direct x64/ARM64 installer. Android (Google Play beta or APK), Mac, and Linux Flatpak (x64 and ARM64) downloads are on the same page, with the version and a SHA-256 checksum for each direct installer.",
           ),
           p("When the Android card shows **Google Play beta**, install the Android app through the closed beta:"),
           steps(

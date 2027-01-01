@@ -77,8 +77,11 @@ function DownloadPage() {
           <div className="space-y-2">
             <h2 className="text-base font-medium">Desktop (Mac, Windows, Linux)</h2>
             <p className="text-sm leading-6 text-muted-foreground">
-              The full Nidus workspace in its own window with automatic updates. On a Mac, Apple Intelligence reads invoices
-              on the device and Continuity Camera scans with your iPhone.
+              The full Nidus workspace in its own window with automatic updates and manual LAN network scanning. On a Mac,
+              Apple Intelligence reads invoices on the device and Continuity Camera scans with your iPhone.
+              {view?.windowsEnabled && view.microsoftStoreUrl
+                ? " On Windows, install the signed package from the Microsoft Store for automatic updates, or use the direct x64 and ARM64 installers."
+                : null}
             </p>
           </div>
           <div className="space-y-2">

@@ -51,7 +51,7 @@ export type MarketingPage = {
  * changes, so crawlers know to come back. Google uses it; changefreq and
  * priority are ignored.
  */
-export const MARKETING_LASTMOD = "2026-12-10";
+export const MARKETING_LASTMOD = "2027-01-01";
 
 export const MARKETING_PAGES: readonly MarketingPage[] = [
   {
@@ -59,7 +59,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Home",
     title: "Nidus · IT asset and inventory management, built by IT",
     description:
-      "Nidus is a platform for IT teams. Track assets and stock, scan and print DYMO labels, record custody, sync Intune and Entra, each company on its own subdomain.",
+      "Track assets and stock, scan and print DYMO labels, record signed custody, sync Intune and Entra, scan LANs, and use opt-in AI on your own subdomain.",
     changefreq: "weekly",
     priority: 1,
   },
@@ -68,7 +68,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Features",
     title: "Features · Nidus IT asset and inventory platform",
     description:
-      "Everything in Nidus today: assets and stock, custody, scanning, DYMO labels, counts, CSV import and export, an alert inbox, reports, integrations, and scoped roles.",
+      "Assets, stock, signed custody, DYMO labels, offline counts, LAN discovery, Slack and Teams alerts, purchase orders, GUS, MCP, and BYO-key AI.",
     parent: "/",
     changefreq: "monthly",
     priority: 0.9,
@@ -78,7 +78,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Asset & inventory tracking",
     title: "Asset and inventory tracking · Nidus",
     description:
-      "Track tagged devices and quantity stock across locations in one ledger. Transfers, approved adjustments, reorder points, invoices, and CSV import and export.",
+      "Track tagged devices and quantity stock across locations in one ledger. Purchase orders, equipment kits, warranties, LAN scanning, and CSV import.",
     parent: "/features",
     changefreq: "monthly",
     priority: 0.8,
@@ -88,7 +88,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Mobile scanning & labels",
     title: "Mobile QR and barcode scanning with DYMO labels · Nidus",
     description:
-      "Scan asset, stock, and location labels with a phone camera or handheld scanner, run counts, and print DYMO QR labels straight to your LabelWriter.",
+      "Scan asset, stock, and location labels with a phone camera or handheld scanner, run offline counts, scan LANs, and print DYMO QR labels.",
     parent: "/features",
     changefreq: "monthly",
     priority: 0.8,
@@ -98,7 +98,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Custody & audit",
     title: "Custody, acknowledgments, and audit trail · Nidus",
     description:
-      "Assign devices to anyone in your directory, collect signed acknowledgments, confirm returns, and keep an audit trail of every catalog, custody, and stock change.",
+      "Assign devices, schedule future checkouts, customize handoff templates, collect signatures, track remote returns, and keep a full audit trail.",
     parent: "/features",
     changefreq: "monthly",
     priority: 0.8,
@@ -108,7 +108,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Reports & alerts",
     title: "IT asset reports, dashboards, and alerts · Nidus",
     description:
-      "Six report families with Excel and PDF export, a CSV export center, permission-aware dashboards, and an alert inbox for warranties, low stock, and failed syncs.",
+      "Reports with Excel and PDF export, scheduled month-end reports, hardware refresh forecasts, and alerts to your inbox, email, Teams, and Slack.",
     parent: "/features",
     changefreq: "monthly",
     priority: 0.8,
@@ -128,7 +128,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Download",
     title: "Download Nidus · Phone, tablet, and desktop apps",
     description:
-      "Download the Nidus apps for iPhone, iPad, Android, Mac, Windows (x64 and ARM64), and Linux Flatpak. Sign in to your company workspace on any device.",
+      "Download Nidus for iPhone, iPad, Android, Mac, Windows (Microsoft Store or installer), and Linux Flatpak. Sign in to your company workspace.",
     parent: "/",
     changefreq: "monthly",
     priority: 0.8,

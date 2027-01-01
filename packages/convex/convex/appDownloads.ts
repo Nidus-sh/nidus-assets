@@ -1,6 +1,7 @@
 import {
   APP_INSTALLER_TYPES,
   cleanAppStoreUrl,
+  cleanMicrosoftStoreUrl,
   cleanReleaseUrl,
   releaseFileName,
   DOWNLOAD_ARCHES,
@@ -12,6 +13,7 @@ import {
   APP_DIRECT_MAX_BYTES,
   FILE_UPLOAD_TTL_MS,
   isAppStoreUrl,
+  isMicrosoftStoreUrl,
   isMultiArchPlatform,
   newFileKey,
   normalizeFileContentType,
@@ -91,6 +93,14 @@ async function appStoreLink(ctx: QueryCtx | MutationCtx): Promise<string | null>
     .withIndex("by_key", (q) => q.eq("key", "global"))
     .unique();
   return cleanAppStoreUrl(row?.appStoreUrl);
+}
+
+async function microsoftStoreLink(ctx: QueryCtx | MutationCtx): Promise<string | null> {
+  const row = await ctx.db
+    .query("platformSettings")
+    .withIndex("by_key", (q) => q.eq("key", "global"))
+    .unique();
+  return cleanMicrosoftStoreUrl(row?.microsoftStoreUrl);
 }
 
 async function windowsEnabled(ctx: QueryCtx | MutationCtx): Promise<boolean> {
@@ -202,6 +212,7 @@ async function loadDownloads(ctx: QueryCtx) {
   const android = showAndroid ? await latestRelease(ctx, "android") : null;
   return {
     appStoreUrl: await appStoreLink(ctx),
+    microsoftStoreUrl: showWindows ? await microsoftStoreLink(ctx) : null,
     downloadsEnabled: on,
     macEnabled: showMac,
     windowsEnabled: showWindows,
@@ -355,6 +366,7 @@ export const operatorView = query({
     releases.sort((a, b) => b.publishedAt - a.publishedAt);
     return {
       appStoreUrl: await appStoreLink(ctx),
+      microsoftStoreUrl: await microsoftStoreLink(ctx),
       windowsEnabled: await windowsEnabled(ctx),
       macEnabled: await platformEnabled(ctx, "mac"),
       linuxEnabled: await platformEnabled(ctx, "linux"),
@@ -399,6 +411,46 @@ export const setAppStoreUrl = mutation({
       afterJson: JSON.stringify({ appStoreUrl: next }),
     });
     return { appStoreUrl: next };
+  },
+});
+
+/** Sets or clears the Microsoft Store link for Windows. Only apps.microsoft.com product pages are accepted. */
+export const setMicrosoftStoreUrl = mutation({
+  args: { url: v.union(v.string(), v.null()) },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const trimmed = (args.url ?? "").trim();
+    if (trimmed && !isMicrosoftStoreUrl(trimmed)) {
+      throw itamError("BAD_REQUEST", "Use the Microsoft Store product page, such as https://apps.microsoft.com/detail/9NXHQV2XPBG5.");
+    }
+    const next = trimmed || null;
+    const row = await ctx.db
+      .query("platformSettings")
+      .withIndex("by_key", (q) => q.eq("key", "global"))
+      .unique();
+    const before = row?.microsoftStoreUrl ?? null;
+    const now = Date.now();
+    let id;
+    if (row) {
+      await ctx.db.patch(row._id, { microsoftStoreUrl: next ?? undefined, updatedAt: now });
+      id = row._id;
+    } else {
+      id = await ctx.db.insert("platformSettings", {
+        key: "global",
+        settingsJson: "{}",
+        microsoftStoreUrl: next ?? undefined,
+        updatedAt: now,
+      });
+    }
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.microsoft_store_url_set",
+      entityTable: "platformSettings",
+      entityId: id,
+      beforeJson: JSON.stringify({ microsoftStoreUrl: before }),
+      afterJson: JSON.stringify({ microsoftStoreUrl: next }),
+    });
+    return { microsoftStoreUrl: next };
   },
 });
 

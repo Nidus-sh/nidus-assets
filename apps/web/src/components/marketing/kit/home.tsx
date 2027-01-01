@@ -130,7 +130,7 @@ export function MarketingHome() {
           <div className="grid">
             <a className="card card--row card--open span-6" href="/features/custody-audit">
               <h3>Collects a signature at every asset handoff</h3>
-              <p>Assigning a device opens an acknowledgment. It is done when the person signs with a typed name or a drawn one.</p>
+              <p>Assign devices now or schedule future checkouts with your own receipt wording. People sign with a typed or drawn name.</p>
               <div className="panel" data-fx="grain-gradient" data-fx-seed="47" data-fx-palette='{"bg":"#cdd6c6","surface":"#dce3d6","ink":"#262d24","accent":"#6c8e63"}' data-fx-params='{"grainMotion":0,"speed":0}'>
                 <div className="stage stage--fade-b">
                   <Raw className="at-rise fit" style={{ "--fit-max": "380px", "--ax": "max(24px, 50% - 190px)", "--ay": "calc(100% - 200px)", "--ay-sm": "calc(100% - 180px)" }} html={HANDOFF_CARD} />
@@ -138,8 +138,8 @@ export function MarketingHome() {
               </div>
             </a>
             <a className="card card--row card--open span-6" href="/features/reports-alerts">
-              <h3>Sends inventory alerts to Microsoft Teams</h3>
-              <p>Alert rules fill an inbox in Nidus and can post to a Teams channel or send email when something is urgent.</p>
+              <h3>Sends inventory alerts to Teams and Slack</h3>
+              <p>Alert rules fill an inbox in Nidus and post to Microsoft Teams, Slack, or email—with quiet hours and morning digests.</p>
               <div className="panel" data-fx="grain-gradient" data-fx-seed="58" data-fx-palette='{"bg":"#d9ccb7","surface":"#e9e0d2","ink":"#2a2622","accent":"#a8794a"}' data-fx-params='{"grainMotion":0,"speed":0}'>
                 <div className="stage stage--fade-b">
                   <Raw className="at-rise fit" style={{ "--fit-max": "400px", "--ax": "max(24px, 50% - 200px)", "--ay": "calc(100% - 180px)", "--ay-sm": "calc(100% - 180px)" }} html={ALERTS_CARD} />
@@ -156,13 +156,13 @@ export function MarketingHome() {
             <div className="span-5">
               <h2 id="int-h">Devices from Intune, people from Entra</h2>
               <p className="t-lead">
-                Managed devices land in a discovery queue, and a person approves each match before the catalog changes. Directory
-                people sync every hour, with departments, managers and leavers.
+                Managed devices and LAN scans land in one discovery queue, and a person approves each match before the catalog changes.
+                Directory people sync every hour, with departments, managers, SaaS usage and leavers.
               </p>
               <ul className="rows">
-                <li><span className="rows__name">Device sources</span><span className="rows__value">Intune, Jamf, Kandji, Google</span></li>
-                <li><span className="rows__name">Alerts</span><span className="rows__value">Inbox, email, Microsoft Teams</span></li>
-                <li><span className="rows__name">Imports</span><span className="rows__value">CSV with a dry run first</span></li>
+                <li><span className="rows__name">Device sources</span><span className="rows__value">Intune, Jamf, Kandji, Google, LAN scanner</span></li>
+                <li><span className="rows__name">Alerts</span><span className="rows__value">Inbox, email, Microsoft Teams, Slack</span></li>
+                <li><span className="rows__name">AI and MCP</span><span className="rows__value">Optional GUS, BYO-key AI, ChatGPT and Claude</span></li>
               </ul>
               <a className="link" href="/features">
                 See every integration

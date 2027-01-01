@@ -13,7 +13,11 @@ export const homeFaq: Faq[] = [
   },
   {
     q: "Which apps are there?",
-    a: "The web app, phone and tablet apps for iPhone, iPad and Android for scanning and counts, and a desktop app for Mac, Windows and Linux with the full dashboard. Each signs in to your company the same way.",
+    a: "The web app, native phone and tablet apps for iPhone, iPad (App Store) and Android (Google Play beta or APK), and a desktop app for Mac, Windows (Microsoft Store or installer) and Linux Flatpak. Each signs in to your company the same way.",
+  },
+  {
+    q: "How do the AI features and GUS work?",
+    a: "Every AI feature is off by default and uses your company's own Anthropic, OpenAI or Google Gemini key (plus on-device Apple Intelligence invoice reading on Apple hardware). GUS answers questions and stages approval-gated edits; nothing saves without a person confirming.",
   },
   {
     q: "What happens over the asset limit?",
