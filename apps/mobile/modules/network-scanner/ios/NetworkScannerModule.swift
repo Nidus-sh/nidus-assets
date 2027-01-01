@@ -355,12 +355,13 @@ private func runMobileScan(
   }
 
   var hostSet = Set<String>()
-  var targetHosts: [String] = []
+  var builtHosts: [String] = []
   for cidr in subnets {
     for ip in expandCidrHosts(cidr) where hostSet.insert(ip).inserted {
-      targetHosts.append(ip)
+      builtHosts.append(ip)
     }
   }
+  let targetHosts = builtHosts
 
   emit("init", "Scanning \(subnets.count) subnet(s) (\(targetHosts.count) host addresses)…", nil)
   if isCancelled() { throw ScanError.cancelled }
@@ -714,7 +715,9 @@ private func reverseDnsLookup(_ ip: String) -> String? {
     }
   }
   guard status == 0 else { return nil }
-  let host = String(cString: hostBuf).trimmingCharacters(in: CharacterSet(charactersIn: ". \t\r\n"))
+  let nulIndex = hostBuf.firstIndex(of: 0) ?? hostBuf.endIndex
+  let utf8Bytes = hostBuf[..<nulIndex].map { UInt8(bitPattern: $0) }
+  let host = String(decoding: utf8Bytes, as: UTF8.self).trimmingCharacters(in: CharacterSet(charactersIn: ". \t\r\n"))
   return host.isEmpty || host == ip ? nil : host
 }
 
