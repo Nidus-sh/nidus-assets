@@ -1,7 +1,7 @@
 {
   "name": "nidus-desktop",
   "productName": "Nidus for IT",
-  "version": "2.0.3",
+  "version": "2.1.0",
   "description": "Nidus for Mac, Windows and Linux: the Nidus web app in its own window.",
   "private": true,
   "license": "AGPL-3.0-or-later",
