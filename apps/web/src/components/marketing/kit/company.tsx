@@ -44,8 +44,9 @@ function listWords(items: readonly string[]) {
 /* Freshdesk and the Datto part of device management are not shown on the marketing pages until they are
    confirmed working; the device management add-on is named by the sources that are. */
 const SHOWN_ADDONS = ADDON_KEYS.filter((addon) => addon !== "freshdesk");
-const addonLabel = (addon: (typeof ADDON_KEYS)[number]) => (addon === "datto" ? "Device management (Jamf, Kandji, Google)" : ADDONS[addon].label);
-const ENTITLEMENT_NAMES: Partial<Record<Entitlement, string>> = { datto: "Jamf, Kandji and Google discovery" };
+const addonLabel = (addon: (typeof ADDON_KEYS)[number]) =>
+  addon === "datto" ? "Device management (Jamf, Kandji, Google, LAN scanner)" : ADDONS[addon].label;
+const ENTITLEMENT_NAMES: Partial<Record<Entitlement, string>> = { datto: "Jamf, Kandji, Google & LAN discovery" };
 
 const ADDON_PRICE_TEXT = `${formatPriceMinor(ADDON_MONTHLY_MINOR)} a month or ${formatPriceMinor(ADDON_YEARLY_MINOR)} a year`;
 const ADDON_PLAN_LABELS = PLAN_KEYS.filter(addonsPurchasable).map((plan) => PLANS[plan].label);
@@ -62,7 +63,7 @@ export const pricingFaq: Faq[] = [
   },
   {
     q: "What happens if we go over our asset limit?",
-    a: `Nothing stops working and adding assets is never blocked. On a paid web plan each extra asset is billed per month (${OVERAGE_PRICE_TEXT}) on the period's highest count. ${PLANS.free.label} reminds you from ${CAP_WARN_PERCENT}%, allows ${CAP_GRACE_PERCENT}% for ${CAP_GRACE_DAYS} days, then asks you to upgrade. App Store plans work like ${PLANS.free.label}.`,
+    a: `Nothing stops working and adding assets is never blocked. On a paid web plan each extra asset is billed per month (${OVERAGE_PRICE_TEXT}) on the period's highest count. ${PLANS.free.label} reminds you from ${CAP_WARN_PERCENT}%, allows ${CAP_GRACE_PERCENT}% for ${CAP_GRACE_DAYS} days, then asks you to upgrade. App Store and Google Play plans work like ${PLANS.free.label}.`,
   },
   {
     q: "What are add-ons?",
@@ -249,6 +250,10 @@ export const securityFaq: Faq[] = [
     q: "What if our single sign-on breaks?",
     a: "The company owner can enroll a break-glass recovery sign-in, a password plus an authenticator app, that works when Microsoft sign-in does not.",
   },
+  {
+    q: "How are AI features and MCP connections controlled?",
+    a: "Every AI feature is off by default and uses your own Anthropic, OpenAI or Google Gemini key. External MCP clients (like ChatGPT or Claude) authenticate with OAuth 2.1 or scoped API keys, inherit the user's live role and location scope, and can be revoked anytime.",
+  },
 ];
 
 export function SecurityPage() {
@@ -291,9 +296,9 @@ export function SecurityPage() {
         title="Access by role, deny by default"
         items={[
           { name: "Five roles", value: "Admin, Manager, Tech, Inventory and Viewer, each a fixed permission set." },
-          { name: "Location scopes", value: "Out-of-scope records are hidden and out-of-scope changes refused." },
-          { name: "Session revocation", value: "A password change or admin reset ends sessions at once." },
-          { name: "Write-only secrets", value: "Integration keys can't be read back; screens show the last four characters." },
+          { name: "Location scopes", value: "Out-of-scope records are hidden and out-of-scope changes refused—including in GUS, AI reviews and MCP." },
+          { name: "Session and OAuth revocation", value: "A password change or admin reset ends sessions at once, and connected MCP apps can be revoked anytime." },
+          { name: "Sealed write-only secrets", value: "Integration, webhook and AI keys are encrypted per company and can't be read back; screens show only the last four characters." },
         ]}
         visual={ROLES}
         label="Tomasz Wolny's role set to Tech, scoped to Austin"

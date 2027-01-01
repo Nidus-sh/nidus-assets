@@ -6,7 +6,7 @@ import { CheckList, Faq, FeatureCard, PageHero, Section } from "~/components/mar
 import { CONTACT_EMAIL } from "~/lib/seo";
 
 /** Shown at the top of the privacy policy and terms. Change it whenever either text changes. */
-export const LEGAL_UPDATED = "November 22, 2026";
+export const LEGAL_UPDATED = "January 1, 2027";
 
 const mail = (subject: string) => `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}`;
 
@@ -338,6 +338,10 @@ const privacySections: LegalSection[] = [
             Location, only while the app is in use, to fill in where a trip started or ended and to count distance while you track a trip.
             The route stays on your device; Nidus receives only the places and distance you save with the trip.
           </li>
+          <li>
+            Local network, only when you start a manual LAN network scan in the desktop or mobile app to find unmanaged devices on your
+            network. Scanning runs locally on your device; only the devices you review and submit are uploaded to Nidus.
+          </li>
         </ul>
         <p>
           <strong>Contact and support.</strong> When you use the contact form or email us: your name, email, company, team size, and
@@ -395,20 +399,42 @@ const privacySections: LegalSection[] = [
     body: (
       <>
         <p>
-          Companies can enable invoice reading and GUS separately with their own Anthropic, OpenAI, or Google Gemini key.
-          Invoice reading sends the selected file and category names to that provider for a person to review before creating records.
-          GUS sends the question, including any personal details entered in it, to the provider to identify search filters.
-          Nidus retrieves matching records and calculates results without sending those records to the provider.
+          Nidus supplies no AI of its own. Every AI feature is off by default and can be turned on separately in{" "}
+          <strong>Administration → AI</strong> using your company’s own Anthropic, OpenAI, or Google Gemini API key. On compatible
+          Macs, iPhones, and iPads, invoice reading can also run on the device with Apple Intelligence without sending the file to an
+          external AI provider.
         </p>
+        <ul>
+          <li>
+            <strong>Document, photo, and CSV readers.</strong> Invoice reading and contract PDF reading send the selected file (and
+            active category names for invoices) to your AI provider so a person can review extracted details before saving. Equipment and
+            label photo reading sends only the chosen photo and active asset category names. CSV import mapping sends only column headers,
+            up to ten sample rows, and allowed target fields—never the full spreadsheet or existing inventory.
+          </li>
+          <li>
+            <strong>GUS (the built-in assistant).</strong> GUS sends your message, recent chat turns, and the workspace records returned
+            by read tools permitted under your live role, enabled modules, and location scope to your company’s AI provider so GUS can
+            answer multi-step questions and ask clarifying questions. When an admin separately enables GUS actions, GUS can also stage
+            before-and-after previews of day-to-day updates; nothing is applied until a person clicks Approve, and destructive deletes and
+            security or billing changes are never available through GUS.
+          </li>
+          <li>
+            <strong>Operational and financial analysis.</strong> SaaS overlap and savings reviews, hardware replacement recommendations,
+            support ticket summaries, monthly executive summaries, invoice-to-PO matching, and IT project plan drafts each re-check your
+            live permissions, enabled modules, and location scope before calling your AI provider. They send only the sanitized or
+            aggregate summaries needed for the review—excluding employee names, emails, requester addresses, and raw serial numbers (with
+            inline contact details redacted from ticket text). No records are modified, canceled, reserved, or assigned automatically.
+          </li>
+        </ul>
         <p>
           Companies that enable the API and MCP module can also connect third-party AI assistants, such as ChatGPT or Claude, through
           OAuth 2.1 or a company API key. When a signed-in person approves an OAuth connection, only the records returned by the tools
           they run under their role, location scope, and granted permissions are shared with that client. Admins and users can review
-          or revoke connected apps at any time in Administration → API and webhooks.
+          or revoke connected apps at any time in <strong>Administration → API and webhooks</strong>.
         </p>
         <p>
-          The company’s agreement with its AI provider or connected client governs those requests. Unless a company adds an AI key or
-          connects an MCP client, nothing is sent to an AI provider.
+          The company’s agreement with its AI provider or connected client governs those requests. Unless a company adds an AI key and
+          turns on an AI feature, or connects an MCP client, nothing is sent to an AI provider.
         </p>
       </>
     ),
@@ -447,8 +473,10 @@ const privacySections: LegalSection[] = [
           </table>
         </div>
         <p>
-          <strong>Integrations your company connects.</strong> Microsoft, Datto, Freshdesk, Anthropic, OpenAI, and Google Gemini receive or provide data
-          only when your company connects them, under your company's own agreements with them.
+          <strong>Integrations your company connects.</strong> Services your company chooses to connect—such as Microsoft (Entra ID,
+          Intune, Teams), Jamf, Kandji, Google Workspace, Datto RMM, Slack, ticketing tools (Freshdesk, HaloPSA, ConnectWise, Autotask,
+          Zendesk, Jira Service Management), manufacturer warranty APIs (Dell, Lenovo, HP), and AI providers (Anthropic, OpenAI, Google
+          Gemini)—receive or provide data only when your company connects them, under your company's own agreements with them.
         </p>
         <p>
           <strong>Legal and safety.</strong> We may disclose information if the law requires it, to protect the rights, safety, or
@@ -690,9 +718,11 @@ const termsSections: LegalSection[] = [
     body: (
       <>
         <p>
-          Nidus can connect to services you choose, such as Microsoft Entra ID, Intune, Teams, Datto RMM, Freshdesk, Anthropic, OpenAI, and Google Gemini.
-          Your use of those services is governed by your agreements with their providers. When you connect one, you authorize Nidus to
-          exchange data with it on your behalf. We are not responsible for those services, their availability, or how they handle data.
+          Nidus can connect to services you choose, such as Microsoft (Entra ID, Intune, Teams), Jamf, Kandji, Google Workspace, Datto
+          RMM, Slack, ticketing tools (Freshdesk, HaloPSA, ConnectWise, Autotask, Zendesk, Jira Service Management), manufacturer
+          warranty APIs (Dell, Lenovo, HP), Anthropic, OpenAI, and Google Gemini. Your use of those services is governed by your
+          agreements with their providers. When you connect one, you authorize Nidus to exchange data with it on your behalf. We are not
+          responsible for those services, their availability, or how they handle data.
         </p>
         <p>
           AI features use your own provider account and key. AI output can be wrong. Nidus shows it for a person to review before anything
@@ -714,7 +744,7 @@ const termsSections: LegalSection[] = [
             page and in Administration → Billing. Nidus never stops you adding, editing, or scanning assets because of a limit. On
             Starter, Team, and Business paid through the website, each active asset over the plan&apos;s allotment is charged at the price
             per extra asset shown on the pricing page, on the highest count in the billing period, with the next invoice. On Free and on
-            plans bought through the App Store the limit is soft and we may ask you to upgrade.
+            plans bought through the App Store or Google Play the limit is soft and we may ask you to upgrade.
           </li>
           <li>
             <strong>Payment.</strong> Paid plans are sold through Link, Stripe's checkout service, which is the seller of record and

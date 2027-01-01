@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import {
   cleanAppStoreUrl,
+  cleanMicrosoftStoreUrl,
   cleanReleaseUrl,
   downloadExtensionOk,
   downloadFileName,
@@ -10,6 +11,8 @@ import {
   githubReleaseFromRedirectPath,
   githubReleaseRedirectPath,
   isAppStoreUrl,
+  isMicrosoftStoreUrl,
+  MICROSOFT_STORE_URL,
   newFileKey,
   releaseFileName,
   signFileReceipt,
@@ -89,6 +92,24 @@ describe("App Store link", () => {
     expect(cleanAppStoreUrl(null)).toBeNull();
     expect(cleanAppStoreUrl("https://example.com/app")).toBeNull();
     expect(cleanAppStoreUrl(" https://apps.apple.com/app/nidus/id1 ")).toBe("https://apps.apple.com/app/nidus/id1");
+  });
+});
+
+describe("Microsoft Store link", () => {
+  test("only Microsoft Store product pages over https are accepted", () => {
+    expect(isMicrosoftStoreUrl(MICROSOFT_STORE_URL)).toBe(true);
+    expect(isMicrosoftStoreUrl("https://apps.microsoft.com/store/detail/nidus-for-it/9NXHQV2XPBG5")).toBe(true);
+    expect(isMicrosoftStoreUrl("http://apps.microsoft.com/detail/9NXHQV2XPBG5")).toBe(false);
+    expect(isMicrosoftStoreUrl("https://apps.microsoft.com.evil.example/detail/9NXHQV2XPBG5")).toBe(false);
+    expect(isMicrosoftStoreUrl("https://apps.microsoft.com/")).toBe(false);
+    expect(isMicrosoftStoreUrl("not a url")).toBe(false);
+  });
+
+  test("an empty or foreign link is no link", () => {
+    expect(cleanMicrosoftStoreUrl("   ")).toBeNull();
+    expect(cleanMicrosoftStoreUrl(null)).toBeNull();
+    expect(cleanMicrosoftStoreUrl("https://example.com/app")).toBeNull();
+    expect(cleanMicrosoftStoreUrl(` ${MICROSOFT_STORE_URL} `)).toBe(MICROSOFT_STORE_URL);
   });
 });
 
@@ -503,6 +524,36 @@ describe("public downloads", () => {
       await operator.mutation(api.appDownloads.setPlatformEnabled, { platform: "android", enabled: true });
       await operator.mutation(api.appDownloads.setAndroidPlayBetaEnabled, { enabled: false });
       expect((await t.query(api.appDownloads.publicDownloads, {})).androidPlayBeta).toBe(false);
+    });
+  });
+
+  test("the Microsoft Store link is operator-managed and respects the Windows and desktop switches", async () => {
+    await withOperatorEnv(async () => {
+      const { t, operator } = await setupOperator();
+
+      expect((await t.query(api.appDownloads.publicDownloads, {})).microsoftStoreUrl).toBeNull();
+      expect((await operator.query(api.appDownloads.operatorView, {})).microsoftStoreUrl).toBeNull();
+
+      await expect(t.mutation(api.appDownloads.setMicrosoftStoreUrl, { url: MICROSOFT_STORE_URL })).rejects.toThrow();
+      await expect(
+        operator.mutation(api.appDownloads.setMicrosoftStoreUrl, { url: "https://example.com/windows" }),
+      ).rejects.toThrow();
+
+      await operator.mutation(api.appDownloads.setMicrosoftStoreUrl, { url: MICROSOFT_STORE_URL });
+      expect((await operator.query(api.appDownloads.operatorView, {})).microsoftStoreUrl).toBe(MICROSOFT_STORE_URL);
+      // Hidden until the Windows app switch is enabled.
+      expect((await t.query(api.appDownloads.publicDownloads, {})).microsoftStoreUrl).toBeNull();
+
+      await operator.mutation(api.appDownloads.setPlatformEnabled, { platform: "windows", enabled: true });
+      expect((await t.query(api.appDownloads.publicDownloads, {})).microsoftStoreUrl).toBe(MICROSOFT_STORE_URL);
+
+      // Pausing desktop downloads hides the Microsoft Store link too.
+      await operator.mutation(api.appDownloads.setDesktopDownloadsEnabled, { enabled: false });
+      expect((await t.query(api.appDownloads.publicDownloads, {})).microsoftStoreUrl).toBeNull();
+
+      await operator.mutation(api.appDownloads.setDesktopDownloadsEnabled, { enabled: true });
+      await operator.mutation(api.appDownloads.setMicrosoftStoreUrl, { url: null });
+      expect((await t.query(api.appDownloads.publicDownloads, {})).microsoftStoreUrl).toBeNull();
     });
   });
 });

@@ -7,6 +7,7 @@ import {
   GITHUB_DESKTOP_RELEASES_URL,
   GITHUB_DESKTOP_REPO,
   isMultiArchPlatform,
+  MICROSOFT_STORE_URL,
   readConvexError,
   type DownloadArch,
   type DownloadPlatform,
@@ -41,11 +42,12 @@ function AppsPage() {
     <Page>
       <PageHeader
         title="Apps"
-        description="The App Store link for iPhone and iPad, the Android APK, and the Mac, Windows and Linux downloads shown on the marketing Download page and the signed-in Get apps page. Windows and Linux stay hidden until their switches are on."
+        description="The App Store link for iPhone and iPad, the Microsoft Store link for Windows, the Android app, and the Mac, Windows and Linux downloads shown on the marketing Download page and the signed-in Get apps page. Windows and Linux stay hidden until their switches are on."
       />
       {view ? (
         <>
           <AppStoreSection current={view.appStoreUrl} />
+          <MicrosoftStoreSection current={view.microsoftStoreUrl} windowsShown={view.windowsEnabled && view.desktopDownloadsEnabled} />
           <DownloadsToggle enabled={view.desktopDownloadsEnabled} />
           <PlatformToggles enabled={{ mac: view.macEnabled, windows: view.windowsEnabled, linux: view.linuxEnabled, android: view.androidEnabled }} />
           <AndroidPlayBetaToggle enabled={view.androidPlayBetaEnabled} androidShown={view.androidEnabled} />
@@ -321,6 +323,70 @@ function AppStoreSection({ current }: { current: string | null }) {
           </Field>
           <p className="text-sm text-muted-foreground">
             Only apps.apple.com links are accepted. {current ? "The badge is live." : "No badge is shown until a link is saved."}
+          </p>
+        </CardContent>
+      </Card>
+    </Section>
+  );
+}
+
+function MicrosoftStoreSection({ current, windowsShown }: { current: string | null; windowsShown: boolean }) {
+  const setUrl = useMutation(api.appDownloads.setMicrosoftStoreUrl);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const value = draft ?? current ?? "";
+  const dirty = draft !== null && draft.trim() !== (current ?? "");
+
+  const save = (url: string | null) => {
+    setPending(true);
+    void setUrl({ url })
+      .then((result) => {
+        setDraft(null);
+        toast.success(result.microsoftStoreUrl ? "Microsoft Store link saved." : "Microsoft Store link removed.");
+      })
+      .catch((caught: unknown) => toast.error(readConvexError(caught, "Save failed.")))
+      .finally(() => setPending(false));
+  };
+
+  return (
+    <Section
+      title="Microsoft Store (Windows)"
+      description="Paste the Microsoft Store product page for Nidus for IT. While set, the Windows card recommends the signed Microsoft Store install and keeps direct x64 and ARM64 installers as a fallback."
+    >
+      <Card>
+        <CardContent className="flex flex-col gap-4 pt-6">
+          <Field>
+            <FieldLabel htmlFor="microsoft-store-url">Product page</FieldLabel>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                id="microsoft-store-url"
+                type="url"
+                placeholder={MICROSOFT_STORE_URL}
+                value={value}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+              {value.trim() !== MICROSOFT_STORE_URL ? (
+                <Button type="button" variant="outline" disabled={pending} onClick={() => setDraft(MICROSOFT_STORE_URL)}>
+                  Use Nidus listing
+                </Button>
+              ) : null}
+              <Button type="button" disabled={!dirty || pending} onClick={() => save(value.trim() || null)}>
+                Save link
+              </Button>
+              {current ? (
+                <Button type="button" variant="outline" disabled={pending} onClick={() => save(null)}>
+                  Remove
+                </Button>
+              ) : null}
+            </div>
+          </Field>
+          <p className="text-sm text-muted-foreground">
+            Only apps.microsoft.com links are accepted.{" "}
+            {current
+              ? windowsShown
+                ? "The Microsoft Store card is live."
+                : "Saved, but hidden until Desktop downloads and Show the Windows app are both on."
+              : "Direct installers are shown until a Microsoft Store link is saved."}
           </p>
         </CardContent>
       </Card>

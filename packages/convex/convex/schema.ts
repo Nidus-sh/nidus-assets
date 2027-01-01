@@ -1644,6 +1644,8 @@ export default defineSchema({
     nonprofitDiscountPercent: v.optional(v.number()),
     /** App Store product page for the iPhone and iPad app (apps.apple.com only). Unset hides the badge. */
     appStoreUrl: v.optional(v.string()),
+    /** Microsoft Store product page for the Windows app (apps.microsoft.com only). Unset shows direct installers only. */
+    microsoftStoreUrl: v.optional(v.string()),
     /** Shows the Windows app on the Get apps page and marketing site. Unset or false hides it. */
     windowsDownloadsEnabled: v.optional(v.boolean()),
     /** Shows the Mac app on Get apps. Unset or true shows it; false hides it. */

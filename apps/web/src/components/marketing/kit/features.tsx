@@ -59,8 +59,12 @@ const featuresFaq: Faq[] = [
     a: "Admin, Manager, Tech, Inventory and Viewer. Access starts at none, and a location scope can limit anyone to one site.",
   },
   {
-    q: "Is there a phone app?",
-    a: "Yes. Nidus runs on iPhone and iPad from the App Store and on Android (APK) for scanning, counts, trips and photos. A desktop app for Mac, Windows and Linux has the full dashboard.",
+    q: "Is there a phone or desktop app?",
+    a: "Yes. Nidus runs on iPhone and iPad (App Store), Android (Google Play beta or APK), and desktop for Mac, Windows (Microsoft Store or installer) and Linux Flatpak—with full feature parity, camera scanning, offline counts and manual LAN network scans.",
+  },
+  {
+    q: "Are the AI features required?",
+    a: "No. Nidus supplies no AI of its own. Every AI tool—GUS, invoice and contract PDF reading, photo reading, CSV mapping, SaaS savings, hardware refresh advice, ticket summaries, executive summaries, PO matching and project planning—stays off unless an admin adds the company's own Anthropic, OpenAI or Google Gemini key.",
   },
 ];
 
@@ -92,19 +96,46 @@ export function FeaturesPage() {
       <SplitSection
         id="integrations"
         surface
-        title="Integrations with Intune, Entra and Teams"
-        lead="An admin connects each tool for their company, and saved secrets can't be read back. Devices found by Intune wait for a person to approve them."
+        title="Integrations, LAN scanning and MCP"
+        lead="An admin connects each tool for their company, and saved secrets can't be read back. Devices found by MDM or LAN scans wait in a queue for a person to approve."
         rows={[
-          { name: "Microsoft Entra", value: "Single sign-on, hourly people sync" },
-          { name: "Jamf, Kandji, Google", value: "Device discovery, as an add-on" },
-          { name: "Microsoft Teams", value: "Alerts to a channel" },
+          { name: "Microsoft Entra", value: "SSO, hourly people sync, SaaS discovery" },
+          { name: "Device discovery", value: "Intune, Jamf, Kandji, Google, LAN scanner" },
+          { name: "Alerts and warranties", value: "Teams, Slack, email; Dell, Lenovo, HP APIs" },
+          { name: "API and MCP", value: "REST API, webhooks, SCIM, OAuth 2.1 MCP" },
         ]}
         link={{ href: "/pricing", label: "See which plans include them" }}
         visual={DISCOVERY}
         label="The Nidus discovery queue with devices from Intune waiting to be linked or approved"
       />
+      <ListSection
+        id="modules"
+        title="Optional IT modules and bring-your-own AI"
+        lead="Keep the workspace focused. Turn on operational modules and opt-in AI workflows only when your team needs them."
+        items={[
+          {
+            name: "Procurement and kits",
+            value: "Purchase orders with partial receiving, equipment kits, automatic warranty lookups and invoice-to-PO matching.",
+          },
+          {
+            name: "Lifecycle and self-service",
+            value: "Onboarding and offboarding checklists, scheduled checkouts, remote return tracking, asset buyouts and My equipment for staff.",
+          },
+          {
+            name: "Licenses, contracts and ops",
+            value: "Software seats, Entra SaaS overlap review, contracts with renewal alerts, repairs, loaner desk, projects, mileage and time.",
+          },
+          {
+            name: "GUS and BYO-key AI",
+            value: "Built-in GUS assistant with clarifying questions and approval-gated changes, plus opt-in AI readers and summaries with your own API key.",
+          },
+        ]}
+        visual={ASSET_DETAIL}
+        label="A Nidus asset record with custody, warranty, history and linked documents"
+      />
       <SplitSection
         id="platform"
+        surface
         title="Roles, location scopes and your own subdomain"
         lead="Each company signs in at its own address with its own logo and colours. A person sees only what their role and location scope allow."
         rows={[
@@ -163,10 +194,10 @@ export function AssetInventoryPage() {
         id="assets"
         title="Assets with a tag, a holder and a history"
         items={[
-          { name: "Asset tags", value: "Unique and on the QR label. Rename a tag and old labels still resolve." },
-          { name: "Serials and fields", value: "Several serials per device, and typed fields per category." },
-          { name: "Nested locations", value: "Offices, rooms, shelves and bins, each with its own label." },
-          { name: "Invoices and photos", value: "Attach one invoice to every asset it covers, and pick the cover photo." },
+          { name: "Asset tags and serials", value: "Unique QR tags (renaming keeps old labels working), multiple serials, typed custom fields and AI photo reading." },
+          { name: "Orders, kits and warranties", value: "Receive from purchase orders, bundle equipment kits, and pull Dell, Lenovo and HP warranty dates automatically." },
+          { name: "Nested locations and LAN scans", value: "Offices, rooms, shelves and bins, plus unmanaged LAN device discovery from Desktop, Mobile, CLI or Docker." },
+          { name: "Invoices, ownership and buyouts", value: "Attach invoices and match lines to POs, track leased gear, and record wipe-verified disposals or staff buyouts." },
         ]}
         visual={DISCOVERY}
         label="Devices found by Intune, each waiting to be linked to an asset or approved"
@@ -187,10 +218,10 @@ export function AssetInventoryPage() {
       <SplitSection
         id="import"
         title="Asset import from CSV, all rows or none"
-        lead="Download the template, fill it in and upload it. The dry run shows each create, update and error before anything is written."
+        lead="Upload any spreadsheet or start from a template. Optional AI column mapping cleans headers and flags duplicates, then a dry run checks every row before committing."
         rows={[
-          { name: "Templates", value: "Assets and stock, with custom fields" },
-          { name: "Export center", value: "CSV in the background, kept 7 days" },
+          { name: "Templates", value: "Assets and stock, with custom record fields" },
+          { name: "Export center", value: "CSV, Excel and PDF in the background, kept 7 days" },
         ]}
         visual={IMPORT}
         label="A CSV import dry run in Nidus: 1,196 assets to create, 8 to update, no errors"
@@ -209,8 +240,8 @@ export const mobileScanningFaq: Faq[] = [
     a: "LabelWriter 30334, 30336, 30252, 30347 and the 30333 two-up label. With DYMO Connect installed, Nidus prints straight to the LabelWriter; otherwise through the browser print dialog.",
   },
   {
-    q: "Is there a phone app?",
-    a: "Yes. Get Nidus for iPhone and iPad from the App Store, or download the Android app. Both show the same data as the web app and sign in to your company.",
+    q: "Is there a phone and desktop app?",
+    a: "Yes. Get Nidus for iPhone and iPad from the App Store, Android via Google Play beta or APK, and desktop for Mac, Windows (Microsoft Store or installer) and Linux Flatpak. Every app shares the same live data.",
   },
   { q: "Can we use a handheld barcode scanner?", a: "Yes. USB and Bluetooth scanners that type into the page work in the Scan box, alongside the phone camera." },
 ];
@@ -240,11 +271,11 @@ export function MobileScanningPage() {
       <SplitSection
         id="counts"
         surface
-        title="Stock counts that survive a dead zone"
-        lead="Scan or type what you find. The draft stays on the device until you sync, in small batches, and a batch sent twice is never counted twice."
+        title="Offline counts, on-device invoice reading and LAN scans"
+        lead="Run stockroom counts without signal, read invoices on Apple hardware with Apple Intelligence, snap equipment labels for serials, or run a manual LAN scan from your phone or laptop."
         rows={[
-          { name: "Variances", value: "Become discrepancies for review" },
-          { name: "Unknown codes", value: "Kept for follow-up, not dropped" },
+          { name: "Offline counts", value: "Synced in batches; variances become discrepancies" },
+          { name: "Local tools", value: "Manual LAN scans and Continuity Camera on Mac" },
         ]}
         visual={COUNT_SHEET}
         label="A count of Bin 1 in Nidus with one variance and one unknown code"
@@ -296,12 +327,12 @@ export function CustodyAuditPage() {
       />
       <ListSection
         id="handoffs"
-        title="Assignment, acknowledgment and return"
+        title="Assignment, scheduled handoffs, receipts and returns"
         items={[
-          { name: "Assign", value: "To a teammate or anyone in your synced directory. Intune can suggest the primary user." },
-          { name: "Acknowledge", value: "The assignee signs with a typed name or a drawn signature." },
-          { name: "Return", value: "Back to stock at a location, closing the assignment." },
-          { name: "Reconcile", value: "Discrepancies from counts and transfers wait for review." },
+          { name: "Assign or schedule", value: "Hand over now or hold a device for a future start date, with Intune user suggestions and editable templates." },
+          { name: "Sign and self-serve", value: "Collect typed or drawn signatures in-app or by emailed link, and let staff view holdings in My equipment." },
+          { name: "Remote returns and buyouts", value: "Track offboarding return shipments, inspect gear back into stock, or issue a signed buyout receipt." },
+          { name: "Reconcile", value: "Discrepancies from counts and transfers wait for review with a full before-and-after audit row." },
         ]}
         visual={RETURN}
         label="Returning phone PHN-0077 to the Austin IT Cage in Nidus"
@@ -330,33 +361,33 @@ export const reportsAlertsFaq: Faq[] = [
     q: "Which reports are included?",
     a: "Asset inventory, custody and acknowledgments, stock balances, the discovery queue and a financial forecast. Each can be filtered, saved and exported.",
   },
-  { q: "Where do alerts go?", a: "To each person's Nidus inbox, with an unread count in the sidebar, and, as you set it up, to email and a Microsoft Teams channel." },
+  { q: "Where do alerts go?", a: "To each person's Nidus inbox, with an unread count in the sidebar, and—as you configure each rule—to email, Microsoft Teams and Slack." },
   {
-    q: "Can we export raw data, not just reports?",
-    a: "Yes. The export center builds CSV files of assets, stock, locations and categories in the background, with the same permissions as the list pages, kept for seven days.",
+    q: "Can we export raw data and schedule reports?",
+    a: "Yes. The export center builds CSV, Excel and PDF files (plus month-end bundles with invoices) in the background, and admins can schedule recurring reports to run automatically.",
   },
-  { q: "Can alerts wait until morning?", a: "Informational email and Teams alerts wait out quiet hours and roll into a daily digest. Urgent alerts still send." },
+  { q: "Can alerts wait until morning?", a: "Informational email, Teams and Slack alerts wait out quiet hours and roll into a daily digest. Urgent alerts still send." },
 ];
 
 export function ReportsAlertsPage() {
   return (
     <KitShell current="features" close={CLOSE}>
       <HeroSplit
-        kicker="Excel and PDF export"
+        kicker="Excel, CSV, PDF and scheduled reports"
         title="Asset reports and alerts for IT"
-        lead="Six report families for leadership, a dashboard each role can see, and seven alert rules that flag what needs attention, in an inbox, by email or in Teams."
+        lead="Reports for IT and finance, hardware refresh forecasts, scheduled month-end packets, and alert rules delivered to your inbox, email, Teams or Slack."
         secondary={{ href: "/features/asset-inventory", label: "See asset tracking" }}
         visual={REPORT}
         label="The Nidus financial forecast report: purchase cost, book value and monthly spend"
       />
       <ListSection
         id="reports"
-        title="Six asset report families"
+        title="Reports, forecasts and executive summaries"
         items={[
-          { name: "Asset inventory", value: "Every device by category, status, location and holder." },
-          { name: "Custody and stock", value: "Who holds what, unsigned handoffs, and balances by location." },
-          { name: "Discovery queue", value: "Devices waiting on a decision from your device sources." },
-          { name: "Financial forecast", value: "Purchase cost, straight-line book value and a 12-month view." },
+          { name: "Inventory, custody and stock", value: "Every device, unsigned handoff, movement and balance by location." },
+          { name: "Financials and month-end", value: "Depreciation, cost center budgets, buyout proceeds and monthly zip packets with invoices." },
+          { name: "Hardware refresh and SaaS", value: "Category refresh policies, replacement priorities and Entra SaaS overlap savings." },
+          { name: "Scheduled and AI summaries", value: "Recurring report deliveries plus opt-in AI monthly executive summaries reviewed before export." },
         ]}
         visual={EXPORTS}
         label="The Nidus export center with Excel and PDF files ready to download"
@@ -364,11 +395,11 @@ export function ReportsAlertsPage() {
       <SplitSection
         id="alerts"
         surface
-        title="Seven alert rules in one inbox"
-        lead="Warranties ending, unsigned handoffs, discovery backlog, failed syncs, devices that stop reporting and low stock, each one a rule you turn on."
+        title="Alert rules in one inbox, Teams and Slack"
+        lead="Warranties ending, contract renewals, overdue loaners, unsigned handoffs, discovery backlog, failed syncs and low stock—each one a rule you turn on."
         rows={[
           { name: "Inbox", value: "Unread counts in the sidebar" },
-          { name: "Email and Teams", value: "Quiet hours, then a daily digest" },
+          { name: "Email, Teams and Slack", value: "Quiet hours, then a daily digest" },
         ]}
         visual={ALERTS}
         label="The Nidus alert inbox: warranties ending, low stock and an unsigned handoff"

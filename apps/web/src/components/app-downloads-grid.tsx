@@ -36,6 +36,7 @@ export type ArchReleases = Record<DownloadArch, AppReleaseSummary>;
 
 export type AppDownloadsView = {
   appStoreUrl: string | null;
+  microsoftStoreUrl: string | null;
   downloadsEnabled: boolean;
   macEnabled: boolean;
   windowsEnabled: boolean;
@@ -123,13 +124,21 @@ export function AppDownloadsGrid({
             />
           ) : null}
           {view.windowsEnabled ? (
-            <InstallerCard
-              platform="windows"
-              icon={<Monitor className="size-5" aria-hidden />}
-              release={view.windows}
-              arches={view.windowsArches}
-              isPublic={isPublic}
-            />
+            view.microsoftStoreUrl ? (
+              <WindowsStoreCard
+                storeUrl={view.microsoftStoreUrl}
+                arches={view.windowsArches}
+                isPublic={isPublic}
+              />
+            ) : (
+              <InstallerCard
+                platform="windows"
+                icon={<Monitor className="size-5" aria-hidden />}
+                release={view.windows}
+                arches={view.windowsArches}
+                isPublic={isPublic}
+              />
+            )
           ) : null}
           {view.linuxEnabled ? (
             <InstallerCard
@@ -254,6 +263,113 @@ function AndroidBetaCard({
               </Button>
             )}
             <p className="break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">{release.fileName}</p>
+          </div>
+        ) : null}
+      </CardFooter>
+    </Card>
+  );
+}
+
+function WindowsStoreCard({
+  storeUrl,
+  arches,
+  isPublic,
+}: {
+  storeUrl: string;
+  arches: ArchReleases;
+  isPublic: boolean;
+}) {
+  const link = useMutation(isPublic ? api.appDownloads.publicDownloadLink : api.appDownloads.downloadLink);
+  const [selectedArch, setSelectedArch] = useState<DownloadArch>(() => (!arches.x64 && arches.arm64 ? "arm64" : "x64"));
+  const [pending, setPending] = useState(false);
+
+  const activeRelease = arches[selectedArch];
+  const hasAnyDirect = Boolean(arches.x64 || arches.arm64);
+
+  const downloadDirect = () => {
+    setPending(true);
+    void link({ platform: "windows", arch: selectedArch })
+      .then(({ url }) => {
+        window.location.assign(url);
+      })
+      .catch((caught: unknown) => toast.error(readConvexError(caught, "The download could not start.")))
+      .finally(() => setPending(false));
+  };
+
+  return (
+    <Card className="flex min-w-0 flex-col">
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          <Monitor className="size-5 shrink-0" aria-hidden />
+          <span>Windows app</span>
+          <Badge variant="secondary">Microsoft Store</Badge>
+        </CardTitle>
+        <CardDescription>The full Nidus workspace for Windows 10 and 11 (x64 and ARM64).</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col gap-3 text-sm">
+        <p className="text-muted-foreground">
+          Install signed builds from the Microsoft Store with automatic background updates and no SmartScreen prompt.
+        </p>
+        {!isPublic && activeRelease?.notes ? (
+          <p className="break-words text-muted-foreground [overflow-wrap:anywhere]">{activeRelease.notes}</p>
+        ) : null}
+        {!isPublic && activeRelease?.sha256 ? (
+          <p className="break-all font-mono text-xs text-muted-foreground" title="Compare this with the direct installer you downloaded">
+            Installer SHA-256 ({selectedArch}) {activeRelease.sha256}
+          </p>
+        ) : null}
+      </CardContent>
+      <CardFooter className="flex flex-col items-stretch gap-2">
+        <Button asChild>
+          <a href={storeUrl} target="_blank" rel="noopener noreferrer">
+            <Download aria-hidden /> Get it from Microsoft
+            <ExternalLink className="size-3.5" aria-hidden />
+          </a>
+        </Button>
+        {hasAnyDirect ? (
+          <div className="mt-1 flex flex-col gap-2 border-t pt-2.5">
+            <Select value={selectedArch} onValueChange={(value) => setSelectedArch(value as DownloadArch)}>
+              <SelectTrigger aria-label="Windows direct installer architecture" className="h-8 w-full text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {DOWNLOAD_ARCHES.map((arch) => (
+                  <SelectItem key={arch} value={arch}>
+                    {DOWNLOAD_ARCH_LABELS[arch]}
+                    {arches[arch] ? "" : " (not published)"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {activeRelease ? (
+              <>
+                {activeRelease.externalUrl ? (
+                  <Button variant="ghost" size="sm" className="h-auto justify-start px-0 text-xs" asChild>
+                    <a href={activeRelease.externalUrl} target="_blank" rel="noopener noreferrer">
+                      <Download aria-hidden /> Direct installer ({activeRelease.version}
+                      {activeRelease.size == null ? "" : ` · ${formatInstallerSize(activeRelease.size)}`})
+                    </a>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-auto justify-start px-0 text-xs"
+                    disabled={pending}
+                    onClick={downloadDirect}
+                  >
+                    <Download aria-hidden />{" "}
+                    {pending
+                      ? "Starting installer download…"
+                      : `Direct installer (${activeRelease.version}${activeRelease.size == null ? "" : ` · ${formatInstallerSize(activeRelease.size)}`})`}
+                  </Button>
+                )}
+                <p className="break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">{activeRelease.fileName}</p>
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">No direct installer for {DOWNLOAD_ARCH_LABELS[selectedArch]} yet.</p>
+            )}
           </div>
         ) : null}
       </CardFooter>

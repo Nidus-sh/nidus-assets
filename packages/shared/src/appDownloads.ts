@@ -34,6 +34,9 @@ export const ANDROID_BETA_GROUP_URL = "https://groups.google.com/g/nidus-android
 export const ANDROID_PLAY_TESTING_URL = "https://play.google.com/apps/testing/sh.nidus.app";
 export const ANDROID_PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=sh.nidus.app";
 
+/** Default Microsoft Store product page for Nidus for IT on Windows. */
+export const MICROSOFT_STORE_URL = "https://apps.microsoft.com/detail/9NXHQV2XPBG5";
+
 export const DOWNLOAD_PLATFORM_LABELS: Record<DownloadPlatform, string> = {
   mac: "Mac",
   windows: "Windows",
@@ -135,6 +138,26 @@ export function cleanAppStoreUrl(value: string | null | undefined): string | nul
     return null;
   }
   return isAppStoreUrl(trimmed) ? trimmed : null;
+}
+
+/** Microsoft Store product pages. Anything else is refused. */
+export function isMicrosoftStoreUrl(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  return url.protocol === "https:" && url.hostname === "apps.microsoft.com" && url.pathname.length > 1;
+}
+
+/** Normalizes the Microsoft Store link the operator typed: trims it, and an empty value means no link. */
+export function cleanMicrosoftStoreUrl(value: string | null | undefined): string | null {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) {
+    return null;
+  }
+  return isMicrosoftStoreUrl(trimmed) ? trimmed : null;
 }
 
 export function downloadExtensionOk(platform: DownloadPlatform, fileName: string): boolean {
