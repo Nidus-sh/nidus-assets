@@ -6,7 +6,7 @@ import { LICENSE_KIND_LABELS, formatMinor, type RenewalState } from "@itam/share
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { ChevronRight, Plus } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { CheckField } from "~/components/check-field";
 import { LicenseForm, emptyLicense } from "~/components/license-form";
 import { PageSkeleton, TableSkeleton } from "~/components/loading";
@@ -67,36 +67,38 @@ function LicenseList() {
   const [sort, setSort] = useState<SortState<LicenseSortKey>>({ key: "name", direction: "asc" });
   const listed = useQuery(api.licenses.list, archived ? { includeArchived: true } : {});
 
-  const term = search.trim().toLowerCase();
   const pickFilter = (next: LicenseFilter) => setStatusFilter((current) => (current === next ? "" : next));
-  const filtered = (listed?.licenses ?? [])
-    .filter((license) => {
-      if (statusFilter === "soon") return license.renewalState === "soon";
-      if (statusFilter === "over") return license.overAllocated;
-      if (statusFilter === "overdue") return license.renewalState === "overdue";
-      return true;
-    })
-    .filter(
-      (license) =>
-        !term ||
-        license.name.toLowerCase().includes(term) ||
-        (license.vendor ?? "").toLowerCase().includes(term) ||
-        LICENSE_KIND_LABELS[license.kind].toLowerCase().includes(term),
-    );
-  const visible = [...filtered].sort((left, right) => {
-    let cmp = 0;
-    if (sort.key === "name") cmp = left.name.localeCompare(right.name);
-    else if (sort.key === "kind") cmp = LICENSE_KIND_LABELS[left.kind].localeCompare(LICENSE_KIND_LABELS[right.kind]);
-    else if (sort.key === "seats") cmp = left.seatsUsed - right.seatsUsed;
-    else if (sort.key === "renewal") {
-      const a = left.renewalDay ?? "9999-99-99";
-      const b = right.renewalDay ?? "9999-99-99";
-      cmp = a.localeCompare(b);
-    } else if (sort.key === "cost") {
-      cmp = left.annualCostMinor - right.annualCostMinor;
-    }
-    return sort.direction === "asc" ? cmp : -cmp;
-  });
+  const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const filtered = (listed?.licenses ?? [])
+      .filter((license) => {
+        if (statusFilter === "soon") return license.renewalState === "soon";
+        if (statusFilter === "over") return license.overAllocated;
+        if (statusFilter === "overdue") return license.renewalState === "overdue";
+        return true;
+      })
+      .filter(
+        (license) =>
+          !term ||
+          license.name.toLowerCase().includes(term) ||
+          (license.vendor ?? "").toLowerCase().includes(term) ||
+          LICENSE_KIND_LABELS[license.kind].toLowerCase().includes(term),
+      );
+    return [...filtered].sort((left, right) => {
+      let cmp = 0;
+      if (sort.key === "name") cmp = left.name.localeCompare(right.name);
+      else if (sort.key === "kind") cmp = LICENSE_KIND_LABELS[left.kind].localeCompare(LICENSE_KIND_LABELS[right.kind]);
+      else if (sort.key === "seats") cmp = left.seatsUsed - right.seatsUsed;
+      else if (sort.key === "renewal") {
+        const a = left.renewalDay ?? "9999-99-99";
+        const b = right.renewalDay ?? "9999-99-99";
+        cmp = a.localeCompare(b);
+      } else if (sort.key === "cost") {
+        cmp = left.annualCostMinor - right.annualCostMinor;
+      }
+      return sort.direction === "asc" ? cmp : -cmp;
+    });
+  }, [listed?.licenses, search, sort.direction, sort.key, statusFilter]);
 
   return (
     <Page>

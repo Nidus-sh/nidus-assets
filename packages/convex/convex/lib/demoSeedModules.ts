@@ -575,12 +575,16 @@ export async function seedModuleData(ctx: MutationCtx, input: ModuleSeedInput) {
   const fiscalYear = fiscalYearOf(now, startMonth);
   const range = fiscalYearRange(fiscalYear, startMonth);
   const spend = new Map<string, number>();
+  const allTimeSpend = new Map<string, number>();
   for (const asset of assets) {
     const doc = await assetDoc(asset.id);
-    if (!doc.costCenter || doc.purchaseDate === undefined || doc.purchaseDate < range.start || doc.purchaseDate >= range.end) continue;
+    if (!doc.costCenter) continue;
+    allTimeSpend.set(doc.costCenter, (allTimeSpend.get(doc.costCenter) ?? 0) + (doc.purchaseCostMinor ?? 0));
+    if (doc.purchaseDate === undefined || doc.purchaseDate < range.start || doc.purchaseDate >= range.end) continue;
     spend.set(doc.costCenter, (spend.get(doc.costCenter) ?? 0) + (doc.purchaseCostMinor ?? 0));
   }
-  for (const [index, [costCenter, actual]] of [...spend.entries()].sort().entries()) {
+  const budgetCenters = spend.size > 0 ? spend : allTimeSpend;
+  for (const [index, [costCenter, actual]] of [...budgetCenters.entries()].sort().entries()) {
     // Most centers have headroom; one runs over, so the page shows both.
     const factor = index === 1 ? 0.85 : 1.1 + rand() * 0.4;
     await ctx.db.insert("costCenterBudgets", {

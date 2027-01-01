@@ -935,11 +935,27 @@ export const create = mutation({
     const tenantId = access.company._id;
     const modules = await loadModules(ctx, tenantId);
 
+    const now = Date.now();
     let readBy: string | undefined;
     if (args.generateWithAi) {
       const ai = await resolveAiFor(ctx, tenantId, "monthlyExecutiveSummary");
       if (!ai.enabled) {
         throw itamError("FORBIDDEN", ai.reason);
+      }
+      const recentRuns = await ctx.db
+        .query("monthlyExecutiveSummaries")
+        .withIndex("by_company_created", (q) => q.eq("tenantId", tenantId))
+        .order("desc")
+        .take(5);
+      const runningMatch = recentRuns.find(
+        (r) =>
+          r.status === "running" &&
+          now - r.updatedAt < STALE_RUN_MS &&
+          r.ownerUserId === access.user._id &&
+          r.period === args.period.trim(),
+      );
+      if (runningMatch) {
+        return { summaryId: runningMatch._id };
       }
       const limitMessage = "Too many executive summary drafts in a short time. Wait a minute and try again.";
       const limit = await consumeRateLimits(
@@ -956,7 +972,6 @@ export const create = mutation({
       readBy = `${ai.call.provider}:${ai.call.model}`;
     }
 
-    const now = Date.now();
     const built = await buildMonthlySnapshot(ctx, {
       company: access.company,
       modules,

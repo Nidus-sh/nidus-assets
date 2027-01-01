@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { ChevronLeft, ChevronRight, FileDown, Plus, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { TimeTable } from "~/components/entry-tables";
 import { PageSkeleton } from "~/components/loading";
 import { Page, PageHeader, StatGrid, StatTile, Toolbar } from "~/components/page-kit";
@@ -159,22 +160,28 @@ function Timesheet() {
           </DialogHeader>
           {editing ? <TimeEntryForm key={editing.entryId ?? editing.day} initial={editing} onDone={() => setEditing(null)} /> : null}
           {editingEntry?.editable ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className="self-start text-destructive"
-              onClick={() =>
-                void remove({ entryId: editingEntry.id as Id<"timeEntries"> })
-                  .then(() => {
-                    toast.success("Entry deleted.");
-                    setEditing(null);
-                  })
-                  .catch((error: unknown) => toast.error(readConvexError(error, "Could not delete the entry.")))
+            <ConfirmDialog
+              destructive
+              title="Delete time entry?"
+              description="This permanently removes the logged time entry."
+              confirmLabel="Delete entry"
+              trigger={
+                <Button type="button" variant="ghost" className="self-start text-destructive">
+                  <Trash2 />
+                  Delete entry
+                </Button>
               }
-            >
-              <Trash2 />
-              Delete entry
-            </Button>
+              onConfirm={async () => {
+                try {
+                  await remove({ entryId: editingEntry.id as Id<"timeEntries"> });
+                  toast.success("Entry deleted.");
+                  setEditing(null);
+                } catch (error) {
+                  toast.error(readConvexError(error, "Could not delete the entry."));
+                  return false;
+                }
+              }}
+            />
           ) : null}
         </DialogContent>
       </Dialog>

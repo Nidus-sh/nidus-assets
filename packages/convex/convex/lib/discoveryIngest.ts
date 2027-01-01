@@ -116,6 +116,7 @@ async function upsertDevice(
       manufacturer: peer.manufacturer ?? null,
       model: peer.model ?? null,
     })),
+    source,
   );
   const assetFlags = matches.length === 1 ? assetFieldFlags(device, matches[0] ?? null) : [];
   const classified = classifyOpenCandidate({
@@ -177,7 +178,7 @@ async function upsertDevice(
   }
 
   if (!locked) {
-    await refreshPeerFlags(ctx, peers, device);
+    await refreshPeerFlags(ctx, peers, device, source);
   }
 
   return {
@@ -245,6 +246,7 @@ async function refreshPeerFlags(
   ctx: MutationCtx,
   peers: Array<Doc<"discoveryCandidates">>,
   device: NormalizedDevice,
+  source: DiscoveryProvider,
 ) {
   for (const peer of peers) {
     if (peer.status === "approved" || peer.status === "ignored") {
@@ -260,7 +262,18 @@ async function refreshPeerFlags(
       operatingSystem: null,
       userPrincipalName: null,
     };
-    const disagree = disagreementFlags(peerDevice, [{ ...device, source: "intune" }]);
+    const otherPeers = [
+      { ...device, source },
+      ...peers
+        .filter((other) => other._id !== peer._id)
+        .map((other) => ({
+          source: other.source,
+          name: other.displayName ?? "Unnamed device",
+          manufacturer: other.manufacturer ?? null,
+          model: other.model ?? null,
+        })),
+    ];
+    const disagree = disagreementFlags(peerDevice, otherPeers, peer.source);
     const nextFlags = [
       ...peer.conflictFlags.filter((flag) => !flag.startsWith("disagree:") && flag !== "precedence:intune"),
       ...disagree,

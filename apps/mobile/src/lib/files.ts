@@ -32,10 +32,16 @@ export async function preparePhoto(
   const quality = options?.quality ?? 0.72;
   const longest = Math.max(width ?? 0, height ?? 0);
   const context = ImageManipulator.manipulate(uri);
-  if (longest > maxEdge) {
-    context.resize(width && height && width >= height ? { width: maxEdge } : { height: maxEdge });
+  let image: Awaited<ReturnType<typeof context.renderAsync>> | null = null;
+  try {
+    if (longest > maxEdge) {
+      context.resize(width && height && width >= height ? { width: maxEdge } : { height: maxEdge });
+    }
+    image = await context.renderAsync();
+    const saved = await image.saveAsync({ compress: quality, format: SaveFormat.JPEG });
+    return saved.uri;
+  } finally {
+    image?.release();
+    context.release();
   }
-  const image = await context.renderAsync();
-  const saved = await image.saveAsync({ compress: quality, format: SaveFormat.JPEG });
-  return saved.uri;
 }

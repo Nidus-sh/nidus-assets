@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { Check, FileText, Pencil, Send, Trash2, Undo2, Wallet, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { FilePicker } from "~/components/file-picker";
 import { PageSkeleton } from "~/components/loading";
 import { DetailList, Page, PageHeader, Section, formatDate } from "~/components/page-kit";
@@ -103,22 +104,27 @@ function TripDetail() {
               </Button>
             ) : null}
             {can.edit ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Delete trip"
-                onClick={() =>
-                  void remove({ tripId })
-                    .then(() => {
-                      toast.success("Trip deleted.");
-                      void navigate({ to: "/mileage" });
-                    })
-                    .catch((error: unknown) => toast.error(readConvexError(error, "Could not delete the trip.")))
+              <ConfirmDialog
+                destructive
+                title="Delete this trip?"
+                description="This permanently deletes the trip and any attached receipts or photos."
+                confirmLabel="Delete trip"
+                trigger={
+                  <Button type="button" variant="ghost" size="icon" aria-label="Delete trip">
+                    <Trash2 />
+                  </Button>
                 }
-              >
-                <Trash2 />
-              </Button>
+                onConfirm={async () => {
+                  try {
+                    await remove({ tripId });
+                    toast.success("Trip deleted.");
+                    void navigate({ to: "/mileage" });
+                  } catch (error) {
+                    toast.error(readConvexError(error, "Could not delete the trip."));
+                    return false;
+                  }
+                }}
+              />
             ) : null}
           </>
         }

@@ -9,6 +9,7 @@ import {
   useQueries,
 } from "convex/react";
 import { type FunctionArgs, type FunctionReference, type FunctionReturnType, getFunctionName } from "convex/server";
+import { useIsFocused } from "expo-router";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Alert, AppState } from "react-native";
 import { isCancelled } from "./safety";
@@ -38,6 +39,21 @@ function subscribeAppForeground(listener: () => void) {
 /** True unless the OS moved the app to the background (pauses live WebSocket churn while screen-locked). */
 export function useAppForeground() {
   return useSyncExternalStore(subscribeAppForeground, () => isForeground, () => true);
+}
+
+/**
+ * True when the app is in the foreground AND this navigation screen is focused.
+ * Falls back to `true` for components mounted outside a route screen (e.g. root providers).
+ */
+export function useScreenSubscribed() {
+  const foreground = useAppForeground();
+  let focused = true;
+  try {
+    focused = useIsFocused();
+  } catch {
+    focused = true;
+  }
+  return foreground && focused;
 }
 
 /** Debounces a fast-changing search or override value before triggering Convex queries. */
@@ -99,8 +115,8 @@ export function errorMessage(error: unknown): string {
  * permission is missing).
  */
 export function useLive<Q extends AnyQuery>(query: Q, args: FunctionArgs<Q> | "skip"): Live<FunctionReturnType<Q>> {
-  const foreground = useAppForeground();
-  const effectiveArgs = foreground ? args : "skip";
+  const subscribed = useScreenSubscribed();
+  const effectiveArgs = subscribed ? args : "skip";
   // `api.x.y` is a new proxy on every access, so key the memo by the function's name.
   const name = getFunctionName(query);
   const key = args === "skip" ? "skip" : JSON.stringify(args);
@@ -129,8 +145,8 @@ export function useLivePage<Query extends PaginatedQueryReference>(
   args: PaginatedQueryArgs<Query> | "skip",
   options: { initialNumItems: number },
 ): UsePaginatedQueryReturnType<Query> {
-  const foreground = useAppForeground();
-  const effectiveArgs = foreground ? args : "skip";
+  const subscribed = useScreenSubscribed();
+  const effectiveArgs = subscribed ? args : "skip";
   const name = getFunctionName(query);
   const cacheKey = args === "skip" ? null : `${name}:${JSON.stringify(args)}:${options.initialNumItems}`;
   const page = usePaginatedQuery(query, effectiveArgs, options);

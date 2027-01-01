@@ -152,13 +152,14 @@ export const search = query({
         }
       }
     }
+    const searchLimit = access.scope.all && !status ? LIST_CAP + 1 : LIST_CAP * 4;
     const searched = await ctx.db
       .query("assets")
       .withSearchIndex("search_text", (q) => {
         const searchedQuery = q.search("searchText", term).eq("tenantId", access.company._id);
         return args.includeArchived ? searchedQuery : searchedQuery.eq("isArchived", false);
       })
-      .take(LIST_CAP);
+      .take(searchLimit);
     for (const asset of searched) {
       found.set(asset._id, asset);
     }

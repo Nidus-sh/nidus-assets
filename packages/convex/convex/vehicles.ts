@@ -3,7 +3,7 @@
  * reading (trips move it forward) and an optional service interval by
  * distance or months. A daily cron sends one reminder when service is due.
  */
-import { isDay, NOTES_MAX, roundDistance, vehicleServiceDue } from "@itam/shared";
+import { DEMO_COMPANY_SLUG, isDay, NOTES_MAX, roundDistance, vehicleServiceDue } from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -314,7 +314,13 @@ export const remindService = internalMutation({
       if (!due.due) continue;
       let on = companyOn.get(vehicle.tenantId);
       if (on === undefined) {
-        on = hasFeature(await loadModules(ctx, vehicle.tenantId), "vehicles");
+        const company = await ctx.db.get(vehicle.tenantId);
+        on = Boolean(
+          company &&
+            company.status === "active" &&
+            company.slug !== DEMO_COMPANY_SLUG &&
+            hasFeature(await loadModules(ctx, vehicle.tenantId), "vehicles"),
+        );
         companyOn.set(vehicle.tenantId, on);
       }
       if (!on) continue;

@@ -16,7 +16,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Camera, ChevronRight, Plus, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useMyAccess } from "~/components/access-gate";
 import { LocationPicker } from "~/components/catalog-pickers";
@@ -51,7 +51,10 @@ import { Textarea } from "~/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { useFeature } from "~/lib/features";
 import { useDebounced } from "~/lib/use-debounced";
-import { CameraScanner } from "./scan";
+
+const CameraScanner = lazy(() =>
+  import("./scan").then((module) => ({ default: module.CameraScanner })),
+);
 
 export const Route = createFileRoute("/_app/purchase-orders")({
   validateSearch: (s: Record<string, unknown>): { order?: string } => (typeof s.order === "string" ? { order: s.order } : {}),
@@ -657,11 +660,13 @@ function Devices({
         {scan ? "Stop scanning" : "Scan serials"}
       </Button>
       {scan ? (
-        <CameraScanner
-          onCode={(code) =>
-            setLines((prev) => prev.map((line, i) => (i === index ? { ...line, serials: [...line.serials, code] } : line)))
-          }
-        />
+        <Suspense fallback={<p className="text-sm text-muted-foreground">Loading camera scanner…</p>}>
+          <CameraScanner
+            onCode={(code) =>
+              setLines((prev) => prev.map((line, i) => (i === index ? { ...line, serials: [...line.serials, code] } : line)))
+            }
+          />
+        </Suspense>
       ) : null}
       {category?.fields
         .filter((field) => !field.isArchived)

@@ -15,7 +15,7 @@ import {
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { ExternalLink, Link2, MoreHorizontal, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
@@ -78,6 +78,34 @@ function SupportPage() {
   const loadSample = useMutation(api.support.loadSample);
   const [loadingSample, setLoadingSample] = useState(false);
 
+  const openReviews = useMemo(
+    () => (overview?.reviews ?? []).filter((review) => review.status === "open"),
+    [overview?.reviews],
+  );
+  const decided = useMemo(
+    () => (overview?.reviews ?? []).filter((review) => review.status !== "open"),
+    [overview?.reviews],
+  );
+  const unmatched = useMemo(
+    () => (overview?.tickets ?? []).filter((ticket) => ticket.itam.links.length === 0),
+    [overview?.tickets],
+  );
+  const tickets = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return (overview?.tickets ?? [])
+      .filter((ticket) => !unmatchedOnly || ticket.itam.links.length === 0)
+      .filter((ticket) => !providerFilter || ticket.provider === providerFilter)
+      .filter((ticket) => !classification || ticket.itam.classification === classification)
+      .filter(
+        (ticket) =>
+          !term ||
+          ticket.external.subject.toLowerCase().includes(term) ||
+          ticket.external.ticketId.toLowerCase().includes(term) ||
+          ticket.providerLabel.toLowerCase().includes(term) ||
+          ticket.itam.links.some((link) => link.assetTag.toLowerCase().includes(term)),
+      );
+  }, [classification, overview?.tickets, providerFilter, search, unmatchedOnly]);
+
   if (access === undefined || (allowed && overview === undefined)) {
     return <PageSkeleton variant="list" label="Loading support…" />;
   }
@@ -100,23 +128,6 @@ function SupportPage() {
       .catch((error: unknown) => toast.error(readConvexError(error, "Sample tickets were rejected.")))
       .finally(() => setLoadingSample(false));
   };
-
-  const openReviews = overview.reviews.filter((review) => review.status === "open");
-  const decided = overview.reviews.filter((review) => review.status !== "open");
-  const unmatched = overview.tickets.filter((ticket) => ticket.itam.links.length === 0);
-  const term = search.trim().toLowerCase();
-  const tickets = overview.tickets
-    .filter((ticket) => !unmatchedOnly || ticket.itam.links.length === 0)
-    .filter((ticket) => !providerFilter || ticket.provider === providerFilter)
-    .filter((ticket) => !classification || ticket.itam.classification === classification)
-    .filter(
-      (ticket) =>
-        !term ||
-        ticket.external.subject.toLowerCase().includes(term) ||
-        ticket.external.ticketId.toLowerCase().includes(term) ||
-        ticket.providerLabel.toLowerCase().includes(term) ||
-        ticket.itam.links.some((link) => link.assetTag.toLowerCase().includes(term)),
-    );
 
   return (
     <Page>

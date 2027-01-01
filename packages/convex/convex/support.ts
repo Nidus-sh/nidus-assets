@@ -589,13 +589,15 @@ export const overview = query({
     const scope = await loadLocationScope(ctx, access);
     const now = Date.now();
     const liveOf = memoLive(ctx, access.company._id, now);
+    const ticketScanLimit = args.provider || !scope.all ? LIST_CAP * 4 : LIST_CAP + 1;
     const rows = await ctx.db
       .query("tickets")
       .withIndex("by_company_and_opened", (q) => q.eq("tenantId", access.company._id))
       .order("desc")
-      .take(LIST_CAP + 1);
+      .take(ticketScanLimit);
     const tickets = [];
-    for (const row of rows.slice(0, LIST_CAP)) {
+    for (const row of rows) {
+      if (tickets.length >= LIST_CAP) break;
       if (args.provider && normalizeTicketingProvider(row.provider) !== args.provider) {
         continue;
       }
@@ -603,15 +605,19 @@ export const overview = query({
       if (presented) tickets.push(presented);
     }
     const reviews = [];
+    const reviewScanLimit = scope.all ? LIST_CAP : LIST_CAP * 3;
     for (const status of ["open", "replacement_recommended", "dismissed"] as const) {
       const found = await ctx.db
         .query("reliabilityReviews")
         .withIndex("by_company_and_status", (q) => q.eq("tenantId", access.company._id).eq("status", status))
-        .take(LIST_CAP);
+        .take(reviewScanLimit);
+      let countForStatus = 0;
       for (const review of found) {
+        if (countForStatus >= LIST_CAP) break;
         const presented = await presentReview(ctx, review, now, scope, liveOf);
         if (presented) {
           reviews.push(presented);
+          countForStatus += 1;
         }
       }
     }

@@ -165,8 +165,10 @@ function SignIn() {
     run(async () => {
       if (slug.length < 2) return;
       await AsyncStorage.setItem(LAST_COMPANY_KEY, slug);
-      const options = await convex.query(api.companyUsers.signInOptions, { slug });
-      const preview = await convex.query(api.tenants.previewBySlug, { slug }).catch(() => null);
+      const [options, preview] = await Promise.all([
+        convex.query(api.companyUsers.signInOptions, { slug }),
+        convex.query(api.tenants.previewBySlug, { slug }).catch(() => null),
+      ]);
       setBrandName(preview?.brandName ?? null);
       const usesMicrosoft = options.found && options.microsoftEnabled && options.ssoConfigured;
       if (usesMicrosoft) {

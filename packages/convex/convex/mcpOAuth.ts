@@ -852,6 +852,33 @@ export const pruneExpired = internalMutation({
       await ctx.db.delete(row._id);
       deleted++;
     }
+    // Also prune stale OAuth sign-in states (>24h), rate-limit attempt windows (>7d), and unused DCR clients (>90d).
+    const dayAgo = now - 24 * 60 * 60_000;
+    const states = await ctx.db.query("signInStates").take(200);
+    for (const state of states) {
+      if (state.createdAt < dayAgo) {
+        await ctx.db.delete(state._id);
+        deleted++;
+      }
+    }
+    const weekAgo = now - 7 * 24 * 60 * 60_000;
+    const windows = await ctx.db.query("authAttemptWindows").take(200);
+    for (const win of windows) {
+      if (win.updatedAt < weekAgo) {
+        await ctx.db.delete(win._id);
+        deleted++;
+      }
+    }
+    const ninetyDaysAgo = now - 90 * 24 * 60 * 60_000;
+    const oldClients = await ctx.db
+      .query("mcpOAuthClients")
+      .withIndex("by_created", (q) => q.lt("createdAt", ninetyDaysAgo))
+      .take(100);
+    for (const client of oldClients) {
+      if (client.refreshedAt && client.refreshedAt >= ninetyDaysAgo) continue;
+      await ctx.db.delete(client._id);
+      deleted++;
+    }
     return { deleted };
   },
 });

@@ -216,6 +216,7 @@ function CustomFields({ category, fields }: { category: Category; fields: Catego
   const [fieldType, setFieldType] = useState<(typeof FIELD_TYPES)[number]>("text");
   const [choices, setChoices] = useState("");
   const [required, setRequired] = useState(false);
+  const [busy, setBusy] = useState(false);
   return (
     <>
       <section className="flex flex-col gap-3">
@@ -248,6 +249,8 @@ function CustomFields({ category, fields }: { category: Category; fields: Catego
             className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2"
             onSubmit={(event) => {
               event.preventDefault();
+              if (busy) return;
+              setBusy(true);
               void createField({
                 categoryId: category.id,
                 key,
@@ -264,7 +267,8 @@ function CustomFields({ category, fields }: { category: Category; fields: Catego
                   setChoices("");
                   toast.success("Field added");
                 })
-                .catch((error: unknown) => toast.error(readConvexError(error, "Could not add the field.")));
+                .catch((error: unknown) => toast.error(readConvexError(error, "Could not add the field.")))
+                .finally(() => setBusy(false));
             }}
           >
             <Field>
@@ -294,7 +298,9 @@ function CustomFields({ category, fields }: { category: Category; fields: Catego
               <CheckField id="field-required" label="Required" checked={required} onCheckedChange={setRequired} />
             </div>
             <div className="flex justify-end sm:col-span-2">
-              <Button type="submit">Add field</Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? "Adding…" : "Add field"}
+              </Button>
             </div>
           </form>
         </section>
