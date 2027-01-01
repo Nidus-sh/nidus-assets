@@ -1,10 +1,11 @@
 import { api } from "@itam/convex/api";
-import { Text } from "@expo/ui";
-import { Stack, useRouter } from "expo-router";
-import { BillingBanner } from "~/components/billing-banner";
+import { Switch, Text } from "@expo/ui";
+import { type Href, Stack, useRouter } from "expo-router";
+import { useState } from "react";
+import { BillingBanner, WideBillingBanner } from "~/components/billing-banner";
 import { HeaderAccountButton, HeaderScanButton } from "~/components/header";
-import { FormScreen, Loading, NavRow, Note, Section, SectionFooter } from "~/components/ui";
-import { useLive } from "~/lib/data";
+import { ActionRow, FormScreen, InfoRow, Loading, NavRow, Note, Section, SectionFooter } from "~/components/ui";
+import { useLive, useMutation } from "~/lib/data";
 import { formatDay, formatMoney, relativeTime, whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
@@ -23,6 +24,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const trips = useTrips();
   const allowed = access?.status === "allowed";
+  const [customizingCards, setCustomizingCards] = useState(false);
 
   const board = useLive(api.reporting.dashboard, allowed ? {} : "skip");
   const acks = useLive(api.custody.pendingAcknowledgments, allowed && can("acknowledgments.respond") ? {} : "skip");
@@ -30,12 +32,36 @@ export default function HomeScreen() {
   const tasks = useLive(api.projects.myTasks, allowed && has("projects") && has("projectTasks") ? {} : "skip");
   const waiting = useLive(api.approvals.waiting, allowed && has("approvals") ? {} : "skip");
   const overBudget = useLive(api.projects.overBudget, allowed && has("projects") && can("projects.read") ? {} : "skip");
+  const onboarding = useLive(api.onboarding.checklist, allowed && can("admin.access") ? {} : "skip");
+  const askStatus = useLive(
+    api.askData.status,
+    allowed && (can("assets.read") || can("inventory.read") || can("projects.read")) ? {} : "skip",
+  );
+  const dismissOnboarding = useMutation(api.onboarding.dismiss);
+  const saveDashboardLayout = useMutation(api.reporting.setDashboardLayout);
 
   const kpis = board.data?.assetKpis;
+  const financial = board.data?.financial;
+  const reliability = board.data?.reliability;
+  const availableCards = (board.data?.cards ?? []).filter((card) => card.available);
   const todo = (board.data?.tasks ?? []).filter((task) => task.count > 0);
   const upcomingHandoffs = board.data?.upcomingHandoffs?.items ?? [];
   const unread = board.data?.alertSummary?.unread ?? 0;
   const openIntegrations = (board.data?.integrations ?? []).filter((item) => item.enabled && item.configured);
+
+  const onboardingRows: { key: "location" | "category" | "asset" | "teammate"; title: string; href: Href }[] = [
+    { key: "location", title: "Add your first location", href: routes.locations },
+    { key: "category", title: "Set up categories from a template", href: routes.categoryTemplates },
+    { key: "asset", title: "Add an asset", href: routes.newAsset() },
+    { key: "teammate", title: "Invite a teammate", href: routes.adminPage("users") },
+  ];
+
+  function toggleCard(cardKey: string, visible: boolean) {
+    const currentHidden = new Set((board.data?.cards ?? []).filter((c) => c.hidden).map((c) => c.key));
+    if (visible) currentHidden.delete(cardKey as never);
+    else currentHidden.add(cardKey as never);
+    void saveDashboardLayout({ hiddenCardKeys: [...currentHidden] }).catch(() => undefined);
+  }
   const integrationHref = (provider: string) =>
     isTicketingProvider(provider)
       ? can("support.read")
@@ -50,6 +76,10 @@ export default function HomeScreen() {
   const wide = useWide();
   const sidebarShown = wide?.sidebarPinned ?? false;
   const recents = useRecents();
+  const locationScoped = Boolean(access && "locationScope" in access && access.locationScope);
+  const showReports = can("reports.read") && !locationScoped;
+  const showExports = has("exports") && !locationScoped && (can("assets.read") || can("inventory.read") || can("support.read"));
+  const showImports = has("imports") && (can("assets.write") || can("inventory.write"));
 
   return (
     <>
@@ -84,6 +114,7 @@ export default function HomeScreen() {
             ) : undefined
           }
         >
+          <WideBillingBanner />
           {session.accessError ? (
             <DashboardCard title="Access" icon="warning" tint={theme.warning}>
               <DashboardRow title={session.accessError} />
@@ -92,6 +123,27 @@ export default function HomeScreen() {
           {access && !allowed ? (
             <DashboardCard title={access.status === "pending" ? "Checking your access" : "No access yet"} icon="lock">
               <DashboardRow title="Ask your Nidus administrator to give you a role." />
+            </DashboardCard>
+          ) : null}
+          {onboarding.data ? (
+            <DashboardCard title="Getting started" icon="checklist">
+              {onboardingRows.map((step) => {
+                const done = onboarding.data?.steps.find((s) => s.key === step.key)?.done ?? false;
+                return (
+                  <DashboardRow
+                    key={step.key}
+                    icon={done ? "checkCircle" : "checkCircleOutline"}
+                    title={step.title}
+                    value={done ? "Done" : "Open"}
+                    onPress={() => router.push(step.href)}
+                  />
+                );
+              })}
+              <DashboardRow
+                title="Dismiss checklist"
+                icon="close"
+                onPress={() => void dismissOnboarding({}).catch(() => undefined)}
+              />
             </DashboardCard>
           ) : null}
           {acks.data && acks.data.acknowledgments.length > 0 ? (
@@ -141,6 +193,63 @@ export default function HomeScreen() {
               ))}
             </DashboardCard>
           ) : null}
+          {waiting.data && waiting.data.count > 0 ? (
+            <DashboardCard title="Waiting for your approval" icon="checklist" count={waiting.data.count}>
+              <DashboardRow
+                title="Review submitted trips, time, and requests"
+                value={`${whole(waiting.data.count)}${waiting.data.count >= 100 ? "+" : ""}`}
+                onPress={() => router.push(routes.approvals)}
+              />
+            </DashboardCard>
+          ) : null}
+          {overBudget.data && overBudget.data.projects.length > 0 ? (
+            <DashboardCard title="Projects over budget" icon="warning" tint={theme.warning} count={overBudget.data.projects.length}>
+              {overBudget.data.projects.slice(0, 8).map((project) => (
+                <DashboardRow
+                  key={project.id}
+                  title={project.name}
+                  value={`${formatMoney(project.spentMinor, project.currency)} of ${formatMoney(project.budgetMinor, project.currency)}`}
+                  onPress={() => router.push(routes.project(project.id))}
+                />
+              ))}
+            </DashboardCard>
+          ) : null}
+          {financial && (financial.currencies.length > 0 || financial.warrantyExpiring30 > 0) ? (
+            <DashboardCard title="Book value & warranty" icon="money">
+              {financial.currencies.map((bucket) => (
+                <DashboardRow
+                  key={bucket.currency}
+                  title={`Book value (${bucket.currency})`}
+                  subtitle={`${whole(bucket.assetCount)} owned · cost ${formatMoney(bucket.costMinor, bucket.currency)}`}
+                  value={formatMoney(bucket.bookValueMinor, bucket.currency)}
+                  onPress={showReports ? () => router.push(routes.reports) : undefined}
+                />
+              ))}
+              {financial.warrantyExpiring30 > 0 ? (
+                <DashboardRow
+                  title="Warranties expiring in 30 days"
+                  value={whole(financial.warrantyExpiring30)}
+                  onPress={showReports ? () => router.push(routes.reports) : undefined}
+                />
+              ) : null}
+            </DashboardCard>
+          ) : null}
+          {reliability && (reliability.openReviews > 0 || reliability.replacementRecommended > 0) ? (
+            <DashboardCard title="Reliability" icon="support">
+              <DashboardRow
+                title="Open 5-in-90 reviews"
+                value={whole(reliability.openReviews)}
+                onPress={can("support.read") ? () => router.push(routes.support) : undefined}
+              />
+              {reliability.replacementRecommended > 0 ? (
+                <DashboardRow
+                  title="Replacement recommended"
+                  value={whole(reliability.replacementRecommended)}
+                  onPress={can("support.read") ? () => router.push(routes.support) : undefined}
+                />
+              ) : null}
+            </DashboardCard>
+          ) : null}
           {mine.data && mine.data.assignments.length > 0 ? (
             <DashboardCard title="Assigned to you" icon="personSquare" count={mine.data.assignments.length}>
               {mine.data.assignments.slice(0, 8).map((item) => (
@@ -180,7 +289,16 @@ export default function HomeScreen() {
           ) : null}
           <DashboardCard title="Quick actions" icon="bolt">
             <DashboardRow title="My equipment" icon="personSquare" onPress={() => router.push(routes.myEquipment)} />
+            {askStatus.data?.enabled ? (
+              <DashboardRow title="Ask GUS" icon="sparkles" onPress={() => router.push(routes.ask)} />
+            ) : null}
             <DashboardRow title="Scan a label" icon="scan" onPress={() => router.push(routes.scan)} />
+            {has("approvals") ? (
+              <DashboardRow title="Approvals" icon="checkCircleOutline" value={waiting.data && waiting.data.count > 0 ? whole(waiting.data.count) : undefined} onPress={() => router.push(routes.approvals)} />
+            ) : null}
+            {has("loaners") && can("assets.write") ? (
+              <DashboardRow title="Loaner desk" icon="hand" onPress={() => router.push(routes.loanerDesk())} />
+            ) : null}
             {can("notifications.read") ? (
               <DashboardRow title="Inbox" icon="inbox" value={unread > 0 ? whole(unread) : undefined} onPress={() => router.push(routes.inbox)} />
             ) : null}
@@ -190,7 +308,27 @@ export default function HomeScreen() {
             {can("discovery.read") ? (
               <DashboardRow title="Review discovered devices" icon="discovery" onPress={() => router.push(routes.discovery())} />
             ) : null}
+            {availableCards.length > 0 ? (
+              <DashboardRow
+                title={customizingCards ? "Done customizing dashboard" : "Customize dashboard cards"}
+                icon="tune"
+                onPress={() => setCustomizingCards((v) => !v)}
+              />
+            ) : null}
           </DashboardCard>
+          {customizingCards && availableCards.length > 0 ? (
+            <DashboardCard title="Dashboard cards" icon="tune">
+              {availableCards.map((card) => (
+                <DashboardRow
+                  key={card.key}
+                  icon={card.hidden ? "eyeOff" : "eye"}
+                  title={card.label}
+                  value={card.hidden ? "Hidden" : "Shown"}
+                  onPress={() => toggleCard(card.key, card.hidden)}
+                />
+              ))}
+            </DashboardCard>
+          ) : null}
         </WideDashboard>
         )
       ) : (
@@ -213,6 +351,24 @@ export default function HomeScreen() {
             <SectionFooter>
               <Note tone="danger">{`Some of your dashboard did not load. ${board.error}`}</Note>
             </SectionFooter>
+          </Section>
+        ) : null}
+
+        {onboarding.data ? (
+          <Section title="Getting started">
+            {onboardingRows.map((step) => {
+              const done = onboarding.data?.steps.find((s) => s.key === step.key)?.done ?? false;
+              return (
+                <NavRow
+                  key={step.key}
+                  icon={done ? "checkCircle" : "checkCircleOutline"}
+                  title={step.title}
+                  value={done ? "Done" : undefined}
+                  onPress={() => router.push(step.href)}
+                />
+              );
+            })}
+            <ActionRow label="Dismiss checklist" onPress={() => void dismissOnboarding({}).catch(() => undefined)} />
           </Section>
         ) : null}
 
@@ -288,9 +444,10 @@ export default function HomeScreen() {
         {waiting.data && waiting.data.count > 0 ? (
           <Section title="Waiting for your approval">
             <NavRow
-              title="Trips and time submitted"
+              icon="checkCircleOutline"
+              title="Review submitted trips, time, and requests"
               value={`${whole(waiting.data.count)}${waiting.data.count >= 100 ? "+" : ""}`}
-              onPress={() => router.push(routes.mileage)}
+              onPress={() => router.push(routes.approvals)}
             />
           </Section>
         ) : null}
@@ -305,6 +462,45 @@ export default function HomeScreen() {
                 onPress={() => router.push(routes.project(project.id))}
               />
             ))}
+          </Section>
+        ) : null}
+
+        {financial && (financial.currencies.length > 0 || financial.warrantyExpiring30 > 0) ? (
+          <Section title="Book value & warranty">
+            {financial.currencies.map((bucket) => (
+              <InfoRow
+                key={bucket.currency}
+                label={`Book value (${bucket.currency})`}
+                value={formatMoney(bucket.bookValueMinor, bucket.currency)}
+              />
+            ))}
+            {financial.warrantyExpiring30 > 0 ? (
+              <NavRow
+                icon="clock"
+                title="Warranties expiring in 30 days"
+                value={whole(financial.warrantyExpiring30)}
+                onPress={showReports ? () => router.push(routes.reports) : undefined}
+              />
+            ) : null}
+          </Section>
+        ) : null}
+
+        {reliability && (reliability.openReviews > 0 || reliability.replacementRecommended > 0) ? (
+          <Section title="Reliability">
+            <NavRow
+              icon="support"
+              title="Open 5-in-90 reviews"
+              value={whole(reliability.openReviews)}
+              onPress={can("support.read") ? () => router.push(routes.support) : undefined}
+            />
+            {reliability.replacementRecommended > 0 ? (
+              <NavRow
+                icon="warning"
+                title="Replacement recommended"
+                value={whole(reliability.replacementRecommended)}
+                onPress={can("support.read") ? () => router.push(routes.support) : undefined}
+              />
+            ) : null}
           </Section>
         ) : null}
 
@@ -335,8 +531,26 @@ export default function HomeScreen() {
 
         <Section title="Work">
           <NavRow icon="personSquare" title="My equipment" onPress={() => router.push(routes.myEquipment)} />
+          {askStatus.data?.enabled ? <NavRow icon="sparkles" title="GUS" onPress={() => router.push(routes.ask)} /> : null}
+          {has("approvals") ? (
+            <NavRow
+              icon="checkCircleOutline"
+              title="Approvals"
+              value={waiting.data && waiting.data.count > 0 ? whole(waiting.data.count) : undefined}
+              onPress={() => router.push(routes.approvals)}
+            />
+          ) : null}
           {can("notifications.read") ? (
             <NavRow icon="inbox" title="Inbox" value={unread > 0 ? whole(unread) : undefined} onPress={() => router.push(routes.inbox)} />
+          ) : null}
+          {has("loaners") && can("assets.read") ? (
+            <NavRow icon="hand" title="Loaners" onPress={() => router.push(routes.loaners)} />
+          ) : null}
+          {has("maintenance") && can("assets.read") ? (
+            <NavRow icon="repair" title="Repairs" onPress={() => router.push(routes.repairs)} />
+          ) : null}
+          {has("lifecycle") && can("people.read") ? (
+            <NavRow icon="checklist" title="Onboarding & offboarding" onPress={() => router.push(routes.lifecycle)} />
           ) : null}
           {can("inventory.write") || can("assets.write") ? (
             <NavRow icon="number" title="Count stock" onPress={() => router.push(routes.counts)} />
@@ -348,13 +562,14 @@ export default function HomeScreen() {
           ) : null}
         </Section>
 
-        {(has("projects") && can("projects.read")) || has("mileage") || has("timeLog") ? (
+        {(has("projects") && can("projects.read")) || has("mileage") || has("vehicles") || has("timeLog") ? (
           <Section title="Projects and field">
             {has("projects") && can("projects.read") ? <NavRow icon="folder" title="Projects" onPress={() => router.push(routes.projects)} /> : null}
             {has("mileage") ? <NavRow icon="car" title="Mileage" onPress={() => router.push(routes.mileage)} /> : null}
             {has("mileage") && !trips.active ? (
               <NavRow icon="location" title="Start a GPS trip" onPress={() => void trips.start()} />
             ) : null}
+            {has("vehicles") ? <NavRow icon="car" title="Vehicles" onPress={() => router.push(routes.vehicles)} /> : null}
             {has("timeLog") ? <NavRow icon="clock" title="Time" onPress={() => router.push(routes.time)} /> : null}
           </Section>
         ) : null}
@@ -363,21 +578,46 @@ export default function HomeScreen() {
           <Section title="Catalog">
             <NavRow icon="location" title="Locations" onPress={() => router.push(routes.locations)} />
             <NavRow icon="grid" title="Categories" onPress={() => router.push(routes.categories)} />
+            <NavRow icon="category" title="Category templates" onPress={() => router.push(routes.categoryTemplates)} />
+            {has("licenses") && can("assets.read") ? <NavRow icon="key" title="Software licenses" onPress={() => router.push(routes.licenses)} /> : null}
             {has("invoices") ? <NavRow icon="document" title="Invoices" onPress={() => router.push(routes.invoices)} /> : null}
             {has("contracts") && can("assets.read") ? <NavRow icon="document" title="Contracts" onPress={() => router.push(routes.contracts)} /> : null}
             <NavRow icon="checklist" title="Counts and discrepancies" onPress={() => router.push(routes.inventoryActivity)} />
           </Section>
         ) : null}
 
-        <Section title="Data">
-          {can("reports.read") ? <NavRow icon="chart" title="Reports" onPress={() => router.push(routes.reports)} /> : null}
-          {has("exports") && (can("assets.read") || can("inventory.read") || can("support.read")) ? (
-            <NavRow icon="download" title="Exports" onPress={() => router.push(routes.exports)} />
-          ) : null}
-          {has("imports") && (can("assets.write") || can("inventory.write")) ? (
-            <NavRow icon="upload" title="Import CSV" onPress={() => router.push(routes.imports)} />
-          ) : null}
+        {showReports || showExports || showImports ? (
+          <Section title="Data">
+            {showReports ? <NavRow icon="chart" title="Reports" onPress={() => router.push(routes.reports)} /> : null}
+            {showExports ? <NavRow icon="download" title="Exports" onPress={() => router.push(routes.exports)} /> : null}
+            {showImports ? <NavRow icon="upload" title="Import CSV" onPress={() => router.push(routes.imports)} /> : null}
+          </Section>
+        ) : null}
+
+        <Section title="Apps and support">
+          <NavRow icon="download" title="Get apps" onPress={() => router.push(routes.getApps)} />
+          <NavRow icon="bug" title="Bug reports" onPress={() => router.push(routes.bugReports)} />
         </Section>
+
+        {availableCards.length > 0 ? (
+          <Section title={customizingCards ? "Dashboard cards" : undefined}>
+            <ActionRow
+              icon="tune"
+              label={customizingCards ? "Done customizing dashboard" : "Customize dashboard cards"}
+              onPress={() => setCustomizingCards((v) => !v)}
+            />
+            {customizingCards
+              ? availableCards.map((card) => (
+                  <Switch
+                    key={card.key}
+                    label={card.label}
+                    value={!card.hidden}
+                    onValueChange={(on) => toggleCard(card.key, on)}
+                  />
+                ))
+              : null}
+          </Section>
+        ) : null}
 
         {can("admin.access") ? (
           <Section>

@@ -146,9 +146,26 @@ export function AskNidusProvider({
     }
   }, [sessionKey]);
 
+  const lastTriggerRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+  useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      const active = typeof document !== "undefined" ? document.activeElement : null;
+      lastTriggerRef.current = active instanceof HTMLElement ? active : null;
+    } else if (!open && wasOpenRef.current) {
+      const trigger = lastTriggerRef.current;
+      lastTriggerRef.current = null;
+      if (trigger && trigger.isConnected) {
+        requestAnimationFrame(() => trigger.focus());
+      }
+    }
+    wasOpenRef.current = open;
+  }, [open]);
+
   // Global keyboard shortcut: Cmd/Ctrl + J toggles GUS popover; Escape closes it.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.key.toLowerCase() === "j" && (event.metaKey || event.ctrlKey) && !event.altKey) {
         event.preventDefault();
         if (status?.enabled) {
@@ -160,6 +177,8 @@ export function AskNidusProvider({
           });
         }
       } else if (event.key === "Escape" && open) {
+        event.preventDefault();
+        event.stopPropagation();
         setOpen(false);
       }
     };
@@ -331,6 +350,7 @@ export function NidusAvatar({ size = "sm", className }: { size?: "xs" | "sm" | "
 function AskNidusPanel() {
   const ctx = useAskNidus();
   const [thinkingIdx, setThinkingIdx] = useState(0);
+  const [mobileViewport, setMobileViewport] = useState<{ top: number; height: number } | null>(null);
 
   useEffect(() => {
     if (!ctx?.busy) return;
@@ -339,6 +359,36 @@ function AskNidusPanel() {
     return () => window.clearInterval(timer);
   }, [ctx?.busy]);
 
+  useEffect(() => {
+    if (!ctx?.open || typeof window === "undefined") {
+      setMobileViewport(null);
+      return;
+    }
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const sync = () => {
+      if (window.innerWidth >= 768) {
+        setMobileViewport(null);
+        return;
+      }
+      const keyboardOpen = window.innerHeight - vv.height > 90;
+      if (!keyboardOpen) {
+        setMobileViewport(null);
+        return;
+      }
+      const topOffset = Math.max(8, Math.round(vv.offsetTop) + 8);
+      const availHeight = Math.max(220, Math.round(vv.height) - 16);
+      setMobileViewport({ top: topOffset, height: availHeight });
+    };
+    sync();
+    vv.addEventListener("resize", sync);
+    vv.addEventListener("scroll", sync);
+    return () => {
+      vv.removeEventListener("resize", sync);
+      vv.removeEventListener("scroll", sync);
+    };
+  }, [ctx?.open]);
+
   if (!ctx || !ctx.status?.enabled || !ctx.open) return null;
   const { setOpen, messages, busy, clear, status, recordPlanDecision } = ctx;
 
@@ -346,6 +396,7 @@ function AskNidusPanel() {
     <section
       role="dialog"
       aria-label="GUS chat"
+      style={mobileViewport ? { top: `${mobileViewport.top}px`, height: `${mobileViewport.height}px` } : undefined}
       className={cn(
         "fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-background shadow-2xl ring-1 ring-black/5 dark:ring-white/10",
         "top-[calc(var(--desktop-titlebar,0px)+3.5rem)] right-4 h-[min(700px,calc(100dvh-var(--desktop-titlebar,0px)-4.5rem))] w-[min(500px,calc(100vw-2rem))]",

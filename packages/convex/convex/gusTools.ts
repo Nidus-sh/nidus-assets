@@ -747,9 +747,12 @@ export const runRead = internalQuery({
         }
         if (locationFilter && !matchAskField(locInfo?.full ?? "", locationFilter, "location")) continue;
 
-        const holder = await holderLabel(ctx, tenantId, asset.assigneeId, asset.assigneePersonId, asset.assigneeLocationId);
-        const holderName = holder?.name ?? "";
-        if (holderFilter && !matchAskField(holderName, holderFilter, "holder")) continue;
+        let holderName = "";
+        if (holderFilter) {
+          const holder = await holderLabel(ctx, tenantId, asset.assigneeId, asset.assigneePersonId, asset.assigneeLocationId);
+          holderName = holder?.name ?? "";
+          if (!matchAskField(holderName, holderFilter, "holder")) continue;
+        }
 
         let linkedProjects = "";
         if (projectsOn && (projectFilter || q)) {
@@ -762,7 +765,10 @@ export const runRead = internalQuery({
             let label = projCache.get(link.projectId);
             if (label === undefined) {
               const p = await ctx.db.get(link.projectId);
-              label = p && p.tenantId === tenantId && !p.isArchived ? [p.name, p.code].filter(Boolean).join(" ") : "";
+              label =
+                p && p.tenantId === tenantId && !p.isArchived && projectInScope(scope, p)
+                  ? [p.name, p.code].filter(Boolean).join(" ")
+                  : "";
               projCache.set(link.projectId, label);
             }
             if (label) labels.push(label);
@@ -782,6 +788,11 @@ export const runRead = internalQuery({
           "assets",
         );
         if (!score) continue;
+
+        if (!holderFilter) {
+          const holder = await holderLabel(ctx, tenantId, asset.assigneeId, asset.assigneePersonId, asset.assigneeLocationId);
+          holderName = holder?.name ?? "";
+        }
 
         matched.push({
           score,
@@ -1709,6 +1720,9 @@ async function buildActionPreview(
         }
       }
     }
+    if (!scope.all && !locs.some((l) => scope.ids.has(l._id))) {
+      throw itamError("FORBIDDEN", "Add at least one of your locations to the project.");
+    }
     let owner: { userId?: Id<"users">; label: string } | null = null;
     if (optStr(args.owner)) {
       const resolved = await resolvePersonRef(ctx, tenantId, { query: optStr(args.owner) });
@@ -2407,6 +2421,9 @@ async function executeApprovedAction(
         throw itamError("NOT_FOUND", "Target location is no longer accessible.");
       }
       if (asset.isArchived) throw itamError("BAD_REQUEST", "Archived assets cannot be assigned.");
+      if (asset.status === "retired" || asset.status === "lost" || asset.status === "in_repair") {
+        throw itamError("BAD_REQUEST", `Assets marked ${asset.status.replace("_", " ")} cannot be assigned.`);
+      }
       if (asset.assigneeId || asset.assigneePersonId || asset.assigneeLocationId) {
         throw itamError("BAD_REQUEST", "Return the asset before assigning it again.");
       }
@@ -2425,6 +2442,17 @@ async function executeApprovedAction(
         ...(optStr(args.notes) ? { notes: optStr(args.notes)!.slice(0, 400) } : {}),
       });
       await ctx.db.patch(asset._id, { assigneeLocationId: loc._id, locationId: loc._id, status: "assigned", updatedAt: now });
+      if (asset.locationId !== loc._id) {
+        await ctx.db.insert("assetTransfers", {
+          tenantId,
+          assetId: asset._id,
+          toLocationId: loc._id,
+          actorUserId: user._id,
+          createdAt: now,
+          ...(asset.locationId ? { fromLocationId: asset.locationId } : {}),
+          note: "Assigned to this location",
+        });
+      }
       await writeAudit(ctx, {
         tenantId,
         actorUserId: user._id,
@@ -2495,6 +2523,17 @@ async function executeApprovedAction(
       ...(cond ? { condition: cond } : {}),
       ...(locId ? { locationId: locId } : {}),
     });
+    if (locId && asset.locationId !== locId) {
+      await ctx.db.insert("assetTransfers", {
+        tenantId,
+        assetId: asset._id,
+        toLocationId: locId,
+        actorUserId: user._id,
+        createdAt: now,
+        ...(asset.locationId ? { fromLocationId: asset.locationId } : {}),
+        note: "Returned with the asset",
+      });
+    }
     await writeAudit(ctx, {
       tenantId,
       actorUserId: user._id,
@@ -2638,7 +2677,18 @@ async function executeApprovedAction(
     const status = (optStr(args.status) ?? "planned") as ProjectStatus;
     const description = optStr(args.description)?.slice(0, PROJECT_DESCRIPTION_MAX);
     const costCenter = optStr(args.costCenter) ? (normalizeCostCenter(optStr(args.costCenter)!) ?? undefined) : undefined;
-    const locationIds = Array.isArray(args.locationIds) ? (args.locationIds as Id<"locations">[]) : [];
+    const locationIds: Id<"locations">[] = [];
+    if (Array.isArray(args.locationIds)) {
+      for (const rawId of args.locationIds) {
+        const id = typeof rawId === "string" ? ctx.db.normalizeId("locations", rawId) : null;
+        if (!id) continue;
+        if (!inScope(scope, id)) throw itamError("FORBIDDEN", "A project location is outside your location scope.");
+        if (!locationIds.includes(id)) locationIds.push(id);
+      }
+    }
+    if (!scope.all && !locationIds.some((id) => scope.ids.has(id))) {
+      throw itamError("FORBIDDEN", "Add at least one of your locations to the project.");
+    }
     const budgetMinor = optNum(args.budgetMinor);
     const budgetCurrency = optStr(args.budgetCurrency)?.toUpperCase();
     const now = Date.now();

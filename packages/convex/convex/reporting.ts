@@ -87,7 +87,12 @@ export const dashboard = query({
       permissions: access.permissions,
       hidden: layout?.hiddenCardKeys ?? [],
       now: Date.now(),
-      ...(scope.all ? {} : { assetFilter: (asset: Doc<"assets">) => inScope(scope, asset.locationId) }),
+      ...(scope.all
+        ? {}
+        : {
+            assetFilter: (asset: Doc<"assets">) => inScope(scope, asset.locationId),
+            locationFilter: (locationId: Id<"locations"> | undefined | null) => inScope(scope, locationId),
+          }),
     });
   },
 });
@@ -273,7 +278,8 @@ export const listAudit = query({
       .query("auditEvents")
       .withIndex("by_company_and_created", (q) => q.eq("tenantId", access.company._id))
       .order("desc")
-      .take(50);
+      .take(250);
+    const actorCache = new Map<Id<"users">, string>();
     const events = [];
     for (const row of rows) {
       if (row.tenantId !== access.company._id) {
@@ -281,8 +287,13 @@ export const listAudit = query({
       }
       let actorName = "System";
       if (row.actorUserId) {
-        const actor = await ctx.db.get(row.actorUserId);
-        actorName = actor && actor.tenantId === access.company._id ? actor.displayName : "Unknown";
+        let cached = actorCache.get(row.actorUserId);
+        if (cached === undefined) {
+          const actor = await ctx.db.get(row.actorUserId);
+          cached = actor && actor.tenantId === access.company._id ? actor.displayName : "Unknown";
+          actorCache.set(row.actorUserId, cached);
+        }
+        actorName = cached;
       }
       events.push({
         id: row._id,

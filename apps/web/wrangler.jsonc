@@ -7,6 +7,9 @@
   // PR previews upload preview-only versions of this same Worker
   // (.github/workflows/preview.yml, alias `preview`). They take no traffic.
   "preview_urls": true,
+  "placement": {
+    "mode": "smart"
+  },
   "observability": {
     "enabled": true,
     "traces": {

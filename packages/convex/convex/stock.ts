@@ -1,6 +1,5 @@
 import {
   ASSET_CONDITION_LABELS,
-  LIST_CAP,
   MAX_REORDER_POINT,
   canonicalSku,
   cleanExtraFields,
@@ -45,42 +44,24 @@ import { autoLinkSerialMatches } from "./discovery";
 import { itemBalances } from "./lib/stockBalances";
 
 const MAX_QTY = 1_000_000;
+const STOCK_LIST_CAP = 500;
+const STOCK_SEARCH_CAP = 200;
 
 export const list = query({
   args: {},
   handler: async (ctx) => {
     const access = await requireScoped(ctx, "inventory.read");
+    const scanLimit = access.scope.all ? STOCK_LIST_CAP + 1 : STOCK_LIST_CAP * 2;
     const rows = await ctx.db
       .query("stockItems")
       .withIndex("by_company_and_archived", (q) =>
         q.eq("tenantId", access.company._id).eq("isArchived", false),
       )
-      .take(LIST_CAP + 1);
-    const categoryNames = new Map<string, string | null>();
-    const items = [];
-    for (const row of rows.slice(0, LIST_CAP)) {
-      const balances = await itemBalances(ctx, row._id);
-      const companyRows = balances.filter((balance) => balance.tenantId === access.company._id);
-      if (!itemVisible(access.scope, companyRows)) continue;
-      const own = companyRows.filter((balance) => inScope(access.scope, balance.locationId));
-      let categoryName: string | null = null;
-      if (row.categoryId) {
-        if (!categoryNames.has(row.categoryId)) {
-          const category = await ctx.db.get(row.categoryId);
-          categoryNames.set(row.categoryId, category && category.tenantId === access.company._id ? category.name : null);
-        }
-        categoryName = categoryNames.get(row.categoryId) ?? null;
-      }
-      items.push({
-        ...summarizeItem(row, access.company),
-        categoryName,
-        onHand: own.reduce((sum, balance) => sum + balance.quantity, 0),
-        locationCount: own.filter((balance) => balance.quantity > 0).length,
-      });
-    }
+      .take(scanLimit);
+    const { items, moreVisible } = await summarizeStockRows(ctx, access.company, access.scope, rows, STOCK_LIST_CAP);
     return {
       items,
-      capped: rows.length > LIST_CAP,
+      capped: moreVisible || rows.length >= scanLimit,
       defaultReorderPoint: companyReorderPoint(access.company),
     };
   },
@@ -96,16 +77,17 @@ export const search = query({
     const term = args.query.trim();
     const includeArchived = args.includeArchived === true;
     if (!term) {
+      const scanLimit = access.scope.all ? STOCK_SEARCH_CAP + 1 : STOCK_SEARCH_CAP * 2;
       const rows = await ctx.db
         .query("stockItems")
         .withIndex("by_company_and_archived", (q) =>
           q.eq("tenantId", access.company._id).eq("isArchived", includeArchived),
         )
-        .take(LIST_CAP + 1);
-      const visible = await visibleItems(ctx, access.scope, rows);
+        .take(scanLimit);
+      const { items, moreVisible } = await summarizeStockRows(ctx, access.company, access.scope, rows, STOCK_SEARCH_CAP);
       return {
-        items: visible.slice(0, LIST_CAP).map((row) => summarizeItem(row, access.company)),
-        capped: visible.length > LIST_CAP,
+        items,
+        capped: moreVisible || rows.length >= scanLimit,
       };
     }
     const found = new Map<string, Doc<"stockItems">>();
@@ -125,14 +107,20 @@ export const search = query({
         const searchedQuery = q.search("searchText", term).eq("tenantId", access.company._id);
         return includeArchived ? searchedQuery : searchedQuery.eq("isArchived", false);
       })
-      .take(LIST_CAP);
+      .take(access.scope.all ? STOCK_SEARCH_CAP + 1 : STOCK_SEARCH_CAP * 2);
     for (const item of searched) {
       found.set(item._id, item);
     }
-    const visible = await visibleItems(ctx, access.scope, [...found.values()]);
+    const { items, moreVisible } = await summarizeStockRows(
+      ctx,
+      access.company,
+      access.scope,
+      [...found.values()],
+      STOCK_SEARCH_CAP,
+    );
     return {
-      items: visible.slice(0, LIST_CAP).map((row) => summarizeItem(row, access.company)),
-      capped: visible.length > LIST_CAP,
+      items,
+      capped: moreVisible,
     };
   },
 });
@@ -1360,14 +1348,41 @@ function itemVisible(scope: LocationScope, balances: Doc<"stockBalances">[]) {
   return balances.some((balance) => inScope(scope, balance.locationId));
 }
 
-async function visibleItems(ctx: QueryCtx, scope: LocationScope, items: Doc<"stockItems">[]) {
-  if (scope.all) return items;
-  const visible = [];
-  for (const item of items) {
-    const balances = await itemBalances(ctx, item._id);
-    if (itemVisible(scope, balances.filter((row) => row.tenantId === item.tenantId))) visible.push(item);
+async function summarizeStockRows(
+  ctx: QueryCtx,
+  company: Pick<Doc<"tenants">, "_id" | "defaultReorderPoint">,
+  scope: LocationScope,
+  rows: Doc<"stockItems">[],
+  cap: number,
+) {
+  const categoryNames = new Map<string, string | null>();
+  const items = [];
+  let moreVisible = false;
+  for (const row of rows) {
+    const balances = await itemBalances(ctx, row._id);
+    const companyRows = balances.filter((balance) => balance.tenantId === company._id);
+    if (!itemVisible(scope, companyRows)) continue;
+    if (items.length >= cap) {
+      moreVisible = true;
+      break;
+    }
+    const own = companyRows.filter((balance) => inScope(scope, balance.locationId));
+    let categoryName: string | null = null;
+    if (row.categoryId) {
+      if (!categoryNames.has(row.categoryId)) {
+        const category = await ctx.db.get(row.categoryId);
+        categoryNames.set(row.categoryId, category && category.tenantId === company._id ? category.name : null);
+      }
+      categoryName = categoryNames.get(row.categoryId) ?? null;
+    }
+    items.push({
+      ...summarizeItem(row, company),
+      categoryName,
+      onHand: own.reduce((sum, balance) => sum + balance.quantity, 0),
+      locationCount: own.filter((balance) => balance.quantity > 0).length,
+    });
   }
-  return visible;
+  return { items, moreVisible };
 }
 
 function summarizeItem(item: Doc<"stockItems">, company: Pick<Doc<"tenants">, "defaultReorderPoint">) {

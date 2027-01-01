@@ -2,6 +2,8 @@ import { api } from "@itam/convex/api";
 import { Switch } from "@expo/ui";
 import { useLocalSearchParams, Stack } from "expo-router";
 import { useEffect, useState } from "react";
+import { Platform, View } from "react-native";
+import { HeaderButton, HeaderScanButton } from "~/components/header";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, Loading, Message, NavRow, Section } from "~/components/ui";
 import { useLive } from "~/lib/data";
@@ -9,7 +11,7 @@ import { whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
-import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
+import { ScreenOptions, useIsSelected, useListColumn, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
@@ -18,6 +20,7 @@ export default function InventoryScreen() {
   const theme = useTheme();
   const router = useListRouter();
   const isSelected = useIsSelected();
+  const inColumn = Boolean(useListColumn());
   const params = useLocalSearchParams<{ low?: string }>();
   const [lowOnly, setLowOnly] = useState(params.low === "1");
   const [query, setQuery] = useState("");
@@ -38,13 +41,23 @@ export default function InventoryScreen() {
           title: "Inventory",
           headerSearchBarOptions: { placeholder: "SKU, name or category", onChangeText: (event) => setQuery(event.nativeEvent.text) },
         }}
+        columnRight={() => (
+          <View style={{ flexDirection: "row", gap: Platform.OS === "ios" ? 16 : 20 }}>
+            <HeaderScanButton />
+            {can("inventory.write") ? (
+              <HeaderButton icon="add" label="New stock item" onPress={() => router.push("/stock-form")} />
+            ) : null}
+          </View>
+        )}
       />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon={toolbarIcons.scan()} accessibilityLabel="Scan" onPress={() => router.push(routes.scan)} />
-        {can("inventory.write") ? (
-          <Stack.Toolbar.Button icon={toolbarIcons.add()} accessibilityLabel="New stock item" onPress={() => router.push("/stock-form")} />
-        ) : null}
-      </Stack.Toolbar>
+      {!inColumn ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button icon={toolbarIcons.scan()} accessibilityLabel="Scan" onPress={() => router.push(routes.scan)} />
+          {can("inventory.write") ? (
+            <Stack.Toolbar.Button icon={toolbarIcons.add()} accessibilityLabel="New stock item" onPress={() => router.push("/stock-form")} />
+          ) : null}
+        </Stack.Toolbar>
+      ) : null}
       {stock.status === "loading" ? (
         <Loading />
       ) : stock.status === "error" ? (
@@ -52,6 +65,9 @@ export default function InventoryScreen() {
       ) : (
         <FormScreen>
           <Section>
+            {can("inventory.write") || can("assets.assign") ? (
+              <NavRow icon="boxFill" title="Kits" subtitle="Reusable equipment & stock bundles" onPress={() => router.push("/kits")} />
+            ) : null}
             <Switch label="Low stock only" value={lowOnly} onValueChange={setLowOnly} />
           </Section>
           <Section>

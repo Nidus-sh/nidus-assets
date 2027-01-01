@@ -12,7 +12,7 @@ import {
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useMyAccess } from "~/components/access-gate";
 import { CheckField } from "~/components/check-field";
@@ -71,63 +71,71 @@ function Overview() {
   const [logging, setLogging] = useState(false);
 
   const canRepair = access?.permissions.includes("assets.write") ?? false;
-  const soldCount = data ? data.disposals.filter((row) => row.method === "resold").length : 0;
-  const term = search.trim().toLowerCase();
+  const soldCount = useMemo(
+    () => (data ? data.disposals.filter((row) => row.method === "resold").length : 0),
+    [data],
+  );
   const pickFilter = (next: ViewFilter) => setFilter((current) => (current === next ? "" : next));
 
   const showRepairs = filter === "" || filter === "repairs";
   const showDisposals = filter !== "repairs";
 
-  const filteredRepairs = (data?.records ?? []).filter(
-    (record) =>
-      !term ||
-      record.assetTag.toLowerCase().includes(term) ||
-      record.assetName.toLowerCase().includes(term) ||
-      record.title.toLowerCase().includes(term) ||
-      (record.vendor ?? "").toLowerCase().includes(term) ||
-      MAINTENANCE_KIND_LABELS[record.kind].toLowerCase().includes(term),
-  );
-  const repairs = [...filteredRepairs].sort((left, right) => {
-    let cmp = 0;
-    if (sortKeyMatches(repairSort.key, "asset")) cmp = left.assetTag.localeCompare(right.assetTag);
-    else if (repairSort.key === "title") cmp = left.title.localeCompare(right.title);
-    else if (repairSort.key === "vendor") cmp = (left.vendor ?? "").localeCompare(right.vendor ?? "");
-    else cmp = left.openedAt - right.openedAt;
-    return repairSort.direction === "asc" ? cmp : -cmp;
-  });
-
-  const filteredDisposals = (data?.disposals ?? [])
-    .filter((row) => {
-      if (filter === "sold") return row.method === "resold";
-      if (filter === "missing_wipe") {
-        return (
-          (row.wipeMethod === "nist_clear" || row.wipeMethod === "nist_purge" || row.wipeMethod === "physical") &&
-          !row.wipeCertificateRef &&
-          !row.certificateUrl
-        );
-      }
-      return true;
-    })
-    .filter(
-      (row) =>
+  const repairs = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const filteredRepairs = (data?.records ?? []).filter(
+      (record) =>
         !term ||
-        row.assetTag.toLowerCase().includes(term) ||
-        row.assetName.toLowerCase().includes(term) ||
-        (row.buyerName ?? "").toLowerCase().includes(term) ||
-        (row.vendor ?? "").toLowerCase().includes(term) ||
-        DISPOSAL_METHOD_LABELS[row.method].toLowerCase().includes(term),
+        record.assetTag.toLowerCase().includes(term) ||
+        record.assetName.toLowerCase().includes(term) ||
+        record.title.toLowerCase().includes(term) ||
+        (record.vendor ?? "").toLowerCase().includes(term) ||
+        MAINTENANCE_KIND_LABELS[record.kind].toLowerCase().includes(term),
     );
-  const disposals = [...filteredDisposals].sort((left, right) => {
-    let cmp = 0;
-    if (disposalSort.key === "asset") cmp = left.assetTag.localeCompare(right.assetTag);
-    else if (disposalSort.key === "disposedDay") cmp = left.disposedDay.localeCompare(right.disposedDay);
-    else if (disposalSort.key === "method") cmp = DISPOSAL_METHOD_LABELS[left.method].localeCompare(DISPOSAL_METHOD_LABELS[right.method]);
-    else if (disposalSort.key === "party") {
-      cmp = (left.buyerName ?? left.vendor ?? "").localeCompare(right.buyerName ?? right.vendor ?? "");
-    } else if (disposalSort.key === "proceeds") cmp = (left.proceedsMinor ?? -1) - (right.proceedsMinor ?? -1);
-    else cmp = WIPE_METHOD_LABELS[left.wipeMethod].localeCompare(WIPE_METHOD_LABELS[right.wipeMethod]);
-    return disposalSort.direction === "asc" ? cmp : -cmp;
-  });
+    return [...filteredRepairs].sort((left, right) => {
+      let cmp = 0;
+      if (sortKeyMatches(repairSort.key, "asset")) cmp = left.assetTag.localeCompare(right.assetTag);
+      else if (repairSort.key === "title") cmp = left.title.localeCompare(right.title);
+      else if (repairSort.key === "vendor") cmp = (left.vendor ?? "").localeCompare(right.vendor ?? "");
+      else cmp = left.openedAt - right.openedAt;
+      return repairSort.direction === "asc" ? cmp : -cmp;
+    });
+  }, [data?.records, repairSort.direction, repairSort.key, search]);
+
+  const disposals = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const filteredDisposals = (data?.disposals ?? [])
+      .filter((row) => {
+        if (filter === "sold") return row.method === "resold";
+        if (filter === "missing_wipe") {
+          return (
+            (row.wipeMethod === "nist_clear" || row.wipeMethod === "nist_purge" || row.wipeMethod === "physical") &&
+            !row.wipeCertificateRef &&
+            !row.certificateUrl
+          );
+        }
+        return true;
+      })
+      .filter(
+        (row) =>
+          !term ||
+          row.assetTag.toLowerCase().includes(term) ||
+          row.assetName.toLowerCase().includes(term) ||
+          (row.buyerName ?? "").toLowerCase().includes(term) ||
+          (row.vendor ?? "").toLowerCase().includes(term) ||
+          DISPOSAL_METHOD_LABELS[row.method].toLowerCase().includes(term),
+      );
+    return [...filteredDisposals].sort((left, right) => {
+      let cmp = 0;
+      if (disposalSort.key === "asset") cmp = left.assetTag.localeCompare(right.assetTag);
+      else if (disposalSort.key === "disposedDay") cmp = left.disposedDay.localeCompare(right.disposedDay);
+      else if (disposalSort.key === "method") cmp = DISPOSAL_METHOD_LABELS[left.method].localeCompare(DISPOSAL_METHOD_LABELS[right.method]);
+      else if (disposalSort.key === "party") {
+        cmp = (left.buyerName ?? left.vendor ?? "").localeCompare(right.buyerName ?? right.vendor ?? "");
+      } else if (disposalSort.key === "proceeds") cmp = (left.proceedsMinor ?? -1) - (right.proceedsMinor ?? -1);
+      else cmp = WIPE_METHOD_LABELS[left.wipeMethod].localeCompare(WIPE_METHOD_LABELS[right.wipeMethod]);
+      return disposalSort.direction === "asc" ? cmp : -cmp;
+    });
+  }, [data?.disposals, disposalSort.direction, disposalSort.key, filter, search]);
 
   return (
     <Page>

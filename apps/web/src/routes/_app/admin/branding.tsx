@@ -101,6 +101,7 @@ function BrandingForm({
   const [draftBrand, setBrand] = useState(brandName);
   const [primary, setPrimary] = useState(primaryColor);
   const [accent, setAccent] = useState(accentColor);
+  const [savingBranding, setSavingBranding] = useState(false);
 
   const primaryRgb = parseHexColor(primary);
   const accentRgb = parseHexColor(accent);
@@ -125,6 +126,8 @@ function BrandingForm({
         className="flex flex-col gap-6"
         onSubmit={(event) => {
           event.preventDefault();
+          if (savingBranding) return;
+          setSavingBranding(true);
           void update({
             name: draftName,
             brandName: draftBrand,
@@ -132,7 +135,8 @@ function BrandingForm({
             accentColor: accentRgb ? toHex(accentRgb) : ACCENT_PRESETS[0],
           })
             .then(() => toast.success("Branding saved"))
-            .catch((error: unknown) => toast.error(readConvexError(error, "Could not save branding.")));
+            .catch((error: unknown) => toast.error(readConvexError(error, "Could not save branding.")))
+            .finally(() => setSavingBranding(false));
         }}
       >
         <SettingsSection card title="Names" description="The brand name is what users see in the sidebar and on sign-in.">
@@ -184,8 +188,8 @@ function BrandingForm({
         />
 
         <SettingsActions>
-          <Button type="submit" disabled={!colorsValid}>
-            Save branding
+          <Button type="submit" disabled={!colorsValid || savingBranding}>
+            {savingBranding ? "Saving…" : "Save branding"}
           </Button>
           <Button
             type="button"

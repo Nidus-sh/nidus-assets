@@ -3,6 +3,8 @@ import { CONTRACT_KIND_LABELS, type ContractState } from "@itam/shared";
 import { Switch } from "@expo/ui";
 import { Stack } from "expo-router";
 import { useState } from "react";
+import { Alert } from "react-native";
+import { HeaderButton } from "~/components/header";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, Loading, Message, NavRow, Section } from "~/components/ui";
 import { useLive } from "~/lib/data";
@@ -10,7 +12,7 @@ import { formatDay } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
-import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
+import { ScreenOptions, useIsSelected, useListColumn, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
@@ -32,6 +34,7 @@ function stateSummary(
 export default function ContractsScreen() {
   const router = useListRouter();
   const isSelected = useIsSelected();
+  const inColumn = Boolean(useListColumn());
   const theme = useTheme();
   const { has } = useSession();
   const [search, setSearch] = useState("");
@@ -59,6 +62,18 @@ export default function ContractsScreen() {
       CONTRACT_KIND_LABELS[contract.kind].toLowerCase().includes(term),
   );
 
+  const openAddContract = () => {
+    if (aiStatus.data?.enabled) {
+      Alert.alert("Add contract", undefined, [
+        { text: "Read PDF with AI", onPress: () => router.push(routes.contractRead()) },
+        { text: "Add contract manually", onPress: () => router.push(routes.contractForm()) },
+        { text: "Cancel", style: "cancel" },
+      ]);
+    } else {
+      router.push(routes.contractForm());
+    }
+  };
+
   return (
     <>
       <ScreenOptions
@@ -69,8 +84,9 @@ export default function ContractsScreen() {
             onChangeText: (event) => setSearch(event.nativeEvent.text),
           },
         }}
+        columnRight={list.data?.canManage ? () => <HeaderButton icon="add" label="Add contract" onPress={openAddContract} /> : undefined}
       />
-      {list.data?.canManage ? (
+      {!inColumn && list.data?.canManage ? (
         <Stack.Toolbar placement="right">
           {aiStatus.data?.enabled ? (
             <Stack.Toolbar.Menu icon={toolbarIcons.add()} accessibilityLabel="Add contract">

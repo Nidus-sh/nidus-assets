@@ -10,6 +10,7 @@ import { layout, NIDUS_BRAND } from "./lib/email/templates";
 import { apexUrl } from "./lib/email/tokens";
 import { itamError } from "./lib/errors";
 import { discardUploaded, fileUploadUrl, resolveUpload, storedFileUrl } from "./lib/files";
+import { consumeRateLimits } from "./lib/rateLimit";
 import { signupPolicy } from "./lib/tenets";
 import { requireReadyOperator } from "./platform";
 
@@ -183,6 +184,27 @@ export const generateScreenshotUploadUrl = mutation({
   returns: v.object({ uploadUrl: v.string() }),
   handler: async (ctx) => {
     const actor = await requireActor(ctx);
+    const rate = await consumeRateLimits(
+      ctx,
+      [
+        {
+          key: `bug-upload:user:${actor.user._id}`,
+          windowMs: DAY_MS,
+          max: PER_USER_PER_DAY * 2,
+          message: "Too many screenshot uploads today. Try submitting the report without another upload.",
+        },
+        {
+          key: `bug-upload:tenant:${actor.company._id}`,
+          windowMs: DAY_MS,
+          max: PER_COMPANY_PER_DAY * 2,
+          message: "Too many screenshot uploads today. Try submitting the report without another upload.",
+        },
+      ],
+      1,
+    );
+    if (!rate.ok) {
+      throw itamError("BAD_REQUEST", rate.message);
+    }
     return { uploadUrl: await fileUploadUrl(actor.company._id, "photo") };
   },
 });

@@ -157,6 +157,7 @@ test("forwardMcp handles CORS preflight, enforces 100 KB cap, strips cookies, an
         authorization: "Bearer nds_test",
         cookie: "better-auth.session_token=secret",
         "mcp-protocol-version": "2025-06-18",
+        "mcp-session-id": "sess-req-42",
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
     }),
@@ -166,9 +167,13 @@ test("forwardMcp handles CORS preflight, enforces 100 KB cap, strips cookies, an
       fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
         seenUrl = String(url);
         seenHeaders = (init?.headers ?? {}) as Record<string, string>;
-        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }), {
+        return new Response("event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n\n", {
           status: 200,
-          headers: { "mcp-protocol-version": "2025-06-18" },
+          headers: {
+            "content-type": "text/event-stream; charset=utf-8",
+            "mcp-protocol-version": "2025-06-18",
+            "mcp-session-id": "sess-res-99",
+          },
         });
       }) as typeof fetch,
     },
@@ -176,10 +181,13 @@ test("forwardMcp handles CORS preflight, enforces 100 KB cap, strips cookies, an
   assert.equal(seenUrl, "https://example.convex.site/api/mcp");
   assert.equal(seenHeaders.authorization, "Bearer nds_test");
   assert.equal(seenHeaders["mcp-protocol-version"], "2025-06-18");
+  assert.equal(seenHeaders["mcp-session-id"], "sess-req-42");
   assert.equal(seenHeaders[WORKER_PROOF_HEADER], "mcp-proof");
   assert.equal("cookie" in seenHeaders, false);
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get("mcp-protocol-version"), "2025-06-18");
+  assert.equal(ok.headers.get("mcp-session-id"), "sess-res-99");
+  assert.equal(ok.headers.get("content-type"), "text/event-stream; charset=utf-8");
   assert.equal(ok.headers.get("access-control-allow-origin"), "*");
   assert.equal(ok.headers.get("cache-control"), "no-store");
 

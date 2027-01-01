@@ -12,6 +12,7 @@ import {
   wipeRequiresConfirmation,
 } from "@itam/shared";
 import { Picker, Switch } from "@expo/ui";
+import * as DocumentPicker from "expo-document-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { DateRow } from "~/components/date-row";
@@ -20,6 +21,7 @@ import { SheetHeader } from "~/components/sheet";
 import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, Loading, Note, Section, SectionFooter } from "~/components/ui";
 import { validateDisposalForm } from "~/lib/buyout";
 import { errorMessage, useLive, useMutation } from "~/lib/data";
+import { uploadToSignedUrl } from "~/lib/files";
 import { dayString } from "~/lib/format";
 import { routes } from "~/lib/routes";
 
@@ -31,6 +33,7 @@ export default function DisposeAssetSheet() {
   const asset = useLive(api.assets.get, { assetId });
   const maintenance = useLive(api.maintenance.forAsset, { assetId });
   const dispose = useMutation(api.maintenance.dispose);
+  const generateCertUploadUrl = useMutation(api.maintenance.generateCertificateUploadUrl);
 
   const initialMethod: DisposalMethod = preset === "resold" ? "resold" : "recycled";
   const [method, setMethod] = useState<DisposalMethod>(initialMethod);
@@ -46,6 +49,7 @@ export default function DisposeAssetSheet() {
   const [wipeConfirmed, setWipeConfirmed] = useState(false);
   const [wipeCertRef, setWipeCertRef] = useState("");
   const [ewasteCertRef, setEwasteCertRef] = useState("");
+  const [certFile, setCertFile] = useState<{ uri: string; name: string; mimeType: string } | null>(null);
   const [notes, setNotes] = useState("");
   const [requestReceipt, setRequestReceipt] = useState(true);
   const [signInPerson, setSignInPerson] = useState(false);
@@ -134,6 +138,13 @@ export default function DisposeAssetSheet() {
     setBusy(true);
     setError(null);
     try {
+      let certificateStorageId: string | undefined;
+      let certificateFileName: string | undefined;
+      if (certFile) {
+        const { uploadUrl } = await generateCertUploadUrl({});
+        certificateStorageId = await uploadToSignedUrl(uploadUrl, certFile.uri, certFile.mimeType);
+        certificateFileName = certFile.name;
+      }
       const result = await dispose({
         assetId,
         method,
@@ -141,6 +152,8 @@ export default function DisposeAssetSheet() {
         wipeMethod,
         wipeCertificateRef: wipeCertRef.trim() || undefined,
         ewasteCertificateRef: !isSale ? ewasteCertRef.trim() || undefined : undefined,
+        certificateStorageId,
+        certificateFileName,
         notes: notes.trim() || undefined,
         ...(isSale
           ? {
@@ -327,6 +340,32 @@ export default function DisposeAssetSheet() {
           {!isSale ? (
             <Field label="E-waste certificate" placeholder="Optional reference" defaultValue={ewasteCertRef} onChangeText={setEwasteCertRef} />
           ) : null}
+          {certFile ? (
+            <>
+              <InfoRow label="Certificate file" value={certFile.name} />
+              <ActionRow destructive label="Remove certificate file" onPress={() => setCertFile(null)} />
+            </>
+          ) : (
+            <ActionRow
+              icon="upload"
+              label="Attach wipe or disposal certificate (PDF/image)"
+              onPress={() =>
+                void (async () => {
+                  const picked = await DocumentPicker.getDocumentAsync({
+                    type: ["application/pdf", "image/*"],
+                    copyToCacheDirectory: true,
+                  });
+                  if (picked.canceled || !picked.assets[0]) return;
+                  const f = picked.assets[0];
+                  setCertFile({
+                    uri: f.uri,
+                    name: f.name,
+                    mimeType: f.mimeType ?? "application/pdf",
+                  });
+                })()
+              }
+            />
+          )}
           {isSale && needsWipeConfirm ? (
             <SectionFooter>
               <Note>Confirming the wipe is required before recording a device sale.</Note>

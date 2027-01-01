@@ -1,4 +1,4 @@
-import { LIST_CAP, type RoleKey } from "@itam/shared";
+import { DEMO_COMPANY_SLUG, LIST_CAP, MEMBERSHIP_REFRESH_MS, bytesToBase64Url, type RoleKey } from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -17,7 +17,6 @@ import { hashPassword, isStoredPasswordHash } from "./lib/password";
 import { queueSecurityNotice } from "./lib/email/notices";
 import { emailReady } from "./lib/email/send";
 import { issueEmailToken } from "./lib/email/tokens";
-import { bytesToBase64Url } from "@itam/shared";
 import { seedSystemRoles } from "./lib/seed";
 import { microsoftSignInEnabled, passwordSignInEnabled, ssoAddonEnabled, ssoConfigured } from "./lib/sso";
 import { roleKey } from "./validators";
@@ -154,20 +153,26 @@ export const signInOptions = query({
   },
 });
 
+const USER_LIST_CAP = 500;
+
 export const listUsers = query({
   args: {},
   handler: async (ctx) => {
     const access = await requirePermission(ctx, "admin.access");
     const company = access.company;
-    const rows = await ctx.db.query("users").withIndex("by_tenant", (q) => q.eq("tenantId", company._id)).take(LIST_CAP + 1);
+    const rows = await ctx.db
+      .query("users")
+      .withIndex("by_tenant_archived_and_lifecycle", (q) =>
+        q.eq("tenantId", company._id).eq("isArchived", false),
+      )
+      .take(USER_LIST_CAP + 1);
     const users = [];
-    for (const user of rows.slice(0, LIST_CAP)) {
-      if (user.isArchived) continue;
+    for (const user of rows.slice(0, USER_LIST_CAP)) {
       users.push(await userRow(ctx, company, user));
     }
     return {
       users,
-      capped: rows.length > LIST_CAP,
+      capped: rows.length > USER_LIST_CAP,
       ...companySignInFlags(company),
     };
   },
@@ -516,7 +521,19 @@ export const touchPasswordAccess = internalMutation({
     const user = await ctx.db.query("users").withIndex("by_better_auth_user_id", (q) => q.eq("betterAuthUserId", args.betterAuthUserId)).unique();
     if (!user) return { roleCount: 0 };
     const grants = await ctx.db.query("userRoleGrants").withIndex("by_user", (q) => q.eq("userId", user._id)).take(20);
-    await ctx.db.patch(user._id, { lastMembershipSyncAt: Date.now(), membershipSyncError: undefined, updatedAt: Date.now() });
+    const company = await ctx.db.get(user.tenantId);
+    const now = Date.now();
+    const recentlySynced =
+      user.lastMembershipSyncAt !== undefined &&
+      now - user.lastMembershipSyncAt < MEMBERSHIP_REFRESH_MS &&
+      user.membershipSyncError === undefined;
+    if (company?.slug !== DEMO_COMPANY_SLUG && !recentlySynced) {
+      await ctx.db.patch(user._id, {
+        lastMembershipSyncAt: now,
+        membershipSyncError: undefined,
+        updatedAt: now,
+      });
+    }
     return { roleCount: grants.length };
   },
 });

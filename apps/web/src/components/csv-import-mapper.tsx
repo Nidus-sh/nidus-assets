@@ -736,7 +736,7 @@ export function CsvImportMapper({
 
           <TabsContent value="changes" className="mt-3">
             <TableFrame>
-              <Table>
+              <Table stack={false}>
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-16">Row</TableHead>
@@ -809,7 +809,7 @@ export function CsvImportMapper({
 
           <TabsContent value="preview" className="mt-3">
             <TableFrame>
-              <Table>
+              <Table stack={false}>
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-16">Row</TableHead>

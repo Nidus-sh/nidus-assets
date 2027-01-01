@@ -110,10 +110,15 @@ export default function PlanBillingScreen() {
 
   const data = billing.data;
   const billedByApple = data.payment.source === "apple";
+  const billedByGoogle = data.payment.source === "google";
   const billedByStripe = data.payment.source === "stripe";
   const enterprise = data.plan === "enterprise" && data.status !== "canceled";
   const webHost = `${access?.company?.slug ?? "your-company"}.nidus.sh`;
   const webBillingUrl = backend.id === "production" ? `https://${webHost}/admin/billing` : null;
+  const playSubscriptionsUrl =
+    Platform.OS === "android"
+      ? "https://play.google.com/store/account/subscriptions?package=sh.nidus.app"
+      : "https://play.google.com/store/account/subscriptions";
 
   const statusText = (() => {
     if (data.legacy) return "Early access";
@@ -131,7 +136,7 @@ export default function PlanBillingScreen() {
     }
   })();
 
-  const payerText = billedByApple ? "App Store" : billedByStripe ? "Stripe (web)" : null;
+  const payerText = billedByApple ? "App Store" : billedByGoogle ? "Google Play" : billedByStripe ? "Stripe (web)" : null;
 
   const overageExplanation = (() => {
     if (data.legacy || enterprise) return null;
@@ -265,7 +270,9 @@ export default function PlanBillingScreen() {
               title={
                 billedByApple
                   ? "Your last App Store renewal did not go through. Everything keeps working while Apple retries; update the payment method in the Apple account that bought the plan."
-                  : "Your last payment did not go through. Everything keeps working while Stripe retries; update your card to keep your plan."
+                  : billedByGoogle
+                    ? "Your last Google Play renewal did not go through. Everything keeps working while Google Play retries; update the payment method in Google Play."
+                    : "Your last payment did not go through. Everything keeps working while Stripe retries; update your card to keep your plan."
               }
             />
           </Section>
@@ -292,6 +299,10 @@ export default function PlanBillingScreen() {
                 {data.overage?.reason === "apple" ? (
                   <SectionFooter>
                     <Note>App Store plans are not billed per extra asset. Choose a bigger plan below, or pay on the web to pay per extra asset.</Note>
+                  </SectionFooter>
+                ) : billedByGoogle ? (
+                  <SectionFooter>
+                    <Note>Google Play plans are not billed per extra asset. Choose a bigger plan on Google Play, or pay on the web to pay per extra asset.</Note>
                   </SectionFooter>
                 ) : null}
               </>
@@ -387,6 +398,17 @@ export default function PlanBillingScreen() {
           <Section>
             <SectionFooter>
               <Note>Enterprise terms are set by contract. Contact Nidus to change them.</Note>
+            </SectionFooter>
+          </Section>
+        ) : billedByGoogle ? (
+          <Section title="Billed through Google Play">
+            <ActionRow
+              icon="settings"
+              label="Manage Google Play subscription"
+              onPress={() => void Linking.openURL(playSubscriptionsUrl)}
+            />
+            <SectionFooter>
+              <Note>This company pays through Google Play, so web and App Store checkout are off. Cancel there first to pay another way.</Note>
             </SectionFooter>
           </Section>
         ) : billedByStripe ? (

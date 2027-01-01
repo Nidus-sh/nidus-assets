@@ -20,7 +20,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
-import { grantsForUser, requireActor } from "./lib/access";
+import { grantsForUser, passwordChangeRequired, requireActor } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { hasFeature, loadModules } from "./lib/features";
@@ -574,6 +574,9 @@ export const exchangeToken = internalMutation({
       if (!company || company.status !== "active" || !user || user.tenantId !== stored.tenantId || user.isArchived || !user.accountEnabled) {
         return { ok: false as const, status: 400, error: "invalid_grant", description: "Account is no longer active." };
       }
+      if (await passwordChangeRequired(ctx, user)) {
+        return { ok: false as const, status: 403, error: "access_denied", description: "Choose a new password in Nidus before continuing." };
+      }
       const modules = await loadModules(ctx, stored.tenantId);
       if (!hasFeature(modules, "api")) {
         return { ok: false as const, status: 403, error: "access_denied", description: "API / MCP is turned off for this company." };
@@ -623,6 +626,9 @@ export const exchangeToken = internalMutation({
       if (!company || company.status !== "active" || !user || user.tenantId !== row.tenantId || user.isArchived || !user.accountEnabled) {
         await ctx.db.patch(row._id, { revokedAt: now });
         return { ok: false as const, status: 400, error: "invalid_grant", description: "Account is no longer active." };
+      }
+      if (await passwordChangeRequired(ctx, user)) {
+        return { ok: false as const, status: 403, error: "access_denied", description: "Choose a new password in Nidus before continuing." };
       }
       const modules = await loadModules(ctx, row.tenantId);
       if (!hasFeature(modules, "api")) {
@@ -722,6 +728,9 @@ export const authorizeToken = internalMutation({
     const user = await ctx.db.get(row.userId);
     if (!user || user.tenantId !== row.tenantId || user.isArchived || !user.accountEnabled) {
       return { ok: false, status: 401, message: "User account is no longer active." };
+    }
+    if (await passwordChangeRequired(ctx, user)) {
+      return { ok: false, status: 403, message: "Choose a new password in Nidus before continuing." };
     }
     const { permissions } = await grantsForUser(ctx, user);
     const allowed = new Set<string>(scopesAllowedForUser(permissions, modules.features));
@@ -841,6 +850,33 @@ export const pruneExpired = internalMutation({
       .take(250);
     for (const row of oldTokens) {
       await ctx.db.delete(row._id);
+      deleted++;
+    }
+    // Also prune stale OAuth sign-in states (>24h), rate-limit attempt windows (>7d), and unused DCR clients (>90d).
+    const dayAgo = now - 24 * 60 * 60_000;
+    const states = await ctx.db.query("signInStates").take(200);
+    for (const state of states) {
+      if (state.createdAt < dayAgo) {
+        await ctx.db.delete(state._id);
+        deleted++;
+      }
+    }
+    const weekAgo = now - 7 * 24 * 60 * 60_000;
+    const windows = await ctx.db.query("authAttemptWindows").take(200);
+    for (const win of windows) {
+      if (win.updatedAt < weekAgo) {
+        await ctx.db.delete(win._id);
+        deleted++;
+      }
+    }
+    const ninetyDaysAgo = now - 90 * 24 * 60 * 60_000;
+    const oldClients = await ctx.db
+      .query("mcpOAuthClients")
+      .withIndex("by_created", (q) => q.lt("createdAt", ninetyDaysAgo))
+      .take(100);
+    for (const client of oldClients) {
+      if (client.refreshedAt && client.refreshedAt >= ninetyDaysAgo) continue;
+      await ctx.db.delete(client._id);
       deleted++;
     }
     return { deleted };

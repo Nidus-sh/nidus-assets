@@ -4,7 +4,7 @@ import { LOAN_STATUS_LABELS, readConvexError } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { CalendarPlus, MonitorSmartphone, Plus } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ItemSearchPicker, type ItemHit } from "~/components/item-search-picker";
 import { PageSkeleton, TableSkeleton } from "~/components/loading";
@@ -77,35 +77,37 @@ function Pool() {
   const [statusFilter, setStatusFilter] = useState<LoanerStateFilter>("");
   const [sort, setSort] = useState<SortState<LoanerSortKey>>({ key: "loaner", direction: "asc" });
 
-  const loaners = data?.loaners ?? [];
-  const noteCounts = new Map<string, number>();
-  for (const loaner of loaners) {
-    const trimmed = loaner.notes?.trim();
-    if (trimmed) noteCounts.set(trimmed, (noteCounts.get(trimmed) ?? 0) + 1);
-  }
-  const sharedNote =
-    loaners.length >= 2
-      ? [...noteCounts.entries()].find(([, count]) => count === loaners.length || count >= 3)?.[0] ?? null
-      : null;
+  const loaners = useMemo(() => data?.loaners ?? [], [data?.loaners]);
+  const sharedNote = useMemo(() => {
+    if (loaners.length < 2) return null;
+    const noteCounts = new Map<string, number>();
+    for (const loaner of loaners) {
+      const trimmed = loaner.notes?.trim();
+      if (trimmed) noteCounts.set(trimmed, (noteCounts.get(trimmed) ?? 0) + 1);
+    }
+    return [...noteCounts.entries()].find(([, count]) => count === loaners.length || count >= 3)?.[0] ?? null;
+  }, [loaners]);
 
-  const term = search.trim().toLowerCase();
-  const filtered = loaners
-    .filter((loaner) => !statusFilter || loaner.state === statusFilter)
-    .filter(
-      (loaner) =>
-        !term ||
-        loaner.assetTag.toLowerCase().includes(term) ||
-        loaner.name.toLowerCase().includes(term) ||
-        (loaner.current?.borrowerName ?? "").toLowerCase().includes(term) ||
-        (loaner.upcoming[0]?.borrowerName ?? "").toLowerCase().includes(term),
-    );
-  const visible = [...filtered].sort((left, right) => {
-    let cmp = 0;
-    if (sort.key === "loaner") cmp = left.assetTag.localeCompare(right.assetTag);
-    else if (sort.key === "state") cmp = (STATE_LABELS[left.state] ?? left.state).localeCompare(STATE_LABELS[right.state] ?? right.state);
-    else cmp = (left.upcoming[0]?.startAt ?? Number.MAX_SAFE_INTEGER) - (right.upcoming[0]?.startAt ?? Number.MAX_SAFE_INTEGER);
-    return sort.direction === "asc" ? cmp : -cmp;
-  });
+  const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const filtered = loaners
+      .filter((loaner) => !statusFilter || loaner.state === statusFilter)
+      .filter(
+        (loaner) =>
+          !term ||
+          loaner.assetTag.toLowerCase().includes(term) ||
+          loaner.name.toLowerCase().includes(term) ||
+          (loaner.current?.borrowerName ?? "").toLowerCase().includes(term) ||
+          (loaner.upcoming[0]?.borrowerName ?? "").toLowerCase().includes(term),
+      );
+    return [...filtered].sort((left, right) => {
+      let cmp = 0;
+      if (sort.key === "loaner") cmp = left.assetTag.localeCompare(right.assetTag);
+      else if (sort.key === "state") cmp = (STATE_LABELS[left.state] ?? left.state).localeCompare(STATE_LABELS[right.state] ?? right.state);
+      else cmp = (left.upcoming[0]?.startAt ?? Number.MAX_SAFE_INTEGER) - (right.upcoming[0]?.startAt ?? Number.MAX_SAFE_INTEGER);
+      return sort.direction === "asc" ? cmp : -cmp;
+    });
+  }, [loaners, search, sort.direction, sort.key, statusFilter]);
 
   async function submitAddLoaner() {
     if (!pickedAsset) return;

@@ -33,8 +33,12 @@ const folder = new Directory(Paths.document, "OfflineDrafts");
 let drafts: Draft[] = [];
 let loaded = false;
 let syncing = false;
+let snapshot: { drafts: Draft[]; syncing: boolean } = { drafts, syncing };
 const listeners = new Set<() => void>();
-const notify = () => listeners.forEach((listener) => listener());
+const notify = () => {
+  snapshot = { drafts, syncing };
+  listeners.forEach((listener) => listener());
+};
 
 async function load() {
   if (loaded) return;
@@ -161,12 +165,15 @@ export async function syncDrafts(convex: ConvexReactClient, account: string | nu
 }
 
 export function useDrafts(kind: "trip" | "time", account: string | null) {
-  const all = useSyncExternalStore(
+  const state = useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    () => drafts,
+    () => snapshot,
   );
-  return { drafts: all.filter((row) => row.kind === kind && row.account === account), syncing };
+  return {
+    drafts: state.drafts.filter((row) => row.kind === kind && row.account === account),
+    syncing: state.syncing,
+  };
 }

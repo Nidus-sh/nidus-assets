@@ -131,6 +131,10 @@ function hasVisibleDeviceLink(link: DeviceLink | undefined) {
 
 function AssetDetailPage() {
   const { assetId } = Route.useParams();
+  return <AssetDetailContent key={assetId} assetId={assetId} />;
+}
+
+function AssetDetailContent({ assetId }: { assetId: string }) {
   const access = useMyAccess();
   // While a delete is in flight, stop reading the asset so its removal does
   // not surface as a "not found" error before we navigate away.
@@ -140,11 +144,20 @@ function AssetDetailPage() {
   const [linkingInventory, setLinkingInventory] = useState(false);
   const [tab, setTab] = useState("overview");
   const assetArgs = deleting ? "skip" : { assetId: assetId as never };
+  const canAssign = access?.permissions.includes("assets.assign") ?? false;
   const asset = useQuery(api.assets.get, assetArgs);
   // Category field labels, so details show "Screen size" rather than its key.
-  const assetCategory = useQuery(api.categories.get, asset ? { categoryId: asset.categoryId } : "skip");
+  const assetCategory = useQuery(
+    api.categories.get,
+    asset && asset.customFields.length > 0 ? { categoryId: asset.categoryId } : "skip",
+  );
   const history = useQuery(api.custody.assignmentsForAsset, assetArgs);
-  const suggestion = useQuery(api.custody.intuneSuggestion, assetArgs);
+  const suggestion = useQuery(
+    api.custody.intuneSuggestion,
+    asset && !deleting && !asset.isArchived && asset.status !== "assigned" && !asset.scheduledCheckout && canAssign
+      ? { assetId: asset.id }
+      : "skip",
+  );
   const intuneLink = useQuery(api.discovery.intuneDeviceLink, assetArgs);
   const dattoLink = useQuery(api.discovery.dattoDeviceLink, assetArgs);
   const dattoRemote = useQuery(api.discovery.dattoWebRemoteLink, assetArgs);
@@ -179,7 +192,6 @@ function AssetDetailPage() {
   const [receiptHere, setReceiptHere] = useState(false);
   const [returnCondition, setReturnCondition] = useState<(typeof ASSET_CONDITIONS)[number]>("good");
   const [sendCheckinEmail, setSendCheckinEmail] = useState(false);
-  const canAssign = access?.permissions.includes("assets.assign") ?? false;
   const canTransfer = access?.permissions.includes("assets.write") ?? false;
   const canRecordPhotos = (access?.permissions ?? []).some((permission) =>
     ["assets.write", "inventory.write", "assets.assign"].includes(permission),

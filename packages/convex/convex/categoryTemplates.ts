@@ -24,10 +24,11 @@ import {
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { requireAnyPermission, requirePermission } from "./lib/access";
+import { requireAnyPermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
+import { assertUnscoped, denialFor, loadLocationScope, requireAnyScoped, requireScoped } from "./lib/locationScope";
 import { categoryKind, fieldType } from "./validators";
 
 type Reader = QueryCtx | MutationCtx;
@@ -129,9 +130,18 @@ async function fieldsOf(ctx: Reader, category: Doc<"categories">) {
 }
 
 async function requireApply(ctx: MutationCtx, kind: CategoryKind) {
-  return kind === "stock"
-    ? await requireAnyPermission(ctx, ["assets.write", "inventory.write"])
-    : await requirePermission(ctx, "assets.write");
+  const access =
+    kind === "stock"
+      ? await requireAnyScoped(ctx, ["assets.write", "inventory.write"])
+      : await requireScoped(ctx, "assets.write");
+  assertUnscoped(access.scope, denialFor(access, "catalog.template_applied"), "Applying category templates");
+  return access;
+}
+
+async function requireTemplateWrite(ctx: MutationCtx, action: string) {
+  const access = await requireScoped(ctx, "assets.write");
+  assertUnscoped(access.scope, denialFor(access, action), "Editing category templates");
+  return access;
 }
 
 /** Built-in templates and the company's own. */
@@ -139,11 +149,12 @@ export const list = query({
   args: {},
   handler: async (ctx) => {
     const access = await requireAnyPermission(ctx, ["assets.read", "inventory.read"]);
+    const scope = await loadLocationScope(ctx, access);
     const rows = await activeTemplates(ctx, access.company._id);
     return {
       builtins: BUILTIN_TEMPLATES,
       company: rows.slice(0, COMPANY_TEMPLATES_MAX).map(present).sort((a, b) => a.name.localeCompare(b.name)),
-      canEdit: access.permissions.includes("assets.write"),
+      canEdit: scope.all && access.permissions.includes("assets.write"),
     };
   },
 });
@@ -153,9 +164,10 @@ export const get = query({
   args: { templateId: v.id("categoryTemplates") },
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, ["assets.read", "inventory.read"]);
+    const scope = await loadLocationScope(ctx, access);
     const row = await requireCompanyDoc(await ctx.db.get(args.templateId), access.company._id, "Template was not found.");
     if (row.isArchived) return null;
-    return { ...present(row), canEdit: access.permissions.includes("assets.write") };
+    return { ...present(row), canEdit: scope.all && access.permissions.includes("assets.write") };
   },
 });
 
@@ -199,7 +211,9 @@ export const apply = mutation({
     if (args.mergeIntoCategoryId) {
       category = await requireCompanyDoc(await ctx.db.get(args.mergeIntoCategoryId), tenantId, "Category was not found.");
       if (category.isArchived) throw itamError("BAD_REQUEST", "Restore the category before adding fields to it.");
-      if (category.kind !== "stock") await requirePermission(ctx, "assets.write");
+      if (category.kind !== "stock" && !access.permissions.includes("assets.write")) {
+        throw itamError("FORBIDDEN", "Missing permission assets.write.");
+      }
     } else {
       const name = (args.name?.trim() || draft.name).slice(0, 80);
       if (name.length < 2) throw itamError("BAD_REQUEST", "Category name must be 2–80 characters.");
@@ -260,7 +274,7 @@ export const apply = mutation({
 export const create = mutation({
   args: draftArgs,
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.write");
+    const access = await requireTemplateWrite(ctx, "catalog.template_created");
     return { templateId: await insertTemplate(ctx, access, cleaned(args), "catalog.template_created") };
   },
 });
@@ -268,7 +282,7 @@ export const create = mutation({
 export const update = mutation({
   args: { templateId: v.id("categoryTemplates"), ...draftArgs },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.write");
+    const access = await requireTemplateWrite(ctx, "catalog.template_updated");
     const row = await requireCompanyDoc(await ctx.db.get(args.templateId), access.company._id, "Template was not found.");
     if (row.isArchived) throw itamError("NOT_FOUND", "Template was not found.");
     const { templateId: _ignored, ...draft } = args;
@@ -290,7 +304,7 @@ export const update = mutation({
 export const archive = mutation({
   args: { templateId: v.id("categoryTemplates") },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.write");
+    const access = await requireTemplateWrite(ctx, "catalog.template_archived");
     const row = await requireCompanyDoc(await ctx.db.get(args.templateId), access.company._id, "Template was not found.");
     if (row.isArchived) return { templateId: row._id };
     await ctx.db.patch(row._id, { isArchived: true, updatedAt: Date.now() });
@@ -310,7 +324,7 @@ export const archive = mutation({
 export const saveFromCategory = mutation({
   args: { categoryId: v.id("categories"), name: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.write");
+    const access = await requireTemplateWrite(ctx, "catalog.template_created");
     const category = await requireCompanyDoc(await ctx.db.get(args.categoryId), access.company._id, "Category was not found.");
     const fields = (await fieldsOf(ctx, category))
       .filter((row) => !row.isArchived)
@@ -339,7 +353,7 @@ export const saveFromCategory = mutation({
 export const importFile = mutation({
   args: { json: v.string() },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.write");
+    const access = await requireTemplateWrite(ctx, "catalog.template_imported");
     const read = readTemplateFile(args.json);
     if (!read.ok) throw itamError("BAD_REQUEST", read.error);
     return { templateId: await insertTemplate(ctx, access, read.value, "catalog.template_imported") };

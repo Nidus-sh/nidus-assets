@@ -88,7 +88,7 @@ function Statement() {
           <Input id="statement-to" type="date" value={range.to} onChange={(event) => setRange((current) => ({ ...current, to: event.target.value }))} />
         </Field>
         {config?.canManage ? (
-          <Field className="w-auto min-w-56">
+          <Field className="w-full min-w-0 sm:w-auto sm:min-w-56">
             <FieldLabel htmlFor="statement-person">Person</FieldLabel>
             <PersonPicker id="statement-person" value={person} placeholder={config.me.name} onChange={setPerson} />
           </Field>
@@ -98,20 +98,21 @@ function Statement() {
       {statement === undefined ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : (
-        <article className="flex flex-col gap-4 rounded-lg border p-6 print:border-0 print:p-0">
+        <article className="flex flex-col gap-4 rounded-lg border p-4 sm:p-6 print:border-0 print:p-0">
           <header className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 className="text-xl font-semibold">{statement.company}</h2>
               <p className="text-sm text-muted-foreground">Mileage reimbursement statement</p>
             </div>
-            <div className="text-right text-sm">
+            <div className="sm:text-right text-sm">
               <div className="font-medium">{statement.person}</div>
               <div className="text-muted-foreground">
                 {formatDay(statement.from)} to {formatDay(statement.to)}
               </div>
             </div>
           </header>
-          <table className="w-full text-sm">
+          <div className="-mx-2 overflow-x-auto px-2 print:mx-0 print:overflow-visible print:px-0">
+          <table className="w-full min-w-[34rem] text-sm print:min-w-0">
             <thead className="border-b text-left text-xs text-muted-foreground">
               <tr>
                 <th className="py-2 pr-2 font-medium">Date</th>
@@ -151,6 +152,7 @@ function Statement() {
               )}
             </tbody>
           </table>
+          </div>
           <footer className="flex flex-col items-end gap-1 border-t pt-3 text-sm">
             <div>
               Total distance <span className="font-medium tabular-nums">{formatDistance(statement.totals.countedDistance, statement.totals.unit)}</span>

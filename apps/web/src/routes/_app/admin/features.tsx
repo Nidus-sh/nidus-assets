@@ -9,7 +9,7 @@ import {
 } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
 import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
@@ -18,7 +18,7 @@ import { Page } from "~/components/page-kit";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
-import { SettingsRow, SettingsSection } from "~/components/settings-section";
+import { SettingsActions, SettingsRow, SettingsSection } from "~/components/settings-section";
 import { Switch } from "~/components/ui/switch";
 
 export const Route = createFileRoute("/_app/admin/features")({
@@ -83,6 +83,24 @@ function FeaturesForm({
   const [labor, setLabor] = useState(() => moneyDraft(initial.laborRateMinor, initial.laborCurrency));
   const [busy, setBusy] = useState(false);
 
+  const initialLabor = moneyDraft(initial.laborRateMinor, initial.laborCurrency);
+  const dirty =
+    enabled.size !== initial.enabled.length ||
+    initial.enabled.some((k) => !enabled.has(k)) ||
+    unit !== initial.distanceUnit ||
+    needProject !== initial.entriesNeedProject ||
+    labor.amount !== initialLabor.amount ||
+    labor.currency !== initialLabor.currency;
+
+  useEffect(() => {
+    if (!dirty) return;
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [dirty]);
+
   const blockedBy = (key: CompanyFeature) => {
     const details = COMPANY_FEATURE_DETAILS[key];
     const missing = details.requires.filter((parent) => !enabled.has(parent));
@@ -122,8 +140,8 @@ function FeaturesForm({
         <p className="max-w-2xl text-sm text-muted-foreground">
           Turn on only what this company uses. Modules that are off stay hidden on web and mobile while keeping existing data safe.
         </p>
-        <Button type="submit" disabled={busy} className="shrink-0 self-start sm:self-auto">
-          Save
+        <Button type="submit" disabled={busy || !dirty} className="shrink-0 self-start sm:self-auto">
+          {busy ? "Saving…" : "Save"}
         </Button>
       </div>
 
@@ -219,6 +237,12 @@ function FeaturesForm({
           </p>
         </div>
       </SettingsSection>
+
+      <SettingsActions>
+        <Button type="submit" disabled={busy || !dirty}>
+          {busy ? "Saving…" : "Save features"}
+        </Button>
+      </SettingsActions>
       </form>
     </Page>
   );

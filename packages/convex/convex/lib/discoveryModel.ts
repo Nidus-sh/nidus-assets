@@ -193,6 +193,7 @@ export function valuesDiffer(left: string | null | undefined, right: string | nu
 export function disagreementFlags(
   device: Pick<NormalizedDevice, "name" | "manufacturer" | "model">,
   peers: Array<Pick<NormalizedDevice, "name" | "manufacturer" | "model"> & { source: string }>,
+  deviceSource?: string,
 ) {
   const flags: string[] = [];
   for (const key of FIELD_KEYS) {
@@ -200,7 +201,10 @@ export function disagreementFlags(
       flags.push(`disagree:${key}`);
     }
   }
-  if (flags.length > 0) {
+  if (
+    flags.length > 0 &&
+    (deviceSource === undefined || deviceSource === "intune" || peers.some((peer) => peer.source === "intune"))
+  ) {
     flags.push("precedence:intune");
   }
   return flags;

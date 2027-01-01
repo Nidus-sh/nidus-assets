@@ -188,11 +188,11 @@ function receiptMatches(row: Doc<"staffReceipts">, needle: string) {
 export const list = query({
   args: { status: v.optional(receiptStatus), kind: v.optional(receiptKind), search: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "people.read");
+    const access = await requireScoped(ctx, "people.read");
     await assertModuleOn(ctx, access.company._id, "receipts");
     const status = args.status;
     const needle = searchKey(args.search?.trim().slice(0, 100) ?? "");
-    const filtering = Boolean(needle || args.kind);
+    const filtering = Boolean(needle || args.kind || !access.scope.all);
     const take = filtering ? SEARCH_SCAN : LIST_LIMIT;
     const scanned = status
       ? await ctx.db
@@ -210,9 +210,13 @@ export const list = query({
     if (!filtering) {
       return { receipts: await withChangeFlags(ctx, scanned), capped: scanned.length >= LIST_LIMIT };
     }
-    const matched = scanned.filter(
-      (row) => (!args.kind || receiptKindOf(row) === args.kind) && (!needle || receiptMatches(row, needle)),
-    );
+    const matched = [];
+    for (const row of scanned) {
+      if (args.kind && receiptKindOf(row) !== args.kind) continue;
+      if (needle && !receiptMatches(row, needle)) continue;
+      if (!access.scope.all && !(await receiptInScope(ctx, access.scope, row))) continue;
+      matched.push(row);
+    }
     const rows = matched.slice(0, LIST_LIMIT);
     return {
       receipts: await withChangeFlags(ctx, rows),
@@ -225,7 +229,7 @@ export const list = query({
 export const forPerson = query({
   args: recipientArgs,
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "people.read");
+    const access = await requireScoped(ctx, "people.read");
     await assertModuleOn(ctx, access.company._id, "receipts");
     const found = new Map<Id<"staffReceipts">, Doc<"staffReceipts">>();
     let personId = args.personId;
@@ -251,7 +255,13 @@ export const forPerson = query({
         .take(LIST_LIMIT);
       for (const row of rows) found.set(row._id, row);
     }
-    const rows = [...found.values()].sort((left, right) => right.requestedAt - left.requestedAt).slice(0, LIST_LIMIT);
+    const sorted = [...found.values()].sort((left, right) => right.requestedAt - left.requestedAt);
+    const rows = [];
+    for (const row of sorted) {
+      if (!access.scope.all && !(await receiptInScope(ctx, access.scope, row))) continue;
+      rows.push(row);
+      if (rows.length >= LIST_LIMIT) break;
+    }
     return { receipts: await withChangeFlags(ctx, rows) };
   },
 });
@@ -270,6 +280,10 @@ export const get = query({
     const row = await ctx.db.get(args.receiptId);
     const isRecipient = Boolean(row?.recipientUserId && row.recipientUserId === access.user._id);
     if (!row || row.tenantId !== access.company._id || !(isRecipient || access.permissions.includes("people.read"))) {
+      return null;
+    }
+    const scope = await loadLocationScope(ctx, access);
+    if (!isRecipient && !scope.all && !(await receiptInScope(ctx, scope, row))) {
       return null;
     }
     const lines = readLines(row);
@@ -1403,6 +1417,10 @@ export const pdfForViewer = internalQuery({
     const row = await ctx.db.get(args.receiptId);
     const isRecipient = Boolean(row?.recipientUserId && row.recipientUserId === access.user._id);
     if (!row || row.tenantId !== access.company._id || !(isRecipient || access.permissions.includes("people.read"))) {
+      throw itamError("NOT_FOUND", "Receipt was not found.");
+    }
+    const scope = await loadLocationScope(ctx, access);
+    if (!isRecipient && !scope.all && !(await receiptInScope(ctx, scope, row))) {
       throw itamError("NOT_FOUND", "Receipt was not found.");
     }
     const input = await pdfInput(ctx, row);

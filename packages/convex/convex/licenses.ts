@@ -26,7 +26,7 @@ import { writeAudit } from "./lib/audit";
 import { bumpSeatsUsed, countSeats, seatsUsed } from "./lib/childCounts";
 import { itamError } from "./lib/errors";
 import { requireFeature } from "./lib/features";
-import { inScope } from "./lib/locationScope";
+import { assertUnscoped, denialFor, inScope } from "./lib/locationScope";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -116,7 +116,7 @@ export const list = query({
         // Only sums licenses in the company's most common currency, to avoid mixing.
         ...annualTotal(active),
       },
-      canManage: access.permissions.includes("assets.write"),
+      canManage: access.scope.all && access.permissions.includes("assets.write"),
     };
   },
 });
@@ -144,14 +144,28 @@ export const get = query({
     const owner = license.ownerUserId ? await ctx.db.get(license.ownerUserId) : null;
     const presented = [];
     for (const seat of seats) {
-      const asset = seat.assetId ? await ctx.db.get(seat.assetId) : null;
+      if (seat.assetId) {
+        const asset = await ctx.db.get(seat.assetId);
+        if (!asset || asset.tenantId !== tenantId || !inScope(access.scope, asset.locationId)) continue;
+        presented.push({
+          id: seat._id,
+          holderName: seat.holderName,
+          userId: seat.userId ?? null,
+          personId: seat.personId ?? null,
+          assetId: asset._id,
+          assetTag: asset.assetTag,
+          note: seat.note ?? null,
+          assignedAt: seat.assignedAt,
+        });
+        continue;
+      }
       presented.push({
         id: seat._id,
         holderName: seat.holderName,
         userId: seat.userId ?? null,
         personId: seat.personId ?? null,
-        assetId: asset && asset.tenantId === tenantId ? asset._id : null,
-        assetTag: asset && asset.tenantId === tenantId ? asset.assetTag : null,
+        assetId: null,
+        assetTag: null,
         note: seat.note ?? null,
         assignedAt: seat.assignedAt,
       });
@@ -279,6 +293,7 @@ export const create = mutation({
   args: licenseFields,
   handler: async (ctx, args) => {
     const access = await requireFeature(ctx, "licenses", "assets.write");
+    assertUnscoped(access.scope, denialFor(access, "license.created"), "Creating licenses");
     const tenantId = access.company._id;
     const clean = await cleanLicense(ctx, tenantId, args);
     const now = Date.now();
@@ -307,6 +322,7 @@ export const update = mutation({
   args: { licenseId: v.id("softwareLicenses"), ...licenseFields },
   handler: async (ctx, args) => {
     const access = await requireFeature(ctx, "licenses", "assets.write");
+    assertUnscoped(access.scope, denialFor(access, "license.updated"), "Editing licenses");
     const tenantId = access.company._id;
     const license = await loadLicense(ctx, tenantId, args.licenseId);
     const { licenseId, ...input } = args;
@@ -329,6 +345,7 @@ export const setArchived = mutation({
   args: { licenseId: v.id("softwareLicenses"), archived: v.boolean() },
   handler: async (ctx, args) => {
     const access = await requireFeature(ctx, "licenses", "assets.write");
+    assertUnscoped(access.scope, denialFor(access, "license.archived"), "Archiving licenses");
     const tenantId = access.company._id;
     const license = await loadLicense(ctx, tenantId, args.licenseId);
     await ctx.db.patch(license._id, { isArchived: args.archived, updatedAt: Date.now() });

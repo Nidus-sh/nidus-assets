@@ -45,10 +45,11 @@ export const Route = createFileRoute("/_app/invoices/$invoiceId")({
 });
 
 function InvoicePage() {
+  const { invoiceId } = Route.useParams();
   const on = useFeature("invoices");
   if (on === undefined) return null;
   if (!on) return <ModuleOff feature="invoices" />;
-  return <InvoicePageGated />;
+  return <InvoicePageGated key={invoiceId} />;
 }
 
 function InvoicePageGated() {
@@ -309,7 +310,7 @@ function InvoicePageGated() {
             <iframe
               title={`Invoice ${invoice.invoiceNumber ?? invoice.fileName}`}
               src={invoice.url}
-              className="h-[36rem] w-full rounded-lg border bg-muted"
+              className="h-[22rem] w-full rounded-lg border bg-muted sm:h-[36rem]"
             />
           ) : invoice.url && isImage ? (
             <img src={invoice.url} alt={invoice.fileName} className="w-full rounded-lg border object-contain" />

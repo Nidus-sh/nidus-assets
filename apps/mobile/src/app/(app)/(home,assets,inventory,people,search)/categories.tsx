@@ -3,26 +3,32 @@ import { CATEGORY_KIND_LABELS, type CategoryKind } from "@itam/shared";
 import { Switch } from "@expo/ui";
 import { Stack } from "expo-router";
 import { useState } from "react";
+import { HeaderButton } from "~/components/header";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, Loading, Message, NavRow, Section } from "~/components/ui";
 import { useLive } from "~/lib/data";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
-import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
+import { ScreenOptions, useIsSelected, useListColumn, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
 export default function CategoriesScreen() {
-  const { can } = useSession();
+  const { can, access } = useSession();
   const router = useListRouter();
   const isSelected = useIsSelected();
+  const inColumn = Boolean(useListColumn());
   const [showArchived, setShowArchived] = useState(false);
   const categories = useLive(api.categories.list, { includeArchived: true });
   const shown = (categories.data?.categories ?? []).filter((c) => showArchived || !c.isArchived);
+  const canCreate = (can("assets.write") || can("inventory.write")) && !(access && "locationScope" in access && access.locationScope);
   return (
     <>
-      <ScreenOptions options={{ title: "Categories" }} />
-      {can("assets.write") || can("inventory.write") ? (
+      <ScreenOptions
+        options={{ title: "Categories" }}
+        columnRight={canCreate ? () => <HeaderButton icon="add" label="New category" onPress={() => router.push("/category-form")} /> : undefined}
+      />
+      {!inColumn && canCreate ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button icon={toolbarIcons.add()} accessibilityLabel="New category" onPress={() => router.push("/category-form")} />
         </Stack.Toolbar>
@@ -34,6 +40,12 @@ export default function CategoriesScreen() {
       ) : (
         <FormScreen>
           <Section>
+            <NavRow
+              icon="category"
+              title="Category templates"
+              subtitle="Built-in & company category blueprints"
+              onPress={() => router.push(routes.categoryTemplates)}
+            />
             <Switch label="Show archived" value={showArchived} onValueChange={setShowArchived} />
           </Section>
           <Section>

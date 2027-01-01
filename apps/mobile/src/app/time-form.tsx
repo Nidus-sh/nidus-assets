@@ -9,7 +9,7 @@ import { Alert } from "react-native";
 import { DateRow } from "~/components/date-row";
 import { ProjectPicker } from "~/components/pickers";
 import { HeaderTextButton } from "~/components/sheet";
-import { ErrorNote, Field, FormScreen, Loading, Note, Section, SectionFooter } from "~/components/ui";
+import { ErrorNote, Field, FormScreen, Note, Section, SectionFooter } from "~/components/ui";
 import { addDraft, isOffline } from "~/lib/drafts";
 import { errorMessage, useLive } from "~/lib/data";
 import { dayString, parseDay } from "~/lib/format";
@@ -18,15 +18,27 @@ import { useSession } from "~/lib/session";
 /** Log time (optionally against a project and task), or edit an entry (`?entryId=`). */
 export default function TimeFormSheet() {
   const params = useLocalSearchParams<{ projectId?: string; entry?: string }>();
+  const { access, modules, can, has } = useSession();
   const config = useLive(api.timeEntries.config, {});
-  if (!config.data) return <Loading />;
+  const fallbackConfig: Config = {
+    entriesNeedProject: modules?.entriesNeedProject ?? false,
+    approvals: has("approvals"),
+    projects: has("projects"),
+    tasks: has("projectTasks"),
+    canManage: can("timesheets.approve"),
+    hasLaborRate: false,
+    me: {
+      userId: (access?.user?.id ?? "") as Id<"users">,
+      name: access?.user?.displayName ?? "",
+    },
+  };
   let existing: Existing | null = null;
   try {
     existing = params.entry ? (JSON.parse(params.entry) as Existing) : null;
   } catch {
     existing = null;
   }
-  return <TimeForm config={config.data} existing={existing} projectId={params.projectId ?? null} />;
+  return <TimeForm config={config.data ?? fallbackConfig} existing={existing} projectId={params.projectId ?? null} />;
 }
 
 type Config = NonNullable<ReturnType<typeof useLive<typeof api.timeEntries.config>>["data"]>;

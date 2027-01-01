@@ -38,6 +38,7 @@ import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { useDebounced } from "~/lib/use-debounced";
 
 export const Route = createFileRoute("/_app/inventory")({
   /** Old `?item=` links (from before items had their own page) redirect there. */
@@ -76,8 +77,10 @@ function InventoryPage() {
   const access = useMyAccess();
   // Bulk import and export cover every location, so a location-scoped person cannot use them (#66).
   const scoped = useScoped();
+  const [creating, setCreating] = useState(false);
+  const [transferring, setTransferring] = useState(false);
   const items = useQuery(api.stock.list, {});
-  const locations = useQuery(api.locations.list, {});
+  const locations = useQuery(api.locations.list, transferring ? {} : "skip");
   const openDiscrepancies = useQuery(api.discrepancies.list, { status: "open" });
   const canWrite = access?.permissions.includes("inventory.write") ?? false;
   const receipts = useFeature("receipts");
@@ -88,8 +91,6 @@ function InventoryPage() {
   const [filter, setFilter] = useState<StockFilter>("all");
   const navigate = useNavigate();
   const openItem = (itemId: string) => void navigate({ to: "/inventory/$itemId", params: { itemId } });
-  const [creating, setCreating] = useState(false);
-  const [transferring, setTransferring] = useState(false);
 
   const rows: StockRow[] = items?.items ?? [];
   const totals = useMemo(() => {
@@ -139,7 +140,7 @@ function InventoryPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={!items || !locations}
+                  disabled={!items}
                   onClick={() => setTransferring(true)}
                 >
                   <ArrowLeftRight />
@@ -245,7 +246,11 @@ function InventoryPage() {
               The confirmed quantity is what moves. A difference from the expected quantity goes to Review.
             </DialogDescription>
           </DialogHeader>
-          {items && locations ? <StockTransferForm embedded items={items.items} locations={locations.locations} /> : null}
+          {items && locations ? (
+            <StockTransferForm embedded items={items.items} locations={locations.locations} />
+          ) : (
+            <BlockSkeleton bordered={false} lines={4} label="Loading locations…" />
+          )}
         </DialogContent>
       </Dialog>
     </Page>
@@ -269,11 +274,23 @@ function StockTable({
   onOpen: (id: string) => void;
 }) {
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebounced(query, 200).trim();
+  const serverSearch = useQuery(
+    api.stock.search,
+    capped && debouncedQuery.length > 0 ? { query: debouncedQuery } : "skip",
+  );
   const [category, setCategory] = useState("all");
   const [sort, setSort] = useState<SortState<StockSortKey>>({ key: "sku", direction: "asc" });
+  const sourceRows = useMemo(() => {
+    if (!capped || !debouncedQuery || !serverSearch) return rows;
+    const byId = new Map<string, StockRow>();
+    for (const row of rows) byId.set(row.id, row);
+    for (const row of serverSearch.items) byId.set(row.id, row);
+    return [...byId.values()];
+  }, [capped, debouncedQuery, rows, serverSearch]);
   const categories = useMemo(
-    () => [...new Set(rows.map((row) => row.categoryName).filter((name): name is string => Boolean(name)))].sort(),
-    [rows],
+    () => [...new Set(sourceRows.map((row) => row.categoryName).filter((name): name is string => Boolean(name)))].sort(),
+    [sourceRows],
   );
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -286,7 +303,7 @@ function StockTable({
       if (!b) return -1;
       return a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }) * factor;
     };
-    return rows
+    return sourceRows
       .filter((row) => (filter === "all" ? true : stockLevel(row.onHand, row.effectiveReorderPoint) === filter))
       .filter((row) => (category === "all" ? true : row.categoryName === category))
       .filter(
@@ -323,7 +340,7 @@ function StockTable({
         if (diff !== 0) return diff;
         return left.sku.localeCompare(right.sku, undefined, { sensitivity: "base", numeric: true });
       });
-  }, [rows, filter, category, query, sort]);
+  }, [sourceRows, filter, category, query, sort]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -443,7 +460,11 @@ function StockTable({
           </TableBody>
         </Table>
       </TableFrame>
-      {capped ? <p className="text-sm text-muted-foreground">Showing the first items. Search to narrow the list.</p> : null}
+      {capped ? (
+        <p className="text-sm text-muted-foreground">
+          Showing the first 500 items. Search to find items beyond the first 500.
+        </p>
+      ) : null}
     </div>
   );
 }

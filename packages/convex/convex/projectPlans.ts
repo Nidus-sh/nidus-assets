@@ -468,11 +468,27 @@ export const start = mutation({
       throw itamError("BAD_REQUEST", "Target due date cannot be before the start date.");
     }
 
+    const now = Date.now();
     let readBy: string | undefined;
     if (args.generateWithAi) {
       const ai = await resolveAiFor(ctx, tenantId, "projectPlanning");
       if (!ai.enabled) {
         throw itamError("FORBIDDEN", ai.reason);
+      }
+      const recentDrafts = await ctx.db
+        .query("projectPlanDrafts")
+        .withIndex("by_company_created", (q) => q.eq("tenantId", tenantId))
+        .order("desc")
+        .take(5);
+      const runningMatch = recentDrafts.find(
+        (d) =>
+          d.status === "running" &&
+          now - d.updatedAt < STALE_RUN_MS &&
+          d.projectId === project._id &&
+          d.requestedByUserId === access.user._id,
+      );
+      if (runningMatch) {
+        return { draftId: runningMatch._id };
       }
       const limitMessage = "Too many AI project plan requests in a short time. Wait a minute and try again.";
       const limit = await consumeRateLimits(
@@ -489,7 +505,6 @@ export const start = mutation({
       readBy = `${ai.call.provider}:${ai.call.model}`;
     }
 
-    const now = Date.now();
     const { snapshot, scopeLocationIds, includesInventory, includesAssets } = await buildProjectPlanSnapshot(ctx, {
       tenantId,
       project,

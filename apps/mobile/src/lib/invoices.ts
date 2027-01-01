@@ -7,12 +7,12 @@ type Convex = ReturnType<typeof useConvex>;
 
 export type PickedFile = { uri: string; name: string; type: string; size?: number };
 
-/** Uploads an invoice file and saves it (deduplicated by content and number). Returns what happened, in words. */
-export async function uploadInvoice(
+/** Uploads an invoice file and saves it (deduplicated by content and number). Returns what happened, in words, plus its id. */
+export async function uploadInvoiceWithResult(
   convex: Convex,
   file: PickedFile,
   options: { invoiceNumber?: string; assetId?: Id<"assets">; stockItemId?: Id<"stockItems"> },
-) {
+): Promise<{ message: string; invoiceId: Id<"invoices"> }> {
   const { uploadUrl } = await convex.mutation(api.invoices.generateUploadUrl, {});
   const storageId = await uploadToSignedUrl(uploadUrl, file.uri, file.type);
   const saved = await convex.mutation(api.invoices.save, {
@@ -26,9 +26,24 @@ export async function uploadInvoice(
   if (!saved.ok) throw new Error(saved.message ?? "The invoice could not be saved.");
   const label = saved.invoiceNumber ? `Invoice ${saved.invoiceNumber}` : "That invoice";
   const subject = options.stockItemId ? "stock item" : "asset";
-  if (saved.alreadyLinked) return `${label} is already linked to this ${subject}.`;
-  if (saved.reused) return saved.linked ? `${label} was already on file, so it was linked instead of stored again.` : `${label} was already on file.`;
-  return saved.linked ? `${label} was saved and linked.` : `${label} was saved.`;
+  const message = saved.alreadyLinked
+    ? `${label} is already linked to this ${subject}.`
+    : saved.reused
+      ? saved.linked
+        ? `${label} was already on file, so it was linked instead of stored again.`
+        : `${label} was already on file.`
+      : saved.linked
+        ? `${label} was saved and linked.`
+        : `${label} was saved.`;
+  return { message, invoiceId: saved.invoiceId };
+}
+
+export async function uploadInvoice(
+  convex: Convex,
+  file: PickedFile,
+  options: { invoiceNumber?: string; assetId?: Id<"assets">; stockItemId?: Id<"stockItems"> },
+) {
+  return (await uploadInvoiceWithResult(convex, file, options)).message;
 }
 
 export const INVOICE_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];

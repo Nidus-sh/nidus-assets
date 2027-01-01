@@ -208,6 +208,24 @@ async function bundleIdOf(bundle) {
   return value.trim() || null;
 }
 
+/** @param {string} bundle */
+async function shortVersionOf(bundle) {
+  const value = /** @type {string} */ (await exec("/usr/bin/defaults", ["read", path.join(bundle, "Contents", "Info"), "CFBundleShortVersionString"]).catch(() => ""));
+  return value.trim() || null;
+}
+
+/** @param {string} a @param {string} b */
+function compareSemver(a, b) {
+  const parts = (/** @type {string} */ v) => v.split(/[-+]/)[0].split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const pa = parts(a);
+  const pb = parts(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
 /** @param {string} file @param {string} work */
 async function installMac(file, work) {
   const current = path.resolve(process.execPath, "..", "..", "..");
@@ -234,9 +252,19 @@ async function installMac(file, work) {
   await exec("/usr/bin/codesign", ["--verify", "--deep", "--strict", next]).catch(() => {
     throw new Error("The update's signature isn't valid. Nothing was changed.");
   });
-  const [ours, theirs, ourId, theirId] = await Promise.all([teamOf(current), teamOf(next), bundleIdOf(current), bundleIdOf(next)]);
+  const [ours, theirs, ourId, theirId, ourVer, theirVer] = await Promise.all([
+    teamOf(current),
+    teamOf(next),
+    bundleIdOf(current),
+    bundleIdOf(next),
+    shortVersionOf(current),
+    shortVersionOf(next),
+  ]);
   if (!ours || ours !== theirs || !ourId || ourId !== theirId) {
     throw new Error("The update isn't the same app from the same developer. Nothing was changed.");
+  }
+  if (!theirVer || compareSemver(theirVer, "2.0.0") < 0 || (ourVer && compareSemver(theirVer, ourVer) < 0)) {
+    throw new Error("The update is older than the installed version. Nothing was changed.");
   }
   try {
     fs.accessSync(path.dirname(current), fs.constants.W_OK);
@@ -248,9 +276,15 @@ async function installMac(file, work) {
   fs.writeFileSync(
     script,
     `#!/bin/sh
-while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done
+tries=0
+while kill -0 ${process.pid} 2>/dev/null; do
+  tries=$((tries + 1))
+  if [ "$tries" -ge 300 ]; then rm -rf "$3"; exit 1; fi
+  sleep 0.2
+done
 old="$1"; new="$2"
-mv "$old" "$old.previous" || exit 1
+rm -rf "$old.previous"
+if ! mv "$old" "$old.previous"; then rm -rf "$3"; exit 1; fi
 if /usr/bin/ditto "$new" "$old"; then rm -rf "$old.previous"; else rm -rf "$old"; mv "$old.previous" "$old"; fi
 /usr/bin/xattr -dr com.apple.quarantine "$old" 2>/dev/null
 /usr/bin/open "$old"
@@ -317,6 +351,9 @@ async function install(release, allowed, onProgress, deps = {}) {
   }
   const isPackaged = deps.isPackaged ?? Boolean(electronApi?.app.isPackaged);
   if (!isPackaged) return { ok: false, message: "Updates install only in a packaged build." };
+  if (!release || typeof release !== "object") {
+    return { ok: false, message: "That update link isn't valid." };
+  }
   const fileName = path.basename(String(release.fileName ?? ""));
   if (typeof release.url !== "string" || !allowed(release.url) || !/^[0-9a-f]{64}$/i.test(String(release.sha256)) || !fileName) {
     return { ok: false, message: "That update link isn't valid." };
@@ -343,7 +380,12 @@ async function install(release, allowed, onProgress, deps = {}) {
       await installMac(file, work);
       return { ok: true };
     }
-    return platform === "win32" ? installWindows(file, deps) : installLinux(file);
+    if (platform === "win32") {
+      return installWindows(file, deps);
+    }
+    const linuxResult = installLinux(file);
+    fs.rmSync(work, { recursive: true, force: true });
+    return linuxResult;
   } catch (error) {
     fs.rmSync(work, { recursive: true, force: true });
     return { ok: false, message: error instanceof Error ? error.message : "The update could not be installed." };
@@ -352,6 +394,7 @@ async function install(release, allowed, onProgress, deps = {}) {
 
 module.exports = {
   UPDATE_PUBLIC_KEY,
+  compareSemver,
   install,
   installWindows,
   manifestUrlsForRelease,

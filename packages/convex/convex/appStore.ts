@@ -33,7 +33,7 @@ import { action, internalMutation, internalQuery, mutation, type MutationCtx } f
 import { requirePermission } from "./lib/access";
 import { AppStoreError, appStoreConfig, appStoreEnvironmentAccepted, appStoreSalesOpen, APPSTORE_SANDBOX_COMPANY, fetchAppStoreSubscription } from "./lib/appStore";
 import { writeAudit } from "./lib/audit";
-import { loadBillingRow, syncSsoMirror } from "./lib/billing";
+import { loadBillingRow, playIsLive, syncSsoMirror } from "./lib/billing";
 import { itamError } from "./lib/errors";
 
 const snapshotArg = v.object({
@@ -58,6 +58,7 @@ function purchaseBlocker(row: Doc<"companyBilling"> | null) {
   if (!row) return "This company is on early access terms. Contact Nidus to move it onto a plan.";
   if (row.plan === "enterprise" && row.status !== "canceled") return "Enterprise terms are set by contract. Contact Nidus to change them.";
   if (stripeLive(row)) return "This company pays through Stripe. Change the plan in Manage billing on nidus.sh.";
+  if (playIsLive(row)) return "This company pays through Google Play. Cancel there first to pay through the App Store instead.";
   return null;
 }
 
@@ -187,17 +188,18 @@ export const applySubscription = internalMutation({
     ) {
       return { status: "ignored", message: "This company already has a newer App Store subscription." };
     }
-    if (live && stripeLive(row)) {
+    if (live && (stripeLive(row) || playIsLive(row))) {
       // Should not happen (the app refuses), but never bill a company twice silently.
-      console.error(`[appstore] ${row.tenantId} has a live Stripe subscription and bought in the app`);
+      const existingPayer = stripeLive(row) ? "Stripe" : "Google Play";
+      console.error(`[appstore] ${row.tenantId} has a live ${existingPayer} subscription and bought in the app`);
       await writeAudit(ctx, {
         tenantId: row.tenantId,
         action: "billing.appstore_conflict",
         entityTable: "companyBilling",
         entityId: row._id,
-        afterJson: JSON.stringify({ productId: snapshot.productId, originalTransactionId: snapshot.originalTransactionId }),
+        afterJson: JSON.stringify({ productId: snapshot.productId, originalTransactionId: snapshot.originalTransactionId, existingPayer }),
       });
-      return { status: "ignored", message: "This company already pays through Stripe. Contact Nidus to get the App Store purchase refunded." };
+      return { status: "ignored", message: `This company already pays through ${existingPayer}. Contact Nidus to get the App Store purchase refunded.` };
     }
     const now = Date.now();
     const status = snapshot.revokedAt !== null ? "canceled" : billingStatusFromAppStore(snapshot.status);

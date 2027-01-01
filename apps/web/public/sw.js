@@ -23,7 +23,7 @@ const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 const ASSET_CACHE = `${PREFIX}assets-${VERSION}`;
 const FONT_CACHE = `${PREFIX}fonts-v1`;
 const OFFLINE_URL = "/offline.html";
-const ASSET_CACHE_MAX_ENTRIES = 120;
+const ASSET_CACHE_MAX_ENTRIES = 300;
 
 const PRECACHE = [
   OFFLINE_URL,

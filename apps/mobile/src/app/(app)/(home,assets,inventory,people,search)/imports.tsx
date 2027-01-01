@@ -12,6 +12,7 @@ import {
   detectColumnDateFormat,
   extractCsvPreviewSample,
   extractCsvRecords,
+  importTemplateCsv,
   isDateTarget,
   isEnumTarget,
   isUppercaseTarget,
@@ -30,11 +31,12 @@ import {
 import { Picker, Switch } from "@expo/ui";
 import { useConvex } from "convex/react";
 import * as DocumentPicker from "expo-document-picker";
-import { File } from "expo-file-system";
+import { File, Paths } from "expo-file-system";
 import { Stack } from "expo-router";
+import * as Sharing from "expo-sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, NavRow, Note, PrimaryButton, Section, SectionFooter } from "~/components/ui";
-import { errorMessage, useLive, useMutation } from "~/lib/data";
+import { errorMessage, useDebounced, useLive, useMutation } from "~/lib/data";
 import { formatDate, whole } from "~/lib/format";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
@@ -79,6 +81,7 @@ export default function ImportScreen() {
   const appliedRunStamp = useRef<string | null>(null);
 
   const recent = useLive(api.imports.recent, { kind });
+  const templateFields = useLive(api.imports.assetTemplateFields, { kind });
   const assistStatus = useLive(api.csvImportAssist.status, { kind });
   const activeRun = useLive(api.csvImportAssist.get, activeRunId ? { runId: activeRunId } : "skip");
   const startAssist = useMutation(api.csvImportAssist.start);
@@ -90,11 +93,12 @@ export default function ImportScreen() {
   );
 
   const extracted = useMemo(() => (rawCsv ? extractCsvRecords(rawCsv) : null), [rawCsv]);
+  const debouncedOverrides = useDebounced(cellOverrides, 200);
 
   const application = useMemo(() => {
     if (!extracted || !extracted.ok) return null;
-    return applyCsvMappingAndCleanup(extracted, kind, plans, targets, cellOverrides);
-  }, [extracted, kind, plans, targets, cellOverrides]);
+    return applyCsvMappingAndCleanup(extracted, kind, plans, targets, debouncedOverrides);
+  }, [extracted, kind, plans, targets, debouncedOverrides]);
 
   const duplicateArgs = useMemo(() => {
     if (!application || !showMapper || assistStatus.data?.scopeBlocked) return "skip" as const;
@@ -182,7 +186,16 @@ export default function ImportScreen() {
     appliedRunStamp.current = null;
 
     try {
+      const MAX_CSV_BYTES = 5 * 1024 * 1024;
+      if (typeof picked.size === "number" && picked.size > MAX_CSV_BYTES) {
+        setError("CSV files must be 5 MB or smaller. Split larger spreadsheets into smaller batches.");
+        return;
+      }
       const text = await new File(picked.uri).text();
+      if (text.length > MAX_CSV_BYTES) {
+        setError("CSV files must be 5 MB or smaller. Split larger spreadsheets into smaller batches.");
+        return;
+      }
       setRawCsv(text);
       setFileName(picked.name);
       const parsed = extractCsvRecords(text);
@@ -339,6 +352,30 @@ export default function ImportScreen() {
             label={busy ? "Reading…" : rawCsv ? "Choose another file" : "Choose CSV file"}
             disabled={busy}
             onPress={() => void choose()}
+          />
+          <ActionRow
+            icon="download"
+            label={`Download ${kind === "stock" ? "stock" : "assets"} CSV template`}
+            disabled={busy}
+            onPress={() =>
+              void (async () => {
+                try {
+                  const customKeys = (templateFields.data?.fields ?? []).map((f) => f.key);
+                  const csv = importTemplateCsv(kind, customKeys);
+                  const name = `${kind}-import-template.csv`;
+                  const out = new File(Paths.cache, name);
+                  if (out.exists) out.delete();
+                  out.create();
+                  out.write(csv);
+                  await Sharing.shareAsync(out.uri, {
+                    mimeType: "text/csv",
+                    dialogTitle: name,
+                  });
+                } catch (caught) {
+                  setError(errorMessage(caught));
+                }
+              })()
+            }
           />
           {rawCsv ? <InfoRow label="File" value={fileName} /> : null}
           {rawCsv ? (
@@ -570,7 +607,11 @@ export default function ImportScreen() {
               <PrimaryButton
                 label={busy ? "Running dry run…" : "Run dry run with mapped CSV"}
                 disabled={!canRunMappedDryRun}
-                onPress={() => void runDryRun(application.canonicalCsv, fileName)}
+                onPress={() => {
+                  if (!extracted || !extracted.ok) return;
+                  const latest = applyCsvMappingAndCleanup(extracted, kind, plans, targets, cellOverrides);
+                  void runDryRun(latest.canonicalCsv, fileName);
+                }}
               />
             </Section>
           </>

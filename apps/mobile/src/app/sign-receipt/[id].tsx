@@ -4,9 +4,10 @@ import { RECEIPT_KIND_LABELS, RECEIPT_LEGAL_NOTE, WIPE_METHOD_LABELS, type Recei
 import { Host } from "@expo/ui";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { PromptModal } from "~/components/prompt-modal";
 import { HeaderTextButton } from "~/components/sheet";
 import { type Point, SignaturePad, strokesJson } from "~/components/signature-pad";
 import { Glyph, Loading, Message } from "~/components/ui";
@@ -65,6 +66,7 @@ export default function SignReceiptScreen() {
   const [outcome, setOutcome] = useState<{ kind: "signed"; copyTo: string | null } | { kind: "declined" } | null>(null);
   const [padKey, setPadKey] = useState(0);
   const [signing, setSigning] = useState(false);
+  const [declineOpen, setDeclineOpen] = useState(false);
   const witness = access?.user?.displayName ?? "IT";
   const inPerson = mode === "inPerson";
   const r = receipt.data;
@@ -156,30 +158,28 @@ export default function SignReceiptScreen() {
     }
   }
 
+  async function runDecline(reason?: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      if (inPerson) await declineInPerson({ receiptId, reason: reason?.trim() || undefined });
+      else await declineOwn({ receiptId, reason: reason?.trim() || undefined });
+      setOutcome({ kind: "declined" });
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function decline() {
-    const run = async (reason?: string) => {
-      setBusy(true);
-      setError(null);
-      try {
-        if (inPerson) await declineInPerson({ receiptId, reason: reason?.trim() || undefined });
-        else await declineOwn({ receiptId, reason: reason?.trim() || undefined });
-        setOutcome({ kind: "declined" });
-      } catch (caught) {
-        setError(errorMessage(caught));
-      } finally {
-        setBusy(false);
-      }
-    };
-    if (Alert.prompt) {
+    if (Platform.OS === "ios" && typeof Alert.prompt === "function") {
       Alert.prompt("What's wrong?", "Nothing is signed. Say what's missing or different, and IT can correct the receipt and ask again.", [
         { text: "Back", style: "cancel" },
-        { text: "Decline receipt", style: "destructive", onPress: (reason?: string) => void run(reason) },
+        { text: "Decline receipt", style: "destructive", onPress: (reason?: string) => void runDecline(reason) },
       ]);
     } else {
-      Alert.alert("Something is wrong", "Nothing is signed. IT can correct the receipt and ask again.", [
-        { text: "Back", style: "cancel" },
-        { text: "Decline receipt", style: "destructive", onPress: () => void run() },
-      ]);
+      setDeclineOpen(true);
     }
   }
 
@@ -378,6 +378,20 @@ export default function SignReceiptScreen() {
             </View>
           </View>
         </View>
+        <PromptModal
+          visible={declineOpen}
+          title="What's wrong?"
+          message="Nothing is signed. Say what's missing or different, and IT can correct the receipt and ask again."
+          placeholder="Optional note for IT"
+          cancelLabel="Back"
+          confirmLabel="Decline receipt"
+          destructive
+          onCancel={() => setDeclineOpen(false)}
+          onConfirm={(reason) => {
+            setDeclineOpen(false);
+            void runDecline(reason);
+          }}
+        />
       </View>
     </>
   );

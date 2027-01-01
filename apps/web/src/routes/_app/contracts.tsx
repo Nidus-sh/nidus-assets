@@ -4,7 +4,7 @@ import { CONTRACT_KIND_LABELS, type ContractState } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { ChevronRight, Plus, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { CheckField } from "~/components/check-field";
 import { ContractForm, emptyContract } from "~/components/contract-form";
 import { PageSkeleton, TableSkeleton } from "~/components/loading";
@@ -71,30 +71,32 @@ function ContractList() {
   const listed = useQuery(api.contracts.list, archived ? { includeArchived: true } : {});
   const aiStatus = useQuery(api.contractImport.status, listed?.canManage ? {} : "skip");
 
-  const term = search.trim().toLowerCase();
   const pickFilter = (next: ContractFilter) => setStatusFilter((current) => (current === next ? "" : next));
-  const filtered = (listed?.contracts ?? [])
-    .filter((contract) => !statusFilter || contract.state === statusFilter)
-    .filter(
-      (contract) =>
-        !term ||
-        contract.name.toLowerCase().includes(term) ||
-        (contract.vendor ?? "").toLowerCase().includes(term) ||
-        (contract.reference ?? "").toLowerCase().includes(term) ||
-        CONTRACT_KIND_LABELS[contract.kind].toLowerCase().includes(term),
-    );
-  const visible = [...filtered].sort((left, right) => {
-    let cmp = 0;
-    if (sort.key === "name") cmp = left.name.localeCompare(right.name);
-    else if (sort.key === "kind") cmp = CONTRACT_KIND_LABELS[left.kind].localeCompare(CONTRACT_KIND_LABELS[right.kind]);
-    else if (sort.key === "assets") cmp = left.coveredAssets - right.coveredAssets;
-    else if (sort.key === "renewal") {
-      const a = left.decisionDay ?? left.endDay ?? "9999-99-99";
-      const b = right.decisionDay ?? right.endDay ?? "9999-99-99";
-      cmp = a.localeCompare(b);
-    }
-    return sort.direction === "asc" ? cmp : -cmp;
-  });
+  const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const filtered = (listed?.contracts ?? [])
+      .filter((contract) => !statusFilter || contract.state === statusFilter)
+      .filter(
+        (contract) =>
+          !term ||
+          contract.name.toLowerCase().includes(term) ||
+          (contract.vendor ?? "").toLowerCase().includes(term) ||
+          (contract.reference ?? "").toLowerCase().includes(term) ||
+          CONTRACT_KIND_LABELS[contract.kind].toLowerCase().includes(term),
+      );
+    return [...filtered].sort((left, right) => {
+      let cmp = 0;
+      if (sort.key === "name") cmp = left.name.localeCompare(right.name);
+      else if (sort.key === "kind") cmp = CONTRACT_KIND_LABELS[left.kind].localeCompare(CONTRACT_KIND_LABELS[right.kind]);
+      else if (sort.key === "assets") cmp = left.coveredAssets - right.coveredAssets;
+      else if (sort.key === "renewal") {
+        const a = left.decisionDay ?? left.endDay ?? "9999-99-99";
+        const b = right.decisionDay ?? right.endDay ?? "9999-99-99";
+        cmp = a.localeCompare(b);
+      }
+      return sort.direction === "asc" ? cmp : -cmp;
+    });
+  }, [listed?.contracts, search, sort.direction, sort.key, statusFilter]);
 
   return (
     <Page>

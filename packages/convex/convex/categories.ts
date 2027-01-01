@@ -1,20 +1,25 @@
-import { LIST_CAP, slugifyName, validateFieldKey, type CategoryKind } from "@itam/shared";
+import { slugifyName, validateFieldKey, type CategoryKind } from "@itam/shared";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
-import { requireAnyPermission, requirePermission } from "./lib/access";
+import { requireAnyPermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
+import { assertUnscoped, denialFor, requireAnyScoped, requireScoped } from "./lib/locationScope";
 import { categoryKind, fieldType } from "./validators";
 
 async function requireCategoryWrite(ctx: MutationCtx, kind: CategoryKind) {
-  if (kind === "stock") {
-    return await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
-  }
-  return await requirePermission(ctx, "assets.write");
+  const access =
+    kind === "stock"
+      ? await requireAnyScoped(ctx, ["assets.write", "inventory.write"])
+      : await requireScoped(ctx, "assets.write");
+  assertUnscoped(access.scope, denialFor(access, "catalog.category_write"), "Editing categories");
+  return access;
 }
+
+const CATEGORY_LIST_CAP = 500;
 
 export const list = query({
   args: { includeArchived: v.optional(v.boolean()) },
@@ -25,7 +30,7 @@ export const list = query({
       .withIndex("by_company_and_archived", (q) =>
         q.eq("tenantId", access.company._id).eq("isArchived", false),
       )
-      .take(LIST_CAP + 1);
+      .take(CATEGORY_LIST_CAP + 1);
     let archived: typeof rows = [];
     if (args.includeArchived) {
       archived = await ctx.db
@@ -33,12 +38,14 @@ export const list = query({
         .withIndex("by_company_and_archived", (q) =>
           q.eq("tenantId", access.company._id).eq("isArchived", true),
         )
-        .take(LIST_CAP + 1);
+        .take(CATEGORY_LIST_CAP + 1);
     }
-    const combined = [...rows, ...archived].slice(0, LIST_CAP);
+    const combined = [...rows, ...archived]
+      .sort((left, right) => Number(left.isArchived) - Number(right.isArchived) || left.name.localeCompare(right.name))
+      .slice(0, CATEGORY_LIST_CAP);
     return {
       categories: combined.map(summarize),
-      capped: rows.length > LIST_CAP || archived.length > LIST_CAP,
+      capped: rows.length > CATEGORY_LIST_CAP || archived.length > CATEGORY_LIST_CAP,
     };
   },
 });
@@ -55,7 +62,7 @@ export const get = query({
     const fields = await ctx.db
       .query("categoryFields")
       .withIndex("by_category", (q) => q.eq("categoryId", category._id))
-      .take(40);
+      .take(200);
     const visible = fields.filter((field) => field.tenantId === category.tenantId);
     visible.sort((left, right) => left.sortOrder - right.sortOrder);
     return {
@@ -344,13 +351,13 @@ async function assertKindChange(
     if (!category) {
       return;
     }
-    const assets = await ctx.db
+    const activeAsset = await ctx.db
       .query("assets")
-      .withIndex("by_company_and_category", (q) =>
-        q.eq("tenantId", category.tenantId).eq("categoryId", categoryId),
+      .withIndex("by_company_category_available", (q) =>
+        q.eq("tenantId", category.tenantId).eq("categoryId", categoryId).eq("isArchived", false),
       )
-      .take(1);
-    if (assets.some((asset) => !asset.isArchived)) {
+      .first();
+    if (activeAsset) {
       throw itamError("BAD_REQUEST", "This category still has assets.");
     }
   }
@@ -361,22 +368,22 @@ async function assertCategoryUnused(ctx: MutationCtx, categoryId: Id<"categories
   if (!category) {
     return;
   }
-  const assets = await ctx.db
+  const activeAsset = await ctx.db
     .query("assets")
-    .withIndex("by_company_and_category", (q) =>
-      q.eq("tenantId", category.tenantId).eq("categoryId", categoryId),
+    .withIndex("by_company_category_available", (q) =>
+      q.eq("tenantId", category.tenantId).eq("categoryId", categoryId).eq("isArchived", false),
     )
-    .take(20);
-  if (assets.some((asset) => !asset.isArchived)) {
+    .first();
+  if (activeAsset) {
     throw itamError("BAD_REQUEST", "Archive or move the assets in this category first.");
   }
-  const stock = await ctx.db
+  const activeStock = await ctx.db
     .query("stockItems")
-    .withIndex("by_company_and_archived", (q) =>
-      q.eq("tenantId", category.tenantId).eq("isArchived", false),
+    .withIndex("by_company_category_archived", (q) =>
+      q.eq("tenantId", category.tenantId).eq("categoryId", categoryId).eq("isArchived", false),
     )
-    .take(50);
-  if (stock.length === 50 || stock.some((item) => item.categoryId === categoryId)) {
+    .first();
+  if (activeStock) {
     throw itamError("BAD_REQUEST", "Archive or move the stock items in this category first.");
   }
 }

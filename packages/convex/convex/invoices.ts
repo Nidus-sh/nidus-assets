@@ -271,7 +271,7 @@ export const setDetails = mutation({
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
     await assertModuleOn(ctx, access.company._id, "invoices");
     const invoice = await requireCompanyDoc(await ctx.db.get(args.invoiceId), access.company._id, "Invoice was not found.");
-    await requireVisible(ctx, access, invoice);
+    await requireEditable(ctx, access, invoice);
     const moneyError = validateMoney(args.amountMinor ?? undefined, args.currency ?? undefined);
     if (moneyError) {
       throw itamError("BAD_REQUEST", moneyError.replace("Purchase cost", "Amount"));
@@ -333,7 +333,7 @@ export const update = mutation({
     await assertModuleOn(ctx, access.company._id, "invoices");
     const tenantId = access.company._id;
     const invoice = await requireCompanyDoc(await ctx.db.get(args.invoiceId), tenantId, "Invoice was not found.");
-    await requireVisible(ctx, access, invoice);
+    await requireEditable(ctx, access, invoice);
     const fileName = withExtension(cleanFileName(args.fileName), invoice.contentType);
     if (!fileName) {
       throw itamError("BAD_REQUEST", "A file name is required.");
@@ -395,8 +395,12 @@ export const replaceFile = mutation({
       throw itamError("BAD_REQUEST", "Upload the invoice before saving it.");
     }
     const invoice = await ctx.db.get(args.invoiceId);
-    if (!invoice || invoice.tenantId !== tenantId || !(await invoiceVisible(ctx, invoice, await viewerFor(ctx, access)))) {
+    const viewer = await viewerFor(ctx, access);
+    if (!invoice || invoice.tenantId !== tenantId || !(await invoiceVisible(ctx, invoice, viewer))) {
       return reject(ctx, file, "Invoice was not found.");
+    }
+    if (!(await invoiceEditableInScope(ctx, invoice, viewer))) {
+      return reject(ctx, file, "This invoice also covers items outside your locations, so replacing its file requires access to all locations.");
     }
     if (file.size <= 0 || file.size > INVOICE_MAX_BYTES) {
       return reject(ctx, file, "That invoice is empty or larger than 25 MB.");
@@ -703,9 +707,9 @@ async function presentMany(ctx: QueryCtx, rows: Doc<"invoices">[], viewer: Invoi
 }
 
 /** Who is reading, for location scope (#66). */
-type InvoiceViewer = { scope: LocationScope; userId: Id<"users"> };
+export type InvoiceViewer = { scope: LocationScope; userId: Id<"users"> };
 
-async function viewerFor(ctx: QueryCtx, access: InvoiceActor): Promise<InvoiceViewer> {
+export async function viewerFor(ctx: QueryCtx, access: InvoiceActor): Promise<InvoiceViewer> {
   return {
     scope: await loadLocationScope(ctx, { user: { _id: access.user._id, tenantId: access.company._id }, permissions: access.permissions }),
     userId: access.user._id,
@@ -717,7 +721,7 @@ async function viewerFor(ctx: QueryCtx, access: InvoiceActor): Promise<InvoiceVi
  * asset in their locations. Invoices are company-wide files, so one linked
  * only to stock or to assets elsewhere stays hidden.
  */
-async function invoiceVisible(ctx: QueryCtx, invoice: Doc<"invoices">, viewer: InvoiceViewer) {
+export async function invoiceVisible(ctx: QueryCtx, invoice: Doc<"invoices">, viewer: InvoiceViewer) {
   if (viewer.scope.all || invoice.uploadedByUserId === viewer.userId) return true;
   const links = await ctx.db
     .query("invoiceAssetLinks")
@@ -730,10 +734,38 @@ async function invoiceVisible(ctx: QueryCtx, invoice: Doc<"invoices">, viewer: I
   return false;
 }
 
-/** Edits need the same visibility as reads; a hidden invoice is "not found". */
-async function requireVisible(ctx: QueryCtx, access: InvoiceActor, invoice: Doc<"invoices">) {
-  if (!(await invoiceVisible(ctx, invoice, await viewerFor(ctx, access)))) {
+async function invoiceEditableInScope(ctx: QueryCtx, invoice: Doc<"invoices">, viewer: InvoiceViewer) {
+  if (viewer.scope.all) return true;
+  if (invoice.purchaseOrderId) return false;
+  const stockLink = await ctx.db
+    .query("invoiceStockLinks")
+    .withIndex("by_company_and_invoice", (q) => q.eq("tenantId", invoice.tenantId).eq("invoiceId", invoice._id))
+    .first();
+  if (stockLink) return false;
+  const assetLinks = await ctx.db
+    .query("invoiceAssetLinks")
+    .withIndex("by_company_and_invoice", (q) => q.eq("tenantId", invoice.tenantId).eq("invoiceId", invoice._id))
+    .take(VISIBILITY_SCAN);
+  for (const link of assetLinks) {
+    const asset = await ctx.db.get(link.assetId);
+    if (asset && asset.tenantId === invoice.tenantId && !inScope(viewer.scope, asset.locationId)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Edits need visibility first (so hidden invoices stay "not found"), plus full scope over every linked item. */
+async function requireEditable(ctx: QueryCtx, access: InvoiceActor, invoice: Doc<"invoices">) {
+  const viewer = await viewerFor(ctx, access);
+  if (!(await invoiceVisible(ctx, invoice, viewer))) {
     throw itamError("NOT_FOUND", "Invoice was not found.");
+  }
+  if (!(await invoiceEditableInScope(ctx, invoice, viewer))) {
+    throw itamError(
+      "FORBIDDEN",
+      "This invoice also covers items outside your locations, so editing it requires access to all locations.",
+    );
   }
 }
 

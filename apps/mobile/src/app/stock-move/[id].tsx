@@ -45,6 +45,7 @@ export default function StockMoveSheet() {
   const [arrivedText, setArrivedText] = useState("1");
   const [fromId, setFromId] = useState<string | null>(null);
   const [toId, setToId] = useState<string | null>(null);
+  const [issuedToLocationId, setIssuedToLocationId] = useState<string | null>(null);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
   const [requestReceipt, setRequestReceipt] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -149,6 +150,7 @@ export default function StockMoveSheet() {
         idempotencyKey,
         recipientUserId: (type === "issue" ? recipient?.userId : null) as Id<"users"> | undefined,
         recipientPersonId: (type === "issue" && !recipient?.userId ? recipient?.personId : null) as Id<"directoryPeople"> | undefined,
+        issuedToLocationId: (type === "issue" ? issuedToLocationId : null) as Id<"locations"> | undefined,
         projectId: (type === "issue" ? projectId : null) as Id<"projects"> | undefined,
         requestReceipt: type === "issue" && recipient && requestReceipt ? true : undefined,
         asAssets: issuingAsAssets
@@ -217,6 +219,11 @@ export default function StockMoveSheet() {
             {recipient && has("receipts") ? (
               <Switch label="Ask them to sign a receipt" value={requestReceipt} onValueChange={setRequestReceipt} />
             ) : null}
+            <LocationPicker
+              value={issuedToLocationId}
+              onChange={setIssuedToLocationId}
+              noneLabel="Used at location (optional)"
+            />
             {has("projects") ? <ProjectPicker value={projectId} onChange={setProjectId} /> : null}
           </Section>
         ) : null}

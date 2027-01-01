@@ -15,6 +15,7 @@ import {
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { Alert } from "react-native";
+import { PromptModal } from "~/components/prompt-modal";
 import { SheetHeader } from "~/components/sheet";
 import {
   ActionRow,
@@ -23,6 +24,7 @@ import {
   FormScreen,
   InfoRow,
   Loading,
+  NavRow,
   Note,
   Section,
   SectionFooter,
@@ -78,6 +80,8 @@ function ProjectPlanBody({ projectId }: { projectId: Id<"projects"> }) {
   const [newTaskKey, setNewTaskKey] = useState(0);
   const [newEquipName, setNewEquipName] = useState("");
   const [newEquipKey, setNewEquipKey] = useState(0);
+  const [editingPlanTask, setEditingPlanTask] = useState<{ id: string; title: string } | null>(null);
+  const [editingEquipQty, setEditingEquipQty] = useState<{ id: string; name: string; quantity: number } | null>(null);
 
   const [confirmTasks, setConfirmTasks] = useState(true);
   const [confirmTimeline, setConfirmTimeline] = useState(false);
@@ -471,10 +475,37 @@ function ProjectPlanBody({ projectId }: { projectId: Id<"projects"> }) {
                     ? `${formatMinor(item.unitCostMinor, item.currency)} (${PROJECT_COST_BASIS_LABELS[item.costBasis]})`
                     : PROJECT_COST_BASIS_LABELS[item.costBasis];
                 return (
-                  <InfoRow
+                  <NavRow
                     key={item.id}
-                    label={`${item.name} ×${item.quantity} (${item.availableInStock} in stock, ${toAcquire} to buy)`}
+                    title={`${item.name} ×${item.quantity}`}
+                    subtitle={`${item.availableInStock} in stock · ${toAcquire} to buy`}
                     value={priceText}
+                    onPress={
+                      readOnly
+                        ? undefined
+                        : () =>
+                            Alert.alert(item.name, `Quantity: ${item.quantity}`, [
+                              {
+                                text: "Change quantity…",
+                                onPress: () =>
+                                  setEditingEquipQty({
+                                    id: item.id,
+                                    name: item.name,
+                                    quantity: item.quantity,
+                                  }),
+                              },
+                              {
+                                text: "Remove item",
+                                style: "destructive",
+                                onPress: () =>
+                                  patchDraft((d) => ({
+                                    ...d,
+                                    equipment: d.equipment.filter((e) => e.id !== item.id),
+                                  })),
+                              },
+                              { text: "Cancel", style: "cancel" },
+                            ])
+                    }
                   />
                 );
               })}
@@ -534,10 +565,31 @@ function ProjectPlanBody({ projectId }: { projectId: Id<"projects"> }) {
 
             <Section title={`Checklist tasks (${draft.tasks.length})`}>
               {draft.tasks.map((task, idx) => (
-                <InfoRow
+                <NavRow
                   key={task.id}
-                  label={`${idx + 1}. ${task.title}`}
+                  title={`${idx + 1}. ${task.title}`}
                   value={task.dueDay ?? "Unassigned"}
+                  onPress={
+                    readOnly
+                      ? undefined
+                      : () =>
+                          Alert.alert(task.title, undefined, [
+                            {
+                              text: "Edit title…",
+                              onPress: () => setEditingPlanTask({ id: task.id, title: task.title }),
+                            },
+                            {
+                              text: "Remove task",
+                              style: "destructive",
+                              onPress: () =>
+                                patchDraft((d) => ({
+                                  ...d,
+                                  tasks: d.tasks.filter((t) => t.id !== task.id),
+                                })),
+                            },
+                            { text: "Cancel", style: "cancel" },
+                          ])
+                  }
                 />
               ))}
               {!readOnly ? (
@@ -625,6 +677,45 @@ function ProjectPlanBody({ projectId }: { projectId: Id<"projects"> }) {
           </>
         ) : null}
       </FormScreen>
+      <PromptModal
+        visible={Boolean(editingPlanTask)}
+        title="Edit task title"
+        defaultValue={editingPlanTask?.title ?? ""}
+        placeholder="Task title"
+        confirmLabel="Save"
+        onCancel={() => setEditingPlanTask(null)}
+        onConfirm={(val) => {
+          const target = editingPlanTask;
+          setEditingPlanTask(null);
+          if (!target || !val.trim()) return;
+          patchDraft((d) => ({
+            ...d,
+            tasks: d.tasks.map((t) => (t.id === target.id ? { ...t, title: val.trim() } : t)),
+          }));
+        }}
+      />
+      <PromptModal
+        visible={Boolean(editingEquipQty)}
+        title={editingEquipQty ? `${editingEquipQty.name} quantity` : "Quantity"}
+        defaultValue={editingEquipQty ? String(editingEquipQty.quantity) : "1"}
+        placeholder="Quantity"
+        confirmLabel="Save"
+        onCancel={() => setEditingEquipQty(null)}
+        onConfirm={(val) => {
+          const target = editingEquipQty;
+          setEditingEquipQty(null);
+          const qty = Math.floor(Number(val.trim()));
+          if (!target || !Number.isFinite(qty) || qty < 1) return;
+          patchDraft((d) => ({
+            ...d,
+            equipment: d.equipment.map((e) =>
+              e.id === target.id
+                ? { ...e, quantity: qty, toAcquireQty: computeToAcquireQty(qty, e.availableInStock) }
+                : e,
+            ),
+          }));
+        }}
+      />
     </>
   );
 }

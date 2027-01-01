@@ -1,20 +1,22 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { ASSET_OWNERSHIP_LABELS, DISPOSAL_METHOD_LABELS, TICKET_CLASSIFICATION_LABELS, TICKET_CLASSIFICATIONS, WARRANTY_SOURCE_LABELS, WIPE_METHOD_LABELS, type DisposalMethod, type WipeMethod } from "@itam/shared";
+import { ASSET_OWNERSHIP_LABELS, CONTRACT_KIND_LABELS, DISPOSAL_METHOD_LABELS, MAINTENANCE_KIND_LABELS, TICKET_CLASSIFICATION_LABELS, TICKET_CLASSIFICATIONS, WARRANTY_SOURCE_LABELS, WIPE_METHOD_LABELS, type ContractKind, type DisposalMethod, type MaintenanceKind, type WipeMethod } from "@itam/shared";
 import { Button, Column, RNHostView, Row, Text } from "@expo/ui";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { ActionSheetIOS, Alert, Linking, Platform, Pressable, ScrollView, Share } from "react-native";
+import { DateRow } from "~/components/date-row";
 import { statusColorFor } from "~/components/receipt-status";
+import { RecordFieldsSection } from "~/components/record-fields";
 import { RecordProjects } from "~/components/record-projects";
 import { toolbarIcons } from "~/components/toolbar";
-import { FormScreen, InfoRow, Loading, Message, NavRow, Note, Pill, Section, SectionFooter } from "~/components/ui";
+import { ActionRow, FormScreen, InfoRow, Loading, Message, NavRow, Note, Pill, PrimaryButton, Section, SectionFooter } from "~/components/ui";
 import { useAction, useLive, useMutation, useRun } from "~/lib/data";
 import { preparePhoto, uploadToSignedUrl } from "~/lib/files";
-import { formatDate, formatDateTime, formatDay, formatMoney, readableAction, whole } from "~/lib/format";
+import { dayString, formatDate, formatDateTime, formatDay, formatMoney, formatUtcDate, parseDay, readableAction, utcMidnight, whole } from "~/lib/format";
 import { useRecents } from "~/lib/recents";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
@@ -47,10 +49,19 @@ export default function AssetDetailScreen() {
   const warrantyCapability = useLive(api.warranty.assetCapability, { assetId });
   const leases = useLive(api.leaseReturns.forAsset, { assetId });
   const maintenance = useLive(api.maintenance.forAsset, has("maintenance") ? { assetId } : "skip");
+  const categoryDetail = useLive(api.categories.get, data?.categoryId ? { categoryId: data.categoryId } : "skip");
+  const coveredContracts = useLive(api.contracts.forAsset, has("contracts") ? { assetId } : "skip");
+  const deviceLicenses = useLive(api.licenses.forHolder, has("licenses") ? { assetId } : "skip");
+  const myAssignments = useLive(
+    api.custody.myAssignments,
+    can("acknowledgments.respond") ? {} : "skip",
+  );
 
   const assign = useMutation(api.custody.assign);
   const completeScheduledNow = useMutation(api.scheduledCheckouts.completeNow);
+  const rescheduleCheckout = useMutation(api.scheduledCheckouts.reschedule);
   const cancelScheduled = useMutation(api.scheduledCheckouts.cancel);
+  const [rescheduling, setRescheduling] = useState(false);
   const checkWarranty = useAction(api.warranty.checkAsset);
   const archive = useMutation(api.assets.archive);
   const restore = useMutation(api.assets.restore);
@@ -311,6 +322,29 @@ export default function AssetDetailScreen() {
           ) : null}
         </Section>
 
+        {(() => {
+          const pendingAck = (myAssignments.data?.assignments ?? []).find(
+            (row) => row.assetId === assetId && row.acknowledgmentId && row.acknowledgmentStatus === "pending",
+          );
+          if (!pendingAck || !pendingAck.acknowledgmentId) return null;
+          return (
+            <Section title="Your acknowledgment">
+              <PrimaryButton
+                label="Sign equipment acknowledgment"
+                onPress={() =>
+                  router.push({
+                    pathname: "/acknowledge/[id]",
+                    params: { id: pendingAck.acknowledgmentId!, name: a.name, tag: a.assetTag },
+                  })
+                }
+              />
+              <SectionFooter>
+                <Note>This device is assigned to you and waiting for your acknowledgment.</Note>
+              </SectionFooter>
+            </Section>
+          );
+        })()}
+
         {suggested && can("assets.assign") ? (
           <Section>
             <NavRow icon="sparkles" title={`Intune says ${suggested.displayName ?? suggested.userPrincipalName} uses this device.`} />
@@ -345,6 +379,32 @@ export default function AssetDetailScreen() {
             {a.scheduledCheckout.notes ? <InfoRow label="Notes" value={a.scheduledCheckout.notes} /> : null}
             {can("assets.assign") ? (
               <>
+                {rescheduling ? (
+                  <>
+                    <DateRow
+                      title="New start date"
+                      value={parseDay(a.scheduledCheckout.startDay)}
+                      optional={false}
+                      onChange={(nextDate) => {
+                        if (!nextDate) return;
+                        setRescheduling(false);
+                        void run(
+                          () =>
+                            rescheduleCheckout({
+                              scheduledCheckoutId: a.scheduledCheckout!.id,
+                              startDay: dayString(nextDate),
+                              notes: a.scheduledCheckout!.notes ?? undefined,
+                              requestReceipt: a.scheduledCheckout!.requestReceipt || undefined,
+                            }),
+                          "Couldn't change start date",
+                        );
+                      }}
+                    />
+                    <ActionRow label="Keep current date" onPress={() => setRescheduling(false)} />
+                  </>
+                ) : (
+                  <NavRow icon="calendar" title="Change start date" onPress={() => setRescheduling(true)} />
+                )}
                 <NavRow
                   icon="check"
                   title="Hand over now"
@@ -459,7 +519,7 @@ export default function AssetDetailScreen() {
           <Section title="Ownership and purchase">
             <InfoRow label="Ownership" value={ASSET_OWNERSHIP_LABELS[ownership]} />
             {a.vendor ? <InfoRow label="Vendor" value={a.vendor} /> : null}
-            {a.purchaseDate ? <InfoRow label="Purchased" value={formatDate(a.purchaseDate)} /> : null}
+            {a.purchaseDate ? <InfoRow label="Purchased" value={formatUtcDate(a.purchaseDate)} /> : null}
             {a.purchaseCostMinor != null ? (
               <InfoRow label={ownership === "owned" ? "Cost" : "Buyout value"} value={formatMoney(a.purchaseCostMinor, a.purchaseCurrency ?? "USD")} />
             ) : null}
@@ -475,7 +535,7 @@ export default function AssetDetailScreen() {
               <InfoRow
                 label="Warranty ends"
                 value={[
-                  `${formatDate(a.warrantyExpiresAt)}${a.warrantyExpiresAt < Date.now() ? " (ended)" : ""}`,
+                  `${formatUtcDate(a.warrantyExpiresAt)}${a.warrantyExpiresAt < utcMidnight(new Date()) ? " (ended)" : ""}`,
                   a.warrantySource ? WARRANTY_SOURCE_LABELS[a.warrantySource] : null,
                 ]
                   .filter(Boolean)
@@ -492,10 +552,64 @@ export default function AssetDetailScreen() {
           </Section>
         ) : null}
 
+        {(() => {
+          const catFieldMap = new Map(
+            (categoryDetail.data?.fields ?? []).map((f) => [f.key, f]),
+          );
+          const catRows = (a.customFields ?? [])
+            .map((cf) => {
+              const def = catFieldMap.get(cf.key);
+              let text = "";
+              try {
+                const parsed: unknown = JSON.parse(cf.valueJson);
+                if (typeof parsed === "boolean") text = parsed ? "Yes" : "No";
+                else if (typeof parsed === "string" || typeof parsed === "number") text = String(parsed);
+              } catch {
+                text = "";
+              }
+              return text ? { key: cf.key, label: def?.label ?? cf.key, value: text } : null;
+            })
+            .filter((row): row is { key: string; label: string; value: string } => row !== null);
+          if (catRows.length === 0) return null;
+          return (
+            <Section title={`${a.categoryName} fields`}>
+              {catRows.map((row) => (
+                <InfoRow key={row.key} label={row.label} value={row.value} />
+              ))}
+            </Section>
+          );
+        })()}
+
         {a.extraFields.length > 0 ? (
           <Section title="Custom fields">
             {a.extraFields.map((field) => (
               <InfoRow key={field.label} label={field.label} value={field.value} />
+            ))}
+          </Section>
+        ) : null}
+
+        {((coveredContracts.data?.contracts.length ?? 0) > 0 || (deviceLicenses.data?.licenses.length ?? 0) > 0) ? (
+          <Section title="Contracts & software">
+            {(coveredContracts.data?.contracts ?? []).map((c) => (
+              <NavRow
+                key={c.id}
+                icon="document"
+                title={c.name}
+                subtitle={[CONTRACT_KIND_LABELS[c.kind as ContractKind] ?? c.kind, c.vendor, c.endDay ? `Ends ${formatDay(c.endDay)}` : null]
+                  .filter(Boolean)
+                  .join(" · ")}
+                onPress={() => router.push(routes.contract(c.id))}
+              />
+            ))}
+            {(deviceLicenses.data?.licenses ?? []).map((s) => (
+              <NavRow
+                key={s.seatId}
+                icon="key"
+                title={s.name}
+                subtitle={s.vendor ?? undefined}
+                value="Seat"
+                onPress={() => router.push(routes.license(s.licenseId))}
+              />
             ))}
           </Section>
         ) : null}
@@ -652,7 +766,7 @@ export default function AssetDetailScreen() {
                 key={invoice.id}
                 icon="document"
                 title={invoice.vendor ?? invoice.fileName}
-                subtitle={[invoice.invoiceNumber, invoice.invoiceDate ? formatDate(invoice.invoiceDate) : null].filter(Boolean).join(" · ")}
+                subtitle={[invoice.invoiceNumber, invoice.invoiceDate ? formatUtcDate(invoice.invoiceDate) : null].filter(Boolean).join(" · ")}
                 value={invoice.amountMinor != null ? formatMoney(invoice.amountMinor, invoice.currency ?? "USD") : undefined}
                 onPress={() => router.push(routes.invoice(invoice.id))}
               />
@@ -692,6 +806,71 @@ export default function AssetDetailScreen() {
                     : "Recording the return retires the asset; you can undo it."}
                 </Note>
               </SectionFooter>
+            ) : null}
+          </Section>
+        ) : null}
+
+        {has("maintenance") && maintenance.data && (maintenance.data.records.length > 0 || (!a.isArchived && maintenance.data.canRepair)) ? (
+          <Section title={`Maintenance & repairs (${maintenance.data.records.length})`}>
+            {maintenance.data.records.length === 0 ? (
+              <InfoRow label="No repair history" value="" />
+            ) : null}
+            {maintenance.data.records.map((rec) => (
+              <NavRow
+                key={rec.id}
+                icon="repair"
+                title={rec.title}
+                subtitle={[
+                  MAINTENANCE_KIND_LABELS[rec.kind as MaintenanceKind] ?? rec.kind,
+                  rec.vendor,
+                  rec.costMinor != null && rec.currency ? formatMoney(rec.costMinor, rec.currency) : null,
+                  formatDate(rec.closedAt ?? rec.openedAt),
+                  rec.resolution,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                value={rec.status === "open" ? "Open" : rec.status === "done" ? "Done" : "Cancelled"}
+                onPress={
+                  rec.status === "open" && maintenance.data!.canRepair
+                    ? () =>
+                        Alert.alert(rec.title, rec.resolution ?? rec.vendor ?? undefined, [
+                          {
+                            text: "Complete repair…",
+                            onPress: () =>
+                              router.push(
+                                routes.repairForm({
+                                  recordId: rec.id,
+                                  assetId,
+                                  recordTitle: rec.title,
+                                  outcome: "done",
+                                }),
+                              ),
+                          },
+                          {
+                            text: "Cancel repair…",
+                            style: "destructive",
+                            onPress: () =>
+                              router.push(
+                                routes.repairForm({
+                                  recordId: rec.id,
+                                  assetId,
+                                  recordTitle: rec.title,
+                                  outcome: "cancelled",
+                                }),
+                              ),
+                          },
+                          { text: "Close", style: "cancel" },
+                        ])
+                    : undefined
+                }
+              />
+            ))}
+            {!a.isArchived && maintenance.data.canRepair ? (
+              <ActionRow
+                icon="add"
+                label="Log repair or maintenance"
+                onPress={() => router.push(routes.repairForm({ assetId, assetTag: a.assetTag }))}
+              />
             ) : null}
           </Section>
         ) : null}
@@ -830,6 +1009,7 @@ export default function AssetDetailScreen() {
           </Section>
         ) : null}
 
+        <RecordFieldsSection kind="assetModels" id={assetId} />
         <RecordProjects kind="asset" targetId={assetId} />
 
         {a.notes?.trim() ? (

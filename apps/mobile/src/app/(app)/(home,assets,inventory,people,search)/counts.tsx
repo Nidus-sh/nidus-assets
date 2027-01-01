@@ -153,7 +153,9 @@ export default function CountScreen() {
             returnKeyType="done"
             onChangeText={setTyped}
             onSubmitEditing={() => {
+              if (!typed.trim()) return;
               setMessage(add(typed));
+              setTyped("");
               setFormKey((key) => key + 1);
             }}
           />

@@ -58,9 +58,7 @@ export function SettingsShell({
         label: groups.length > 1 ? `${group.label} · ${item.label}` : item.label,
       })),
     ),
-    ...(footerItems ?? [])
-      .filter((item) => item.id === activeId || item.id === "feedback")
-      .map((item) => ({ value: item.id, label: item.label })),
+    ...(footerItems ?? []).map((item) => ({ value: item.id, label: item.label })),
   ];
 
   const renderNavItem = (item: SettingsNavItem) => {
@@ -155,6 +153,25 @@ export function SettingsShell({
                 role="tablist"
                 aria-label={header ? `${header.title} sections` : "Settings sections"}
                 className="inline-flex w-fit max-w-full items-center justify-start gap-0.5 overflow-x-auto rounded-lg bg-muted p-[3px] text-muted-foreground"
+                onKeyDown={(event) => {
+                  if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
+                  const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("[role='tab']"));
+                  if (items.length === 0) return;
+                  const currentIdx = items.indexOf(document.activeElement as HTMLElement);
+                  const activeIdx = currentIdx >= 0 ? currentIdx : Math.max(0, tabs.findIndex((t) => t.active));
+                  const nextIdx =
+                    event.key === "Home"
+                      ? 0
+                      : event.key === "End"
+                        ? items.length - 1
+                        : event.key === "ArrowRight"
+                          ? (activeIdx + 1) % items.length
+                          : (activeIdx - 1 + items.length) % items.length;
+                  event.preventDefault();
+                  const nextEl = items[nextIdx];
+                  nextEl?.focus();
+                  nextEl?.click();
+                }}
               >
                 {tabs.map((tab) => {
                   const tabClasses = cn(
@@ -169,6 +186,7 @@ export function SettingsShell({
                         key={tab.id}
                         role="tab"
                         aria-selected={tab.active}
+                        tabIndex={tab.active ? 0 : -1}
                         to={tab.to}
                         className={tabClasses}
                       >
@@ -182,6 +200,7 @@ export function SettingsShell({
                       type="button"
                       role="tab"
                       aria-selected={tab.active}
+                      tabIndex={tab.active ? 0 : -1}
                       onClick={tab.onSelect}
                       className={tabClasses}
                     >

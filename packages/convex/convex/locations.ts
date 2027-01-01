@@ -1,5 +1,4 @@
 import {
-  LIST_CAP,
   LOCATION_ADDRESS_MAX,
   LOCATION_KIND_LABEL_MAX,
   cleanExtraFields,
@@ -22,31 +21,39 @@ import { toListItem } from "./assets";
 
 const SCOPE_LOCATION_MESSAGE = "That location is outside the locations you can work in.";
 const SCOPE_PARENT_MESSAGE = "Put it under a location you can work in.";
+const LOCATION_LIST_CAP = 500;
 
 export const list = query({
   args: { includeArchived: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const access = await requireAnyScoped(ctx, ["assets.read", "inventory.read"]);
+    const scanLimit = access.scope.all ? LOCATION_LIST_CAP + 1 : LOCATION_LIST_CAP * 2;
     const active = await ctx.db
       .query("locations")
       .withIndex("by_company_and_archived", (q) =>
         q.eq("tenantId", access.company._id).eq("isArchived", false),
       )
-      .take(LIST_CAP + 1);
+      .take(scanLimit);
     const archived = args.includeArchived
       ? await ctx.db
           .query("locations")
           .withIndex("by_company_and_archived", (q) =>
             q.eq("tenantId", access.company._id).eq("isArchived", true),
           )
-          .take(LIST_CAP + 1)
+          .take(scanLimit)
       : [];
-    const locations = [...active, ...archived]
-      .filter((location) => inScope(access.scope, location._id))
-      .slice(0, LIST_CAP)
+    const scoped = [...active, ...archived].filter((location) => inScope(access.scope, location._id));
+    const locations = scoped
       .map(summarize)
-      .sort((left, right) => left.path.localeCompare(right.path));
-    return { locations, capped: active.length > LIST_CAP || archived.length > LIST_CAP };
+      .sort((left, right) => left.path.localeCompare(right.path))
+      .slice(0, LOCATION_LIST_CAP);
+    return {
+      locations,
+      capped:
+        scoped.length > LOCATION_LIST_CAP ||
+        active.length >= scanLimit ||
+        archived.length >= scanLimit,
+    };
   },
 });
 
@@ -271,28 +278,25 @@ export const archive = mutation({
       .withIndex("by_company_and_parent", (q) =>
         q.eq("tenantId", location.tenantId).eq("parentId", location._id),
       )
-      .take(30);
+      .collect();
     if (children.some((child) => !child.isArchived)) {
       throw itamError("BAD_REQUEST", "Archive child locations first.");
     }
-    const assets = await ctx.db
+    for await (const asset of ctx.db
       .query("assets")
       .withIndex("by_company_and_location", (q) =>
         q.eq("tenantId", location.tenantId).eq("locationId", location._id),
-      )
-      .take(20);
-    if (assets.some((asset) => !asset.isArchived)) {
-      throw itamError("BAD_REQUEST", "Move the assets at this location first.");
+      )) {
+      if (!asset.isArchived) {
+        throw itamError("BAD_REQUEST", "Move the assets at this location first.");
+      }
     }
-    const balances = await ctx.db
+    for await (const balance of ctx.db
       .query("stockBalances")
-      .withIndex("by_location", (q) => q.eq("locationId", location._id))
-      .take(30);
-    if (
-      balances.length === 30 ||
-      balances.some((balance) => balance.tenantId === location.tenantId && balance.quantity > 0)
-    ) {
-      throw itamError("BAD_REQUEST", "Move the stock at this location first.");
+      .withIndex("by_location", (q) => q.eq("locationId", location._id))) {
+      if (balance.tenantId === location.tenantId && balance.quantity > 0) {
+        throw itamError("BAD_REQUEST", "Move the stock at this location first.");
+      }
     }
     const now = Date.now();
     await ctx.db.patch(location._id, { isArchived: true, archivedAt: now, updatedAt: now });
@@ -440,11 +444,14 @@ async function pathTaken(
   path: string,
   exceptId?: Id<"locations">,
 ) {
-  const existing = await ctx.db
+  for await (const location of ctx.db
     .query("locations")
-    .withIndex("by_path", (q) => q.eq("path", path))
-    .take(8);
-  return existing.some((location) => location.tenantId === tenantId && location._id !== exceptId);
+    .withIndex("by_path", (q) => q.eq("path", path))) {
+    if (location.tenantId === tenantId && location._id !== exceptId) {
+      return true;
+    }
+  }
+  return false;
 }
 
 async function rewriteDescendants(ctx: MutationCtx, location: Doc<"locations">, nextPath: string) {
@@ -456,7 +463,7 @@ async function rewriteDescendants(ctx: MutationCtx, location: Doc<"locations">, 
     .withIndex("by_company_and_parent", (q) =>
       q.eq("tenantId", location.tenantId).eq("parentId", location._id),
     )
-    .take(40);
+    .collect();
   for (const child of descendants) {
     const suffix = child.path.slice(location.path.length);
     const childPath = `${nextPath}${suffix}`;

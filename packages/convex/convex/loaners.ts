@@ -13,6 +13,7 @@ import { LOAN_BOOK_AHEAD_DAYS, LOAN_MAX_DAYS, canonicalAssetTag, isLoanActive, l
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { findAssetByTag } from "./lib/assetTags";
 import { resolveHolder } from "./lib/assignees";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
@@ -210,10 +211,8 @@ export const deskLookup = query({
     const tenantId = access.company._id;
     const tag = canonicalAssetTag(args.assetTag);
     if (!tag) return { found: false as const };
-    const asset = await ctx.db
-      .query("assets")
-      .withIndex("by_company_and_tag", (q) => q.eq("tenantId", tenantId).eq("assetTag", tag))
-      .first();
+    const found = await findAssetByTag(ctx, tenantId, tag);
+    const asset = found?.asset ?? null;
     if (!asset || !inScope(access.scope, asset.locationId) || !(await poolRow(ctx, tenantId, asset._id))) {
       return { found: false as const };
     }
@@ -239,6 +238,12 @@ export const addToPool = mutation({
     const tenantId = access.company._id;
     const asset = await ctx.db.get(args.assetId);
     if (!asset || asset.tenantId !== tenantId || !inScope(access.scope, asset.locationId)) throw itamError("NOT_FOUND", "Asset was not found.");
+    if (asset.isArchived || asset.status === "retired" || asset.status === "lost" || asset.status === "in_repair") {
+      throw itamError("BAD_REQUEST", "Only available, unarchived assets can be added to the loaner pool.");
+    }
+    if (asset.assigneeId || asset.assigneePersonId || asset.assigneeLocationId) {
+      throw itamError("BAD_REQUEST", "Return the asset before adding it to the loaner pool.");
+    }
     if (await poolRow(ctx, tenantId, asset._id)) return { added: false };
     await ctx.db.insert("loanerAssets", { tenantId, assetId: asset._id, notes: args.notes?.trim().slice(0, 200) || undefined, addedAt: Date.now() });
     await writeAudit(ctx, { tenantId, actorUserId: access.user._id, action: "loaner.added", entityTable: "assets", entityId: asset._id });

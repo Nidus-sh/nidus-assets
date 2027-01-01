@@ -558,7 +558,7 @@ export function InvoicePoMatcher({
                   <div className="flex flex-col gap-2">
                     <h4 className="text-sm font-medium">Invoice line mapping</h4>
                     <TableFrame className="overflow-x-auto">
-                      <Table>
+                      <Table stack={false}>
                         <TableHeader>
                           <TableRow>
                             <TableHead>Invoice line</TableHead>
@@ -632,7 +632,7 @@ export function InvoicePoMatcher({
                 <div className="flex flex-col gap-2">
                   <h4 className="text-sm font-medium">Purchase order line reconciliation</h4>
                   <TableFrame className="overflow-x-auto">
-                    <Table>
+                    <Table stack={false}>
                       <TableHeader>
                         <TableRow>
                           <TableHead>PO line</TableHead>

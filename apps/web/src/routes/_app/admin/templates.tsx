@@ -16,7 +16,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { FileText, Mail, Printer, RotateCcw } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useMyAccess } from "~/components/access-gate";
 import { PageSkeleton } from "~/components/loading";
@@ -38,6 +38,7 @@ import {
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { useDebounced } from "~/lib/use-debounced";
 import { Textarea } from "~/components/ui/textarea";
 import { printHtmlDocument } from "~/lib/print-html";
 import { cn } from "~/lib/utils";
@@ -59,6 +60,7 @@ function TemplatesPage() {
   const resetAll = useMutation(api.handoffTemplates.resetAll);
   const [selectedKind, setSelectedKind] = useState<HandoffTemplateKind>("checkout_email");
   const [resettingAll, setResettingAll] = useState(false);
+  const tabRefs = useRef<Partial<Record<HandoffTemplateKind, HTMLButtonElement | null>>>({});
 
   if (access === undefined || (access.permissions.includes("admin.access") && data === undefined)) {
     return (
@@ -83,7 +85,26 @@ function TemplatesPage() {
   return (
     <Page>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Template type">
+        <div
+          className="flex flex-wrap gap-1.5"
+          role="tablist"
+          aria-label="Template type"
+          onKeyDown={(event) => {
+            const index = HANDOFF_TEMPLATE_KINDS.indexOf(selectedKind);
+            if (index === -1) return;
+            let nextIndex: number | null = null;
+            if (event.key === "ArrowRight") nextIndex = (index + 1) % HANDOFF_TEMPLATE_KINDS.length;
+            else if (event.key === "ArrowLeft")
+              nextIndex = (index - 1 + HANDOFF_TEMPLATE_KINDS.length) % HANDOFF_TEMPLATE_KINDS.length;
+            else if (event.key === "Home") nextIndex = 0;
+            else if (event.key === "End") nextIndex = HANDOFF_TEMPLATE_KINDS.length - 1;
+            if (nextIndex === null) return;
+            event.preventDefault();
+            const nextKind = HANDOFF_TEMPLATE_KINDS[nextIndex]!;
+            setSelectedKind(nextKind);
+            tabRefs.current[nextKind]?.focus();
+          }}
+        >
           {HANDOFF_TEMPLATE_KINDS.map((kind) => {
             const meta = HANDOFF_TEMPLATE_META[kind];
             const row = data.templates.find((entry) => entry.kind === kind);
@@ -92,9 +113,13 @@ function TemplatesPage() {
             return (
               <Button
                 key={kind}
+                ref={(el) => {
+                  tabRefs.current[kind] = el;
+                }}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                tabIndex={active ? 0 : -1}
                 variant={active ? "secondary" : "outline"}
                 size="sm"
                 className={cn("gap-1.5", active && "font-semibold")}
@@ -251,8 +276,9 @@ function TemplateEditor({ row }: { row: TemplateRow }) {
       };
 
   const validation = validateHandoffTemplate(kind, payload);
+  const debouncedPayload = useDebounced(payload, 250);
   const preview = useQuery(api.handoffTemplates.preview, {
-    ...payload,
+    ...debouncedPayload,
     ...(isPrintable ? { signedPreview } : {}),
   });
 
@@ -265,6 +291,15 @@ function TemplateEditor({ row }: { row: TemplateRow }) {
       draft.heading !== initial.heading ||
       draft.body !== initial.body ||
       draft.footer !== initial.footer;
+
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
 
   const defaultDraft = defaultsDraftFor(kind);
   const matchesDefaults = isPrintable

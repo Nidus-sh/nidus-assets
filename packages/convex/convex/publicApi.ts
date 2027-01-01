@@ -22,6 +22,7 @@ import {
   WEBHOOKS_MAX,
   WEBHOOK_EVENTS,
   bytesToBase64Url,
+  canonicalAssetTag,
   sha256Hex,
   webhookRetryDelay,
   type ApiScope,
@@ -34,6 +35,7 @@ import { internalAction, internalQuery, query, type MutationCtx, type QueryCtx }
 import { internalMutation, mutation } from "./lib/costMutations";
 import { grantsForUser, requirePermission } from "./lib/access";
 import { createAssetAs, updateAssetAs, type CreateAssetArgs, type UpdateAssetArgs } from "./assets";
+import { findAssetByTag } from "./lib/assetTags";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { assertFeature, hasFeature, loadModules } from "./lib/features";
@@ -275,10 +277,9 @@ export const read = internalQuery({
 
     if (args.resource === "assets") {
       if (args.id) {
-        const asset = await ctx.db
-          .query("assets")
-          .withIndex("by_company_and_tag", (q) => q.eq("tenantId", tenantId).eq("assetTag", args.id!.toUpperCase()))
-          .first();
+        const canonical = canonicalAssetTag(args.id) ?? args.id.toUpperCase();
+        const found = await findAssetByTag(ctx, tenantId, canonical);
+        const asset = found?.asset ?? null;
         return asset ? { status: 200, body: await presentAsset(ctx, asset) } : { status: 404, body: { error: "Asset was not found." } };
       }
       const page = await ctx.db
@@ -817,9 +818,11 @@ export const write = internalMutation({
       ? body.serials.filter((value): value is string => typeof value === "string").map((serialRaw, index) => ({ serialRaw, isPrimary: index === 0 }))
       : undefined;
     const money =
-      body.purchaseCostMinor !== undefined
-        ? { purchaseCostMinor: Number(body.purchaseCostMinor), purchaseCurrency: optionalText(body.purchaseCurrency) }
-        : {};
+      body.purchaseCostMinor === null
+        ? { purchaseCostMinor: undefined, purchaseCurrency: undefined }
+        : body.purchaseCostMinor !== undefined
+          ? { purchaseCostMinor: Number(body.purchaseCostMinor), purchaseCurrency: optionalText(body.purchaseCurrency) }
+          : {};
 
     if (args.method === "POST") {
       if (args.id) return { status: 405, body: { error: "POST to /api/v1/assets without a tag." } };
@@ -847,10 +850,9 @@ export const write = internalMutation({
     }
 
     if (!args.id) return { status: 405, body: { error: "PATCH /api/v1/assets/{assetTag}." } };
-    const asset = await ctx.db
-      .query("assets")
-      .withIndex("by_company_and_tag", (q) => q.eq("tenantId", key.tenantId).eq("assetTag", args.id!.toUpperCase()))
-      .first();
+    const canonical = canonicalAssetTag(args.id) ?? args.id.toUpperCase();
+    const found = await findAssetByTag(ctx, key.tenantId, canonical);
+    const asset = found?.asset ?? null;
     if (!asset) return { status: 404, body: { error: "Asset was not found." } };
     const currentSerials = await ctx.db.query("assetSerials").withIndex("by_asset", (q) => q.eq("assetId", asset._id)).take(20);
     const has = (field: string) => Object.prototype.hasOwnProperty.call(body, field);

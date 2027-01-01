@@ -1,7 +1,7 @@
 import { api } from "@itam/convex/api";
 import { formatPriceMinor } from "@itam/shared";
 import { Link } from "@tanstack/react-router";
-import { useQuery } from "convex/react";
+import { useConvexAuth, useQuery } from "convex/react";
 import { CreditCard, Sparkles, TriangleAlert, X } from "lucide-react";
 import { useState } from "react";
 import { formatDate } from "~/components/page-kit";
@@ -25,7 +25,8 @@ function readDismissed() {
  * and not a problem.
  */
 export function CapBanner() {
-  const notice = useQuery(api.billing.capNotice, {});
+  const { isLoading: authLoading } = useConvexAuth();
+  const notice = useQuery(api.billing.capNotice, authLoading ? "skip" : {});
   const [dismissed, setDismissed] = useState(() => (typeof window === "undefined" ? null : readDismissed()));
   if (!notice || notice.cap === null) return null;
   const key = `${notice.level}:${notice.cap}`;
@@ -89,7 +90,8 @@ export function CapBanner() {
  * the payment; nothing stops working meanwhile.
  */
 export function PaymentBanner() {
-  const notice = useQuery(api.billing.paymentNotice, {});
+  const { isLoading: authLoading } = useConvexAuth();
+  const notice = useQuery(api.billing.paymentNotice, authLoading ? "skip" : {});
   if (!notice) return null;
   return (
     <div
@@ -100,7 +102,9 @@ export function PaymentBanner() {
       <p className="min-w-0 flex-1">
         {notice.source === "apple"
           ? "Your last App Store renewal did not go through. Everything keeps working while Apple retries; update the payment method in the Apple account that bought the plan."
-          : "Your last payment did not go through. Everything keeps working while Stripe retries."}{" "}
+          : notice.source === "google"
+            ? "Your last Google Play renewal did not go through. Everything keeps working while Google Play retries; update the payment method in the Google account that bought the plan."
+            : "Your last payment did not go through. Everything keeps working while Stripe retries."}{" "}
         <Link to="/admin/billing" className="font-medium underline underline-offset-2">
           {notice.canManage ? "Update your card" : "Open billing"}
         </Link>
@@ -117,7 +121,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * It can be hidden for the session until the last three days.
  */
 export function TrialBanner() {
-  const notice = useQuery(api.billing.trialNotice, {});
+  const { isLoading: authLoading } = useConvexAuth();
+  const notice = useQuery(api.billing.trialNotice, authLoading ? "skip" : {});
   const [dismissed, setDismissed] = useState(() => {
     if (typeof window === "undefined") return null;
     try {

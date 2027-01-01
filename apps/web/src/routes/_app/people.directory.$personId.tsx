@@ -39,6 +39,10 @@ const LABELS: Record<Field, string> = {
 
 function DirectoryPersonPage() {
   const { personId } = Route.useParams();
+  return <DirectoryPersonDetail key={personId} personId={personId} />;
+}
+
+function DirectoryPersonDetail({ personId }: { personId: string }) {
   const access = useMyAccess();
   const receiptsOn = useFeature("receipts");
   const data = useQuery(api.directory.getPerson, { personId: personId as Id<"directoryPeople"> });

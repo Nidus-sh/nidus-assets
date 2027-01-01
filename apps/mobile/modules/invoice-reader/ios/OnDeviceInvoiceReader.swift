@@ -125,7 +125,7 @@ nonisolated struct InvoiceLinesOutput {
 
 enum OnDeviceInvoiceReader {
     /// Recorded on the read so reviewers can tell who read it (`invoiceExtractions.readBy`).
-    static let readBy = "apple:on-device"
+    nonisolated static let readBy = "apple:on-device"
 
     /// Pages read from a PDF. Invoices past this are rare; the review lets a person add what was missed.
     private static let maxPages = 12
@@ -392,11 +392,18 @@ nonisolated enum InvoiceText {
             }
             var pages: [String] = []
             for index in 0 ..< min(document.pageCount, 12) {
-                guard let page = document.page(at: index) else { continue }
-                let embedded = rows(of: page)
-                if embedded.count >= 40 {
+                let pageExtract: (embedded: String?, image: CGImage?)? = autoreleasepool {
+                    guard let page = document.page(at: index) else { return nil }
+                    let embedded = rows(of: page)
+                    if embedded.count >= 40 {
+                        return (embedded, nil)
+                    }
+                    return (nil, render(page))
+                }
+                guard let pageExtract else { continue }
+                if let embedded = pageExtract.embedded {
                     pages.append(embedded)
-                } else if let image = render(page) {
+                } else if let image = pageExtract.image {
                     pages.append(try await recognize(image))
                 }
             }

@@ -13,12 +13,15 @@ import { type Bucket, sourceLabel } from "../discovery";
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
 export default function DiscoveryDeviceScreen() {
-  const { id, bucket } = useLocalSearchParams<{ id: string; bucket?: Bucket }>();
+  const { id, bucket, externalId } = useLocalSearchParams<{ id: string; bucket?: Bucket; externalId?: string }>();
   const router = useRouter();
   const theme = useTheme();
   const { can } = useSession();
   const { busy, run } = useRun();
-  const queue = useLive(api.discovery.queue, { bucket: bucket ?? "new" });
+  const queue = useLive(api.discovery.queue, {
+    bucket: bucket ?? "new",
+    search: externalId?.trim() || undefined,
+  });
   const decide = useMutation(api.discovery.decide);
   const reopen = useMutation(api.discovery.reopen);
   if (queue.status === "loading") return <Loading />;
@@ -85,8 +88,13 @@ export default function DiscoveryDeviceScreen() {
               <>
                 <ActionRow
                   icon="checkCircle"
-                  label={device.proposedAssetId ? "Approve or link…" : "Approve…"}
-                  onPress={() => router.push({ pathname: "/approve-device", params: { id: device.id, bucket: bucket ?? "new" } })}
+                  label={device.proposedAssetId ? "Approve or link…" : "Approve or link…"}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/approve-device",
+                      params: { id: device.id, bucket: bucket ?? "new", externalId: device.externalId },
+                    })
+                  }
                 />
                 <ActionRow
                   icon="eyeOff"

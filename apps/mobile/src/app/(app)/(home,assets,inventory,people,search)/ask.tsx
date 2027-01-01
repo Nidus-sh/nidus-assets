@@ -9,7 +9,7 @@ import {
   type GusPlanSummary,
   type GusTargetRef,
 } from "@itam/shared";
-import { Switch } from "@expo/ui";
+import { Column, Switch, Text } from "@expo/ui";
 import type { FunctionReturnType } from "convex/server";
 import { Stack, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
@@ -20,6 +20,125 @@ import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
+
+type MdBlock =
+  | { kind: "heading"; text: string }
+  | { kind: "code"; text: string }
+  | { kind: "bullet"; text: string }
+  | { kind: "paragraph"; text: string };
+
+function cleanInlineMd(raw: string): string {
+  return raw
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .trim();
+}
+
+function parseGusBlocks(markdown: string): MdBlock[] {
+  const out: MdBlock[] = [];
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+  let inCode = false;
+  let codeLines: string[] = [];
+  let paraLines: string[] = [];
+
+  const flushPara = () => {
+    if (paraLines.length > 0) {
+      out.push({ kind: "paragraph", text: cleanInlineMd(paraLines.join(" ")) });
+      paraLines = [];
+    }
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("```")) {
+      flushPara();
+      if (inCode) {
+        if (codeLines.length > 0) out.push({ kind: "code", text: codeLines.join("\n") });
+        codeLines = [];
+        inCode = false;
+      } else {
+        inCode = true;
+      }
+      continue;
+    }
+    if (inCode) {
+      codeLines.push(line);
+      continue;
+    }
+    if (!trimmed) {
+      flushPara();
+      continue;
+    }
+    const heading = /^#{1,4}\s+(.+)$/.exec(trimmed);
+    if (heading) {
+      flushPara();
+      out.push({ kind: "heading", text: cleanInlineMd(heading[1]!) });
+      continue;
+    }
+    const bullet = /^(?:[-*•]|\d+\.)\s+(.+)$/.exec(trimmed);
+    if (bullet) {
+      flushPara();
+      out.push({ kind: "bullet", text: cleanInlineMd(bullet[1]!) });
+      continue;
+    }
+    if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
+      flushPara();
+      if (!/^\|[\s:-]+\|/.test(trimmed)) {
+        const cells = trimmed
+          .slice(1, -1)
+          .split("|")
+          .map((c) => cleanInlineMd(c))
+          .filter(Boolean);
+        if (cells.length > 0) out.push({ kind: "bullet", text: cells.join(" · ") });
+      }
+      continue;
+    }
+    paraLines.push(trimmed);
+  }
+  flushPara();
+  if (codeLines.length > 0) out.push({ kind: "code", text: codeLines.join("\n") });
+  return out;
+}
+
+function GusReplyBlocks({ reply }: { reply: string }) {
+  const theme = useTheme();
+  const blocks = parseGusBlocks(reply);
+  if (blocks.length === 0) return <Note>{`GUS: ${stripGusMarkdown(reply)}`}</Note>;
+  return (
+    <Column spacing={6}>
+      {blocks.map((block, idx) => {
+        if (block.kind === "heading") {
+          return (
+            <Text key={idx} textStyle={{ color: theme.text, fontWeight: "700", fontSize: 15 }}>
+              {block.text}
+            </Text>
+          );
+        }
+        if (block.kind === "code") {
+          return (
+            <Text key={idx} textStyle={{ color: theme.secondaryText, fontSize: 13 }}>
+              {block.text}
+            </Text>
+          );
+        }
+        if (block.kind === "bullet") {
+          return (
+            <Text key={idx} textStyle={{ color: theme.text, fontSize: 14 }}>
+              {`• ${block.text}`}
+            </Text>
+          );
+        }
+        return (
+          <Text key={idx} textStyle={{ color: theme.text, fontSize: 15 }}>
+            {block.text}
+          </Text>
+        );
+      })}
+    </Column>
+  );
+}
 
 type AskAnswer = FunctionReturnType<typeof api.ask.ask>;
 type Turn =
@@ -83,8 +202,8 @@ function Chat({
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [licenseId, setLicenseId] = useState<Id<"softwareLicenses">>();
-  const selectedLicense = useLive(api.licenses.get, licenseId ? { licenseId } : "skip");
+  const [expandedTraces, setExpandedTraces] = useState<Set<string>>(() => new Set());
+  const [expandedRows, setExpandedRows] = useState<Set<string>>(() => new Set());
 
   function clearInput() {
     setText("");
@@ -93,7 +212,7 @@ function Chat({
 
   function openTarget(target: GusTargetRef) {
     if (target.kind === "license") {
-      setLicenseId(target.id as Id<"softwareLicenses">);
+      router.push(routes.license(target.id));
     } else if (target.kind === "contract") {
       router.push(routes.contract(target.id));
     } else if (target.kind === "project") {
@@ -145,27 +264,6 @@ function Chat({
     );
   }
 
-  if (licenseId) {
-    const license = selectedLicense.data?.license;
-    return (
-      <FormScreen>
-        <Section title={license?.name ?? "Software license"}>
-          {selectedLicense.status === "loading" ? <Note>Loading…</Note> : null}
-          {selectedLicense.error ? <ErrorNote message={selectedLicense.error} /> : null}
-          {license ? (
-            <>
-              <InfoRow label="Vendor" value={license.vendor ?? "Unknown"} />
-              <InfoRow label="Assigned seats" value={String(license.seatsUsed)} />
-              <InfoRow label="Renewal" value={license.renewalDay ?? "No date"} />
-              <InfoRow label="Owner" value={license.ownerName ?? "Unassigned"} />
-            </>
-          ) : null}
-          <ActionRow label="Back to chat" onPress={() => setLicenseId(undefined)} />
-        </Section>
-      </FormScreen>
-    );
-  }
-
   const latest = turns[turns.length - 1];
   const latestOptions = latest && "answer" in latest ? latest.answer.suggestions : [];
   const latestIsClarify = latest && "answer" in latest && latest.answer.kind === "clarify";
@@ -192,13 +290,38 @@ function Chat({
           );
         }
         const a = turn.answer;
+        const traceOpen = expandedTraces.has(turn.id);
+        const showAllRows = isLatest || expandedRows.has(turn.id);
+        const visibleRows = showAllRows ? a.rows : a.rows.slice(0, 6);
         return (
           <Section key={turn.id} title={`You: ${turn.question}`}>
             {a.steps.length > 0 ? (
-              <Note>{`Checked: ${a.steps.map((s) => `${s.label}${s.detail ? ` (${s.detail})` : ""}`).join(" · ")}`}</Note>
+              <>
+                <ActionRow
+                  icon="search"
+                  label={
+                    traceOpen
+                      ? `Hide ${a.steps.length} lookup step${a.steps.length === 1 ? "" : "s"}`
+                      : `Checked ${a.steps.length} lookup${a.steps.length === 1 ? "" : "s"}`
+                  }
+                  onPress={() =>
+                    setExpandedTraces((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(turn.id)) next.delete(turn.id);
+                      else next.add(turn.id);
+                      return next;
+                    })
+                  }
+                />
+                {traceOpen
+                  ? a.steps.map((step, si) => (
+                      <InfoRow key={si} label={step.label} value={step.detail ?? "OK"} />
+                    ))
+                  : null}
+              </>
             ) : null}
             {a.clarificationReason ? <Note>{a.clarificationReason}</Note> : null}
-            <Note>{`GUS: ${stripGusMarkdown(a.reply)}`}</Note>
+            <GusReplyBlocks reply={a.reply} />
             {a.actionPlanId ? (
               <MobileActionPlan
                 planId={a.actionPlanId}
@@ -207,16 +330,26 @@ function Chat({
                 onDecided={(note) => recordDecision(turn.id, note)}
               />
             ) : null}
-            {a.rows.length > 0 && a.kind !== "proposal"
-              ? (isLatest ? a.rows : a.rows.slice(0, 5)).map((r, i) => (
+            {a.rows.length > 0 && a.kind !== "proposal" ? (
+              <>
+                {visibleRows.map((r, i) => (
                   <NavRow
                     key={r.id + i}
                     title={r.title}
                     subtitle={[r.detail, formatGusMoney(r.cost), r.date].filter(Boolean).join(" · ")}
                     onPress={() => openTarget({ kind: r.kind, id: r.id, label: r.title })}
                   />
-                ))
-              : null}
+                ))}
+                {!showAllRows && a.rows.length > 6 ? (
+                  <ActionRow
+                    label={`Show all ${a.rows.length} records`}
+                    onPress={() =>
+                      setExpandedRows((prev) => new Set(prev).add(turn.id))
+                    }
+                  />
+                ) : null}
+              </>
+            ) : null}
           </Section>
         );
       })}

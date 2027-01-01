@@ -9,7 +9,7 @@ import { revokeSessionsAfterCredentialChange } from "./lib/authCleanup";
 import { emailReady } from "./lib/email/send";
 import { emailOutbound } from "./lib/notifyMode";
 import { issueEmailToken } from "./lib/email/tokens";
-import { companyEntitlements, loadBillingRow, syncSsoMirror } from "./lib/billing";
+import { appleIsLive, companyEntitlements, loadBillingRow, playIsLive, stripeIsLive, syncSsoMirror } from "./lib/billing";
 import { requireDisplayName, writeBetterAuthName } from "./lib/displayName";
 import { itamError } from "./lib/errors";
 import { logoFileRef } from "./lib/company";
@@ -755,6 +755,27 @@ async function ensureSsoEntitlement(ctx: MutationCtx, company: Doc<"tenants">, o
   const row = await loadBillingRow(ctx, company._id);
   if (!row || (await companyEntitlements(ctx, company)).has.sso) return;
   const now = Date.now();
+  if (stripeIsLive(row) || appleIsLive(row) || playIsLive(row)) {
+    // External payers overwrite `row.addons` on webhook/reconcile, so record a permanent operator grant instead.
+    const grantId = await ctx.db.insert("billingGrants", {
+      tenantId: company._id,
+      kind: "addon",
+      addon: "entra",
+      reason: "Operator configured SSO",
+      grantedByOperatorId: operatorId,
+      grantedAt: now,
+    });
+    await syncSsoMirror(ctx, company._id, now);
+    await writeAudit(ctx, {
+      tenantId: company._id,
+      actorOperatorId: operatorId,
+      action: "platform.billing_grant_added",
+      entityTable: "billingGrants",
+      entityId: grantId,
+      afterJson: JSON.stringify({ kind: "addon", addon: "entra", slug: company.slug, reason: "sso_setup" }),
+    });
+    return;
+  }
   const addons = [...new Set([...row.addons, "entra" as const])];
   await ctx.db.patch(row._id, { addons, updatedByOperatorId: operatorId, updatedAt: now });
   await syncSsoMirror(ctx, company._id, now);

@@ -1,8 +1,11 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
+import { RNHostView } from "@expo/ui";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
+import { View } from "react-native";
 import { HeaderTextButton } from "~/components/sheet";
+import { type Point, SignaturePad, strokesJson } from "~/components/signature-pad";
 import { ActionRow, Field, FormScreen, InfoRow, Note, Section, SectionFooter } from "~/components/ui";
 import { useMutation, useRun } from "~/lib/data";
 import { useSession } from "~/lib/session";
@@ -13,6 +16,8 @@ export default function AcknowledgeSheet() {
   const router = useRouter();
   const { access } = useSession();
   const [signer, setSigner] = useState(access?.user?.displayName ?? "");
+  const [strokes, setStrokes] = useState<Point[][]>([]);
+  const [padKey, setPadKey] = useState(0);
   const sign = useMutation(api.custody.signAcknowledgment);
   const decline = useMutation(api.custody.declineAcknowledgment);
   const { busy, run } = useRun();
@@ -31,7 +36,11 @@ export default function AcknowledgeSheet() {
               disabled={busy || !signer.trim()}
               onPress={() =>
                 void run(async () => {
-                  await sign({ acknowledgmentId, signerName: signer.trim() });
+                  await sign({
+                    acknowledgmentId,
+                    signerName: signer.trim(),
+                    strokesJson: strokesJson(strokes),
+                  });
                   router.back();
                 })
               }
@@ -47,8 +56,25 @@ export default function AcknowledgeSheet() {
             <Note>By signing you confirm you received this equipment and will look after it under your company's policy.</Note>
           </SectionFooter>
         </Section>
-        <Section title="Your name">
+        <Section title="Your signature">
           <Field placeholder="Full name" defaultValue={signer} onChangeText={setSigner} autoComplete="name" />
+          <RNHostView matchContents>
+            <View style={{ paddingVertical: 8 }}>
+              <SignaturePad key={padKey} strokes={strokes} onChange={setStrokes} />
+            </View>
+          </RNHostView>
+          {strokes.length > 0 ? (
+            <ActionRow
+              label="Clear signature"
+              onPress={() => {
+                setStrokes([]);
+                setPadKey((k) => k + 1);
+              }}
+            />
+          ) : null}
+          <SectionFooter>
+            <Note>Your typed name is your signature; drawing one is optional.</Note>
+          </SectionFooter>
         </Section>
         <Section>
           <ActionRow

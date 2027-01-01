@@ -34,6 +34,7 @@ function AlertsPage() {
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const settings = useQuery(api.alerts.listRules, allowed ? {} : "skip");
   const evaluate = useMutation(api.alerts.evaluateNow);
+  const [evaluating, setEvaluating] = useState(false);
 
   if (access === undefined || (allowed && settings === undefined)) {
     return (
@@ -65,13 +66,16 @@ function AlertsPage() {
         <SettingsActions className="pt-0">
           <Button
             type="button"
+            disabled={evaluating}
             onClick={() => {
+              setEvaluating(true);
               void evaluate({})
                 .then((result) => toast.success(`${result.created} new alerts.`))
-                .catch((error: unknown) => toast.error(readConvexError(error, "Could not run alerts.")));
+                .catch((error: unknown) => toast.error(readConvexError(error, "Could not run alerts.")))
+                .finally(() => setEvaluating(false));
             }}
           >
-            Run alert check
+            {evaluating ? "Running…" : "Run alert check"}
           </Button>
         </SettingsActions>
       </SettingsSection>

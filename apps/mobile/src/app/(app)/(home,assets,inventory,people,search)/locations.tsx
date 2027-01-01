@@ -1,11 +1,12 @@
 import { api } from "@itam/convex/api";
 import { Stack } from "expo-router";
+import { HeaderButton } from "~/components/header";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, Loading, Message, NavRow, Section } from "~/components/ui";
 import { useLive } from "~/lib/data";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
-import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
+import { ScreenOptions, useIsSelected, useListColumn, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
@@ -13,12 +14,16 @@ export default function LocationsScreen() {
   const { can } = useSession();
   const router = useListRouter();
   const isSelected = useIsSelected();
+  const inColumn = Boolean(useListColumn());
   const locations = useLive(api.locations.list, {});
   const canEdit = can("assets.write") || can("inventory.write");
   return (
     <>
-      <ScreenOptions options={{ title: "Locations" }} />
-      {canEdit ? (
+      <ScreenOptions
+        options={{ title: "Locations" }}
+        columnRight={canEdit ? () => <HeaderButton icon="add" label="New location" onPress={() => router.push("/location-form")} /> : undefined}
+      />
+      {!inColumn && canEdit ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button icon={toolbarIcons.add()} accessibilityLabel="New location" onPress={() => router.push("/location-form")} />
         </Stack.Toolbar>

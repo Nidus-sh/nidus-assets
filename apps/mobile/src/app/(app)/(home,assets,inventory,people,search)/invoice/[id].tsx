@@ -13,7 +13,7 @@ import { toolbarIcons } from "~/components/toolbar";
 import { ActionRow, Field, FormScreen, InfoRow, Loading, Message, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { errorMessage, useLive, useMutation, useRun } from "~/lib/data";
 import { uploadToSignedUrl } from "~/lib/files";
-import { formatDate, formatMoney } from "~/lib/format";
+import { formatDate, formatMoney, formatUtcDate } from "~/lib/format";
 import { readByLabel, readOnDevice, READ_BY, unavailableReason } from "~/lib/invoice-read";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
@@ -131,7 +131,7 @@ export default function InvoiceDetailScreen() {
         <Section>
           <InfoRow label="Number" value={inv.invoiceNumber ?? "—"} />
           {inv.vendor ? <InfoRow label="Vendor" value={inv.vendor} /> : null}
-          {inv.invoiceDate ? <InfoRow label="Date" value={formatDate(inv.invoiceDate)} /> : null}
+          {inv.invoiceDate ? <InfoRow label="Date" value={formatUtcDate(inv.invoiceDate)} /> : null}
           {inv.amountMinor != null ? <InfoRow label="Amount" value={formatMoney(inv.amountMinor, inv.currency ?? "USD")} /> : null}
           <InfoRow label="File" value={inv.fileName} />
           <InfoRow label="Added" value={formatDate(inv.createdAt)} />

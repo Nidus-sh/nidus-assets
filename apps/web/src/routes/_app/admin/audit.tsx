@@ -52,6 +52,7 @@ function AuditPage() {
   const recovery = useQuery(api.reporting.recoveryHistory, allowed ? {} : "skip");
   const check = useMutation(api.reporting.recoveryCheck);
   const [search, setSearch] = useState("");
+  const [checking, setChecking] = useState(false);
 
   if (access === undefined || (allowed && (audit === undefined || recovery === undefined))) {
     return <PageSkeleton variant="list" label="Loading audit…" />;
@@ -85,20 +86,23 @@ function AuditPage() {
           <Button
             type="button"
             variant="outline"
+            disabled={checking}
             onClick={() => {
+              setChecking(true);
               void check({})
                 .then((result) => toast.success(`Recovery posture: ${result.posture}.`))
-                .catch((error: unknown) => toast.error(readConvexError(error, "Could not record the check.")));
+                .catch((error: unknown) => toast.error(readConvexError(error, "Could not record the check.")))
+                .finally(() => setChecking(false));
             }}
           >
             <ShieldCheck />
-            Run recovery check
+            {checking ? "Checking…" : "Run recovery check"}
           </Button>
         }
       />
 
       <StatGrid>
-        <StatTile label="Recent events" value={audit.events.length} hint="Latest 50" />
+        <StatTile label="Recent events" value={audit.events.length} hint="Latest 250" />
         <StatTile
           label="Recovery posture"
           value={<span className="text-lg">{latest ? latest.posture.charAt(0).toUpperCase() + latest.posture.slice(1) : "Not checked"}</span>}

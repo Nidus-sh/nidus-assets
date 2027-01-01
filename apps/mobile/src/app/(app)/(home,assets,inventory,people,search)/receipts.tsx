@@ -1,14 +1,17 @@
 import { api } from "@itam/convex/api";
 import { RECEIPT_KINDS, RECEIPT_KIND_LABELS, type ReceiptKind } from "@itam/shared";
 import { Picker } from "@expo/ui";
+import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
+import { HeaderButton } from "~/components/header";
 import { RECEIPT_STATUSES, type ReceiptStatus, statusColorFor } from "~/components/receipt-status";
+import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, Loading, Message, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { useLive } from "~/lib/data";
 import { formatDate, whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
-import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
+import { ScreenOptions, useIsSelected, useListColumn, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
@@ -18,9 +21,11 @@ const key = (value: string) => value.toLowerCase().replace(/[\s-]/g, "");
 export default function ReceiptsScreen() {
   const router = useListRouter();
   const isSelected = useIsSelected();
+  const inColumn = Boolean(useListColumn());
   const { can } = useSession();
   const canCompany = can("people.read");
   const canMine = can("acknowledgments.respond");
+  const canCheckout = can("assets.assign") || can("inventory.write");
   const [scope, setScope] = useState<"company" | "mine">(canCompany ? "company" : "mine");
   const [status, setStatus] = useState<ReceiptStatus | "">("");
   const [kind, setKind] = useState<ReceiptKind | "">("");
@@ -56,7 +61,27 @@ export default function ReceiptsScreen() {
             onChangeText: (event) => setSearch(event.nativeEvent.text),
           },
         }}
+        columnRight={
+          canCheckout
+            ? () => (
+                <HeaderButton
+                  icon="add"
+                  label="Checkout cart"
+                  onPress={() => router.push(routes.checkoutCart())}
+                />
+              )
+            : undefined
+        }
       />
+      {!inColumn && canCheckout ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            icon={toolbarIcons.add()}
+            accessibilityLabel="Checkout cart"
+            onPress={() => router.push(routes.checkoutCart())}
+          />
+        </Stack.Toolbar>
+      ) : null}
       {list.status === "loading" && !list.data ? (
         <Loading />
       ) : list.status === "error" ? (
@@ -64,8 +89,16 @@ export default function ReceiptsScreen() {
       ) : (
         <FormScreen>
           <Section>
-            {can("inventory.write") || can("assets.assign") ? (
-              <NavRow title="Kits" onPress={() => router.push("/kits")} />
+            {canCheckout ? (
+              <>
+                <NavRow
+                  icon="receipt"
+                  title="Checkout cart"
+                  subtitle="Assign multiple assets & stock items on one receipt"
+                  onPress={() => router.push(routes.checkoutCart())}
+                />
+                <NavRow icon="boxFill" title="Kits" onPress={() => router.push("/kits")} />
+              </>
             ) : null}
             {canCompany && canMine ? (
               <Picker selectedValue={scope} onValueChange={(value) => setScope(value as "company" | "mine")}>

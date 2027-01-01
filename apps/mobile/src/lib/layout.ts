@@ -12,7 +12,7 @@ const WIDE_WIDTH = Platform.OS === "android" ? 600 : 768;
  * 600 dp medium-width breakpoint. Never the device idiom.
  */
 export function useWideLayout() {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const [sizeClass, setSizeClass] = useState<SizeClass>(() => horizontalSizeClass());
 
   useEffect(() => {
@@ -33,5 +33,6 @@ export function useWideLayout() {
   }, [width]);
 
   if (Platform.OS === "ios" && sizeClass !== "unknown") return sizeClass === "regular";
+  if (Platform.OS === "android") return width >= WIDE_WIDTH && Math.min(width, height) >= 480;
   return width >= WIDE_WIDTH;
 }

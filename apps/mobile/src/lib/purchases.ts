@@ -114,10 +114,10 @@ export async function claimAndFinish(tx: StoreTransaction, claim: ClaimFn) {
     throw new LocalTestPurchase();
   }
   const reply = await claim(tx.jws);
-  await finishStoreTransaction(tx.transactionId);
   if (reply.status !== "applied") {
     throw new Error(reply.message || "Nidus could not apply that purchase.");
   }
+  await finishStoreTransaction(tx.transactionId);
   return reply.plan;
 }
 
@@ -132,11 +132,17 @@ export async function buyPlan(productId: string, accountToken: string, claim: Cl
 export async function restorePlans(claim: ClaimFn): Promise<number> {
   const entitlements = await restoreStorePurchases();
   let count = 0;
+  let lastError: unknown = null;
   for (const tx of entitlements) {
     if (!planOfProduct(tx.productId) || tx.environment === "Xcode") continue;
-    await claimAndFinish(tx, claim);
-    count += 1;
+    try {
+      await claimAndFinish(tx, claim);
+      count += 1;
+    } catch (error) {
+      lastError = error;
+    }
   }
+  if (count === 0 && lastError) throw lastError;
   return count;
 }
 

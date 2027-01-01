@@ -58,7 +58,7 @@ import {
 } from "./_generated/server";
 import { requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
-import { loadBillingRow, nonprofitDefaultPercent, syncSsoMirror } from "./lib/billing";
+import { loadBillingRow, nonprofitDefaultPercent, playIsLive, syncSsoMirror } from "./lib/billing";
 import { companyEmailBrand } from "./lib/email/brand";
 import { sendEmail } from "./lib/email/send";
 import { trialEndingEmail } from "./lib/email/templates";
@@ -135,6 +135,12 @@ export const checkoutContext = internalQuery({
       throw itamError(
         "BAD_REQUEST",
         "This company pays through the App Store. Change or cancel the plan in the Nidus app (Account → Plan & billing), or in the Apple account that bought it.",
+      );
+    }
+    if (playIsLive(row)) {
+      throw itamError(
+        "BAD_REQUEST",
+        "This company pays through Google Play. Change or cancel the plan in Google Play Subscriptions first.",
       );
     }
     const now = Date.now();

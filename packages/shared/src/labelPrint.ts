@@ -180,6 +180,14 @@ export function labelQrSvg(payload: string, border = LABEL_QR_BORDER): string | 
   return renderSVG(payload, { ecc: LABEL_QR_ECC, border });
 }
 
+/** QR code SVG for an authenticator `otpauth://` URI, or null when invalid. */
+export function otpauthQrSvg(otpauthUrl: string): string | null {
+  if (typeof otpauthUrl !== "string" || !otpauthUrl.startsWith("otpauth://") || otpauthUrl.length > 1024) {
+    return null;
+  }
+  return renderSVG(otpauthUrl, { ecc: "M", border: 1 });
+}
+
 export function escapeLabelText(value: string) {
   return value
     .replace(/&/g, "&amp;")

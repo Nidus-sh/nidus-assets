@@ -3,6 +3,7 @@ import type { Id } from "@itam/convex/dataModel";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { Alert, Linking, Platform } from "react-native";
+import { RecordFieldsSection } from "~/components/record-fields";
 import { AssetRow } from "~/components/rows";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, InfoRow, Loading, Message, NavRow, Note, Section, SectionFooter } from "~/components/ui";
@@ -107,6 +108,7 @@ export default function LocationDetailScreen() {
           <InfoRow label="Path" value={location.path} />
           {parent ? <NavRow title="Inside" value={parent.name} onPress={() => router.push(routes.location(parent.id))} /> : null}
         </Section>
+        <RecordFieldsSection kind="locations" id={locationId} />
         {location.extraFields.length > 0 ? (
           <Section title="Custom fields">
             {location.extraFields.map((field) => (

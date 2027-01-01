@@ -51,7 +51,11 @@ export default function KitsSheet() {
   if (editing) return <KitEditor kit={editing === "new" ? null : editing} done={() => setEditing(null)} />;
   return (
     <>
-      <SheetHeader title={selected?.name ?? "Kits"} cancelLabel="Close" />
+      <SheetHeader
+        title={selected?.name ?? "Kits"}
+        cancelLabel={selection ? "Back" : "Close"}
+        onCancel={selection ? () => setSelection(null) : undefined}
+      />
       <FormScreen>
         {selection && selected ? (
           <>
@@ -230,6 +234,8 @@ function KitEditor({ kit, done }: { kit: Kit | null; done: () => void }) {
     <>
       <SheetHeader
         title={kit ? "Edit kit" : "New kit"}
+        cancelLabel="Back"
+        onCancel={done}
         confirm="Save"
         onConfirm={submit}
         busy={busy}

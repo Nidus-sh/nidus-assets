@@ -13,6 +13,7 @@ import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
 import { RemoteReturns } from "./remote-returns";
 import { PersonReceipts } from "./receipts";
+import { RecordFieldsSection } from "./record-fields";
 import { InfoRow, Loading, Message, NavRow, FormScreen, Note, Section, SectionFooter } from "./ui";
 
 type Subject = { kind: "account"; userId: string } | { kind: "directory"; personId: string };
@@ -30,11 +31,27 @@ export function PersonDetail({ subject, personId }: { subject: Subject; personId
     subject.kind === "directory" ? { personId: subject.personId as Id<"directoryPeople"> } : "skip",
   );
   const directory = useLive(api.directory.getPerson, personId ? { personId: personId as Id<"directoryPeople"> } : "skip");
+  const effectiveUserId =
+    subject.kind === "account" ? subject.userId : (directory.data?.person.userId ?? null);
+  const linkedAccount = useLive(
+    api.people.get,
+    subject.kind === "directory" && effectiveUserId ? { userId: effectiveUserId as Id<"users"> } : "skip",
+  );
+  const personLicenses = useLive(
+    api.licenses.forHolder,
+    has("licenses") && can("assets.read")
+      ? effectiveUserId
+        ? { userId: effectiveUserId as Id<"users"> }
+        : personId
+          ? { personId: personId as Id<"directoryPeople"> }
+          : "skip"
+      : "skip",
+  );
   const setLifecycle = useMutation(api.people.setLifecycle);
   const resetField = useMutation(api.directory.resetField);
 
   const holdings = subject.kind === "account" ? account : directoryHoldings;
-  const person = account.data?.person ?? null;
+  const person = account.data?.person ?? linkedAccount.data?.person ?? null;
   const dir = directory.data ?? null;
   const name = person?.displayName ?? dir?.person.displayName ?? "Person";
 
@@ -92,14 +109,25 @@ export function PersonDetail({ subject, personId }: { subject: Subject; personId
           </Column>
         </Section>
 
+        {((dir?.person.status === "departed" || dir?.person.status === "disabled" || person?.lifecycle === "offboarded") && current.length > 0) ? (
+          <Section>
+            <NavRow
+              icon="warning"
+              iconColor={theme.danger}
+              title={`Still holding ${whole(current.length)} piece${current.length === 1 ? "" : "s"} of equipment`}
+              subtitle="Collect equipment or start an offboarding return."
+            />
+          </Section>
+        ) : null}
+
         <Section>
           {email ? <InfoRow label="Email" value={email} onPress={mailto ? () => void Linking.openURL(mailto).catch(() => undefined) : undefined} /> : null}
-          {person?.lifecycle && subject.kind === "account" ? (
+          {person?.lifecycle && effectiveUserId ? (
             can("assets.assign") ? (
               <Picker
                 selectedValue={person.lifecycle}
                 onValueChange={(next) =>
-                  void run(() => setLifecycle({ userId: subject.userId as Id<"users">, lifecycle: next as "active" | "offboarding" | "offboarded" }))
+                  void run(() => setLifecycle({ userId: effectiveUserId as Id<"users">, lifecycle: next as "active" | "offboarding" | "offboarded" }))
                 }
               >
                 <Picker.Item label="Status: Active" value="active" />
@@ -111,6 +139,27 @@ export function PersonDetail({ subject, personId }: { subject: Subject; personId
             )
           ) : null}
           <InfoRow label="Nidus sign-in" value={hasAccount ? "Yes" : "No (directory only)"} />
+          {has("receipts") && (can("assets.assign") || can("inventory.write")) ? (
+            <NavRow
+              icon="receipt"
+              title="Checkout equipment & stock"
+              onPress={() =>
+                router.push(
+                  routes.checkoutCart({
+                    ...(effectiveUserId ? { userId: effectiveUserId } : {}),
+                    ...(personId ? { personId } : {}),
+                  }),
+                )
+              }
+            />
+          ) : null}
+          {personId && has("lifecycle") && can("people.write") ? (
+            <NavRow
+              icon="checklist"
+              title="Start onboarding or offboarding checklist"
+              onPress={() => router.push(routes.lifecycleStart({ personId }))}
+            />
+          ) : null}
         </Section>
 
         {dir ? (
@@ -169,6 +218,17 @@ export function PersonDetail({ subject, personId }: { subject: Subject; personId
           </Section>
         ) : null}
 
+        {subject.kind === "account" ? (
+          <>
+            <RecordFieldsSection kind="users" id={subject.userId} title="Account custom fields" />
+            {personId ? (
+              <RecordFieldsSection kind="directoryPeople" id={personId} title="Directory custom fields" />
+            ) : null}
+          </>
+        ) : (
+          <RecordFieldsSection kind="directoryPeople" id={subject.personId} />
+        )}
+
         {personId && has("lifecycle") && can("people.read") ? <RemoteReturns personId={personId as Id<"directoryPeople">} /> : null}
 
         {scheduled.length > 0 ? (
@@ -198,6 +258,20 @@ export function PersonDetail({ subject, personId }: { subject: Subject; personId
             />
           ))}
         </Section>
+
+        {(personLicenses.data?.licenses.length ?? 0) > 0 ? (
+          <Section title={`Software seats (${personLicenses.data!.licenses.length})`}>
+            {personLicenses.data!.licenses.map((lic) => (
+              <NavRow
+                key={lic.seatId}
+                icon="key"
+                title={lic.name}
+                subtitle={lic.vendor ?? undefined}
+                onPress={() => router.push(routes.license(lic.licenseId))}
+              />
+            ))}
+          </Section>
+        ) : null}
 
         {data.stockIssued.length > 0 ? (
           <Section title="Stock issued">

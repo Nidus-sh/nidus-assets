@@ -307,18 +307,23 @@ function OwnerRecoveryPanel({
                 />
               </Field>
               <SettingsActions>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={pending || !targetId}
-                  onClick={() =>
-                    void run(async () => {
+                <ConfirmDialog
+                  destructive
+                  title="Transfer company ownership?"
+                  description="The selected Admin becomes the sole company owner, your owner recovery credentials are cleared, and only the new owner can enroll recovery or transfer ownership again."
+                  confirmLabel="Transfer ownership"
+                  busy={pending}
+                  trigger={
+                    <Button type="button" variant="outline" disabled={pending || !targetId}>
+                      Transfer ownership
+                    </Button>
+                  }
+                  onConfirm={async () =>
+                    run(async () => {
                       await transfer({ userId: targetId as Id<"users"> });
                     }, "Ownership transferred.")
                   }
-                >
-                  Transfer ownership
-                </Button>
+                />
               </SettingsActions>
             </>
           )}

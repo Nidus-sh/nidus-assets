@@ -1,18 +1,25 @@
 import { api } from "@itam/convex/api";
 import { PROJECT_STATUS_LABELS, type ProjectStatus } from "@itam/shared";
 import { Switch } from "@expo/ui";
+import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
+import { HeaderButton } from "~/components/header";
+import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, Loading, Message, NavRow, Section } from "~/components/ui";
 import { useLive } from "~/lib/data";
 import { whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
-import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
+import { useSession } from "~/lib/session";
+import { ScreenOptions, useIsSelected, useListColumn, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
 export default function ProjectsScreen() {
+  const { can } = useSession();
   const router = useListRouter();
   const isSelected = useIsSelected();
+  const inColumn = Boolean(useListColumn());
+  const canWrite = can("projects.write");
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const [openOnly, setOpenOnly] = useState(true);
@@ -26,7 +33,17 @@ export default function ProjectsScreen() {
     <>
       <ScreenOptions
         options={{ title: "Projects", headerSearchBarOptions: { placeholder: "Name, code, or cost center", onChangeText: (event) => setSearch(event.nativeEvent.text) } }}
+        columnRight={canWrite ? () => <HeaderButton icon="add" label="New project" onPress={() => router.push(routes.projectForm())} /> : undefined}
       />
+      {!inColumn && canWrite ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            icon={toolbarIcons.add()}
+            accessibilityLabel="New project"
+            onPress={() => router.push(routes.projectForm())}
+          />
+        </Stack.Toolbar>
+      ) : null}
       {list.status === "loading" && !list.data ? (
         <Loading />
       ) : list.status === "error" ? (

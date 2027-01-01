@@ -10,7 +10,7 @@ import { LocationPicker } from "~/components/pickers";
 import { SheetHeader } from "~/components/sheet";
 import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, Loading, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { errorMessage, useLive } from "~/lib/data";
-import { formatDate, formatMoney } from "~/lib/format";
+import { formatMoney, formatUtcDate } from "~/lib/format";
 import { readByLabel } from "~/lib/invoice-read";
 import { awaitPick } from "~/lib/pick-bus";
 import { useSession } from "~/lib/session";
@@ -400,7 +400,7 @@ function Review({ invoice, extraction }: { invoice: Invoice; extraction: Extract
           <Section title="What was read">
             <InfoRow label="Vendor" value={result.vendor ?? "—"} />
             <InfoRow label="Invoice number" value={result.invoiceNumber ?? "—"} />
-            <InfoRow label="Date" value={result.invoiceDate ? formatDate(result.invoiceDate) : "—"} />
+            <InfoRow label="Date" value={result.invoiceDate ? formatUtcDate(result.invoiceDate) : "—"} />
             <InfoRow label="Total" value={money(result.totalMinor) ?? "—"} />
             {missingDetails ? <Switch label="Fill in the invoice's missing vendor, date and total" value={fillDetails} onValueChange={setFillDetails} /> : null}
             <SectionFooter>

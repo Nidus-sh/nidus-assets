@@ -10,7 +10,7 @@ import {
 } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "~/components/confirm-dialog";
 import { PageSkeleton } from "~/components/loading";
@@ -113,6 +113,33 @@ function SettingsForm({ settings }: { settings: Settings }) {
     !apiKey.trim() &&
     model.trim() === (settings.model ?? "");
   const providerOptions = AI_PROVIDERS.map((value) => ({ value, label: AI_PROVIDER_LABELS[value] }));
+  const dirty =
+    invoiceReading !== settings.invoiceReading ||
+    contractReading !== settings.contractReading ||
+    saasSavings !== settings.saasSavings ||
+    assetPhotoReading !== settings.assetPhotoReading ||
+    hardwareReplacements !== settings.hardwareReplacements ||
+    csvImportAssist !== settings.csvImportAssist ||
+    ticketSummaries !== settings.ticketSummaries ||
+    monthlyExecutiveSummary !== settings.monthlyExecutiveSummary ||
+    invoicePoMatching !== settings.invoicePoMatching ||
+    projectPlanning !== settings.projectPlanning ||
+    askNidus !== settings.askNidus ||
+    (askNidus ? askNidusActions : false) !== settings.askNidusActions ||
+    provider !== settings.provider ||
+    model.trim() !== (settings.model ?? "") ||
+    apiKey.trim().length > 0 ||
+    inputPrice !== (settings.askRates?.input.toString() ?? "") ||
+    outputPrice !== (settings.askRates?.output.toString() ?? "");
+
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
 
   return (
     <SettingsSection

@@ -2,19 +2,21 @@ import { useOrdersAccess } from "~/components/order-invoice";
 import { api } from "@itam/convex/api";
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
+import { HeaderButton } from "~/components/header";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, Loading, Message, NavRow, Section } from "~/components/ui";
 import { useLive } from "~/lib/data";
-import { formatDate, formatMoney } from "~/lib/format";
+import { formatMoney, formatUtcDate } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
-import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
+import { ScreenOptions, useIsSelected, useListColumn, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
 export default function InvoicesScreen() {
   const router = useListRouter();
   const isSelected = useIsSelected();
+  const inColumn = Boolean(useListColumn());
   const { can } = useSession();
   const showOrders = useOrdersAccess();
   const [query, setQuery] = useState("");
@@ -24,6 +26,7 @@ export default function InvoicesScreen() {
     return () => clearTimeout(timer);
   }, [query]);
   const invoices = useLive(api.invoices.search, { query: debounced });
+  const canUpload = can("assets.write") || can("inventory.write");
   return (
     <>
       <ScreenOptions
@@ -31,8 +34,9 @@ export default function InvoicesScreen() {
           title: "Invoices",
           headerSearchBarOptions: { placeholder: "Vendor, number or file", onChangeText: (event) => setQuery(event.nativeEvent.text) },
         }}
+        columnRight={canUpload ? () => <HeaderButton icon="add" label="Upload invoice" onPress={() => router.push("/invoice-upload")} /> : undefined}
       />
-      {can("assets.write") || can("inventory.write") ? (
+      {!inColumn && canUpload ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button icon={toolbarIcons.add()} accessibilityLabel="Upload invoice" onPress={() => router.push("/invoice-upload")} />
         </Stack.Toolbar>
@@ -51,7 +55,7 @@ export default function InvoicesScreen() {
                 key={invoice.id}
                 icon="document"
                 title={invoice.vendor ?? invoice.fileName}
-                subtitle={[invoice.invoiceNumber, invoice.invoiceDate ? formatDate(invoice.invoiceDate) : null].filter(Boolean).join(" · ") || undefined}
+                subtitle={[invoice.invoiceNumber, invoice.invoiceDate ? formatUtcDate(invoice.invoiceDate) : null].filter(Boolean).join(" · ") || undefined}
                 value={invoice.amountMinor != null ? formatMoney(invoice.amountMinor, invoice.currency ?? "USD") : undefined}
                 onPress={() => router.push(routes.invoice(invoice.id))} selected={isSelected(routes.invoice(invoice.id))}
               />

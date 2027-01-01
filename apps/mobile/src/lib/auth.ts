@@ -47,12 +47,16 @@ async function send(backend: Backend, path: string, options: SendOptions = {}) {
     throw new NidusError(NETWORK_ERROR);
   }
   const text = await response.text();
-  let data: Record<string, unknown> = {};
+  let parsed: unknown = {};
   try {
-    data = text ? JSON.parse(text) : {};
+    parsed = text ? JSON.parse(text) : {};
   } catch {
-    data = {};
+    parsed = {};
   }
+  const data: Record<string, unknown> =
+    parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
   if (!response.ok) {
     if (response.status === 401 && typeof data.message !== "string") {
       throw new NidusError("Your session ended. Sign in again.", "UNAUTHORIZED", 401);
@@ -63,7 +67,7 @@ async function send(backend: Backend, path: string, options: SendOptions = {}) {
       response.status,
     );
   }
-  return { data, token: response.headers.get("set-auth-token") };
+  return { data, raw: parsed, token: response.headers.get("set-auth-token") };
 }
 
 export type PasswordSignIn = { kind: "signedIn"; token: string } | { kind: "secondFactorRequired" };
@@ -150,7 +154,10 @@ export function microsoftCallbackUrl(backend: Backend) {
 }
 
 const PENDING_SSO_KEY = "nidus.pendingSso";
-const PENDING_SSO_KEYCHAIN = { keychainService: "sh.nidus.app.session" } as const;
+const PENDING_SSO_KEYCHAIN: SecureStore.SecureStoreOptions = {
+  keychainService: "sh.nidus.app.session",
+  keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+};
 const PENDING_SSO_TTL_MS = 10 * 60 * 1000;
 
 export type PendingSso = {
@@ -239,4 +246,138 @@ export async function signOut(backend: Backend, session: string) {
 /** A signed-in POST to a Better Auth plugin endpoint (owner recovery, passkeys). */
 export async function authPost(backend: Backend, path: string, session: string, json: unknown, slug?: string) {
   return (await send(backend, path, { bearer: session, json, slug })).data;
+}
+
+/** Requests a password reset email for a company password account. Always succeeds to avoid account enumeration. */
+export async function requestPasswordReset(backend: Backend, slug: string, email: string) {
+  await send(backend, "company/password-reset/request", {
+    slug,
+    json: { email: email.trim().toLowerCase() },
+  });
+}
+
+/** Completes a password reset or invite link for a company user. */
+export async function completePasswordReset(
+  backend: Backend,
+  slug: string,
+  token: string,
+  password: string,
+): Promise<{ ok: boolean; purpose?: string | null }> {
+  const { data } = await send(backend, "company/password-reset/complete", {
+    slug,
+    json: { token: token.trim(), password },
+  });
+  return {
+    ok: data.ok === true,
+    purpose: typeof data.purpose === "string" ? data.purpose : null,
+  };
+}
+
+/** Break-glass Owner Recovery sign-in (email + recovery password + 6-digit authenticator code). */
+export async function signInOwnerRecovery(
+  backend: Backend,
+  input: { slug: string; email: string; password: string; code: string },
+): Promise<string> {
+  const { token } = await send(backend, "owner-recovery/sign-in", {
+    slug: input.slug,
+    json: {
+      email: input.email.trim(),
+      password: input.password,
+      code: input.code.trim(),
+    },
+  });
+  if (!token) {
+    throw new NidusError("Recovery sign-in failed. Check the email, recovery password, and 6-digit code.");
+  }
+  return token;
+}
+
+export type ActiveSessionRow = {
+  id: string;
+  token: string;
+  userAgent: string | null;
+  ipAddress: string | null;
+  createdAt: number;
+  updatedAt: number;
+  expiresAt: number;
+};
+
+function parseSessionMs(val: unknown): number {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (typeof val === "string") {
+    const ms = Date.parse(val);
+    if (Number.isFinite(ms)) return ms;
+  }
+  return 0;
+}
+
+/** Lists active Better Auth sessions for the signed-in user. */
+export async function listSessions(backend: Backend, session: string): Promise<ActiveSessionRow[]> {
+  const { raw } = await send(backend, "list-sessions", { method: "GET", bearer: session });
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object" && Array.isArray((raw as { sessions?: unknown }).sessions)
+      ? ((raw as { sessions: unknown[] }).sessions)
+      : [];
+  const now = Date.now();
+  const out: ActiveSessionRow[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    const id = typeof r.id === "string" ? r.id : "";
+    const tok = typeof r.token === "string" ? r.token : "";
+    const expiresAt = parseSessionMs(r.expiresAt);
+    if (!id || !tok || (expiresAt > 0 && expiresAt <= now)) continue;
+    out.push({
+      id,
+      token: tok,
+      userAgent: typeof r.userAgent === "string" ? r.userAgent : null,
+      ipAddress: typeof r.ipAddress === "string" ? r.ipAddress : null,
+      createdAt: parseSessionMs(r.createdAt),
+      updatedAt: parseSessionMs(r.updatedAt),
+      expiresAt,
+    });
+  }
+  return out;
+}
+
+/** Revokes a single Better Auth session by its session token. */
+export async function revokeSession(backend: Backend, session: string, targetToken: string) {
+  await send(backend, "revoke-session", {
+    bearer: session,
+    json: { token: targetToken },
+  });
+}
+
+/** Human-readable device label from a session's user-agent string. */
+export function describeSessionAgent(ua: string | null): string {
+  if (!ua) return "Device or browser";
+  if (/Nidus Mobile|Expo|CFNetwork|okhttp/i.test(ua)) {
+    if (/Android/i.test(ua)) return "Nidus on Android";
+    if (/iPad/i.test(ua)) return "Nidus on iPad";
+    return "Nidus on iPhone / iOS";
+  }
+  const os = /iPhone/i.test(ua)
+    ? "iPhone"
+    : /iPad/i.test(ua)
+      ? "iPad"
+      : /Android/i.test(ua)
+        ? "Android"
+        : /Mac OS X|Macintosh/i.test(ua)
+          ? "Mac"
+          : /Windows/i.test(ua)
+            ? "Windows"
+            : /Linux/i.test(ua)
+              ? "Linux"
+              : "Browser";
+  const browser = /Edg\//i.test(ua)
+    ? "Edge"
+    : /Chrome\//i.test(ua)
+      ? "Chrome"
+      : /Firefox\//i.test(ua)
+        ? "Firefox"
+        : /Safari\//i.test(ua)
+          ? "Safari"
+          : null;
+  return browser ? `${browser} on ${os}` : os;
 }

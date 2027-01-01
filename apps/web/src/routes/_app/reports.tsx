@@ -11,8 +11,8 @@ import {
   type ReportFamily,
 } from "@itam/shared";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
-import { useEffect, useMemo, useState } from "react";
+import { useConvex, useMutation, useQuery } from "convex/react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useScoped } from "~/components/scope-notice";
 import { PageSkeleton } from "~/components/loading";
@@ -33,12 +33,13 @@ function ReportsPage() {
   const access = useMyAccess();
   const scoped = useScoped();
   const allowed = access?.permissions.includes("reports.read") ?? false;
+  const convex = useConvex();
   const [family, setFamily] = useState<ReportFamily>("assets");
   const [includeArchived, setIncludeArchived] = useState(false);
   const [status, setStatus] = useState<AssetStatus | "">("");
   const [warrantyDays, setWarrantyDays] = useState("");
   const [name, setName] = useState("");
-  const [exportJob, setExportJob] = useState<null | { format: "excel" | "pdf" }>(null);
+  const [exportingFormat, setExportingFormat] = useState<null | "excel" | "pdf">(null);
   const warrantyWithinDays = warrantyWindow(warrantyDays);
   const filters = useMemo(
     () => ({
@@ -50,26 +51,27 @@ function ReportsPage() {
   );
   const report = useQuery(api.reporting.run, allowed ? { family, filters } : "skip");
   const saved = useQuery(api.reporting.listSaved, allowed ? {} : "skip");
-  const exported = useQuery(
-    api.reporting.exportDocument,
-    allowed && exportJob ? { family, filters, format: exportJob.format } : "skip",
-  );
   const save = useMutation(api.reporting.save);
   const removeSaved = useMutation(api.reporting.removeSaved);
 
-  useEffect(() => {
-    if (!exported || !exportJob) {
-      return;
+  async function downloadExport(format: "excel" | "pdf") {
+    if (exportingFormat) return;
+    setExportingFormat(format);
+    try {
+      const exported = await convex.query(api.reporting.exportDocument, { family, filters, format });
+      const blob = new Blob([exported.body], { type: exported.contentType });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = exported.filename;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(readConvexError(error, `Could not export ${format.toUpperCase()}.`));
+    } finally {
+      setExportingFormat(null);
     }
-    const blob = new Blob([exported.body], { type: exported.contentType });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = exported.filename;
-    link.click();
-    URL.revokeObjectURL(url);
-    setExportJob(null);
-  }, [exported, exportJob]);
+  }
 
   if (access === undefined || (allowed && (report === undefined || saved === undefined))) {
     return <PageSkeleton variant="list" label="Loading reports…" />;
@@ -100,13 +102,23 @@ function ReportsPage() {
                 </Button>
               </>
             ) : null}
-            <Button type="button" variant="outline" onClick={() => setExportJob({ format: "excel" })}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={exportingFormat !== null}
+              onClick={() => void downloadExport("excel")}
+            >
               <FileSpreadsheet />
-              Excel
+              {exportingFormat === "excel" ? "Exporting…" : "Excel"}
             </Button>
-            <Button type="button" variant="outline" onClick={() => setExportJob({ format: "pdf" })}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={exportingFormat !== null}
+              onClick={() => void downloadExport("pdf")}
+            >
               <FileDown />
-              PDF
+              {exportingFormat === "pdf" ? "Exporting…" : "PDF"}
             </Button>
           </>
         }
@@ -157,7 +169,7 @@ function ReportsPage() {
           </Toolbar>
           {report.summary.length > 0 ? <p className="text-sm text-muted-foreground">{report.summary.join(" ")}</p> : null}
           <TableFrame className="overflow-x-auto">
-            <Table>
+            <Table stack={false}>
               <TableHeader>
                 <TableRow>
                   {report.headers.map((header) => (

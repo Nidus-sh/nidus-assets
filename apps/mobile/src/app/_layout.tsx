@@ -125,9 +125,13 @@ function Gate() {
         }
       >
         <Stack.Screen name="index" options={{ animation: "none" }} />
+        <Stack.Screen name="public-sign-receipt" options={{ ...sheet, presentation: "fullScreenModal" }} />
+        <Stack.Screen name="reset-password" options={{ title: "Reset password" }} />
+        <Stack.Screen name="verify-email" options={{ title: "Confirm email" }} />
         <Stack.Protected guard={!signedIn && phase !== "restoring"}>
           <Stack.Screen name="sign-in" />
           <Stack.Screen name="create-company" options={{ title: "Create a company" }} />
+          <Stack.Screen name="forgot-password" options={{ title: "Reset password" }} />
         </Stack.Protected>
         <Stack.Protected guard={mustChange}>
           <Stack.Screen name="change-password-required" />

@@ -1,21 +1,24 @@
 import { api } from "@itam/convex/api";
 import {
   EXTERNAL_SOURCE_LABELS,
+  EXTERNAL_SOURCES,
   NETWORK_DEVICE_TYPE_LABELS,
   PULL_EXTERNAL_SOURCES,
+  type ExternalSource,
 } from "@itam/shared";
 import { Picker } from "@expo/ui";
 import { useLocalSearchParams, Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert } from "react-native";
+import { HeaderButton } from "~/components/header";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, InfoRow, Loading, Message, NavRow, Section } from "~/components/ui";
-import { useLive, useMutation, useRun } from "~/lib/data";
+import { useDebounced, useLive, useMutation, useRun } from "~/lib/data";
 import { relativeTime } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
-import { ScreenOptions, useListRouter } from "~/lib/wide";
+import { ScreenOptions, useListColumn, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
@@ -39,11 +42,19 @@ export default function DiscoveryScreen() {
   const { can, access } = useSession();
   const { run } = useRun();
   const [bucket, setBucket] = useState<Bucket>(params.bucket ?? "new");
+  const [sourceFilter, setSourceFilter] = useState<ExternalSource | "">("");
+  const [manufacturer, setManufacturer] = useState("");
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebounced(query.trim(), 250);
   useEffect(() => {
     if (params.bucket) setBucket(params.bucket);
   }, [params.bucket]);
-  const queue = useLive(api.discovery.queue, { bucket, search: query.trim() || undefined });
+  const queue = useLive(api.discovery.queue, {
+    bucket,
+    search: debouncedQuery || undefined,
+    source: sourceFilter || undefined,
+    manufacturer: manufacturer || undefined,
+  });
   const syncNow = useMutation(api.discovery.syncNow);
   const loadSample = useMutation(api.discovery.loadSample);
   // Only sources that are on and set up, like the Swift app.
@@ -58,6 +69,26 @@ export default function DiscoveryScreen() {
   const pullSources = sources.filter((source) => !source.pushOnly);
   const showSync = (can("admin.access") && pullSources.length > 0) || (queue.data?.sampleSyncAllowed && can("discovery.approve"));
   const count = (key: Bucket) => (queue.data?.counts ? queue.data.counts[key] : undefined);
+  const inColumn = Boolean(useListColumn());
+  const openSyncMenu = () =>
+    Alert.alert("Discovery sync", undefined, [
+      ...(can("admin.access")
+        ? pullSources
+            .filter((source) => source.health.enabled && source.health.configured)
+            .map((source) => ({
+              text: `Sync ${source.name}`,
+              onPress: () =>
+                void run(async () => {
+                  await syncNow({ provider: source.provider as never });
+                  Alert.alert(`${source.name} sync started.`, "The list updates as devices arrive.");
+                }),
+            }))
+        : []),
+      ...(queue.data?.sampleSyncAllowed && can("discovery.approve")
+        ? [{ text: "Load sample devices", onPress: () => void run(() => loadSample({})) }]
+        : []),
+      { text: "Cancel", style: "cancel" as const },
+    ]);
 
   return (
     <>
@@ -66,8 +97,9 @@ export default function DiscoveryScreen() {
           title: "Discovery",
           headerSearchBarOptions: { placeholder: "Name, serial, IP, MAC, or model", onChangeText: (event) => setQuery(event.nativeEvent.text) },
         }}
+        columnRight={showSync ? () => <HeaderButton icon="sync" label="Sync" onPress={openSyncMenu} /> : undefined}
       />
-      {showSync ? (
+      {!inColumn && showSync ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Menu icon={toolbarIcons.more()} accessibilityLabel="Sync">
             {can("admin.access")
@@ -106,6 +138,20 @@ export default function DiscoveryScreen() {
                 <Picker.Item key={value} label={`${label}${count(value) != null ? ` (${count(value)})` : ""}`} value={value} />
               ))}
             </Picker>
+            <Picker selectedValue={sourceFilter} onValueChange={(value) => setSourceFilter(value as ExternalSource | "")}>
+              <Picker.Item label="All sources" value="" />
+              {EXTERNAL_SOURCES.map((src) => (
+                <Picker.Item key={src} label={`Source: ${sourceLabel(src)}`} value={src} />
+              ))}
+            </Picker>
+            {(queue.data.manufacturers?.length ?? 0) > 0 ? (
+              <Picker selectedValue={manufacturer} onValueChange={(value) => setManufacturer(String(value))}>
+                <Picker.Item label="All manufacturers" value="" />
+                {queue.data.manufacturers.map((m) => (
+                  <Picker.Item key={m} label={`Make: ${m}`} value={m} />
+                ))}
+              </Picker>
+            ) : null}
           </Section>
           {can("admin.access") && sources.length > 0 ? (
             <Section title="Sources">
@@ -153,7 +199,12 @@ export default function DiscoveryScreen() {
                   .filter(Boolean)
                   .join("\n")}
                 value={sourceLabel(device.source)}
-                onPress={() => router.push({ pathname: "/discovery-device/[id]", params: { id: device.id, bucket } })}
+                onPress={() =>
+                  router.push({
+                    pathname: "/discovery-device/[id]",
+                    params: { id: device.id, bucket, externalId: device.externalId },
+                  })
+                }
               />
             ))}
           </Section>

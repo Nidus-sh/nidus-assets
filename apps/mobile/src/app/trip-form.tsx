@@ -10,11 +10,11 @@ import { DateRow } from "~/components/date-row";
 import { GpsTripSection } from "~/components/gps-trip";
 import { ProjectPicker } from "~/components/pickers";
 import { HeaderTextButton } from "~/components/sheet";
-import { ActionRow, ErrorNote, Field, FormScreen, NavRow, Note, Section, SectionFooter } from "~/components/ui";
+import { ActionRow, ErrorNote, Field, FormScreen, Loading, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { addDraft, isOffline } from "~/lib/drafts";
 import { errorMessage, useLive } from "~/lib/data";
 import { preparePhoto, uploadToSignedUrl } from "~/lib/files";
-import { dayString } from "~/lib/format";
+import { dayString, minorToInput, parseDay } from "~/lib/format";
 import { awaitPick } from "~/lib/pick-bus";
 import { useSession } from "~/lib/session";
 import { distanceIn, MAX_STOPS, type PlaceDraft, useTrips } from "~/lib/trips";
@@ -36,7 +36,30 @@ const savedText = (place: PlaceDraft) => (place.address?.trim() || place.name.tr
 
 /** Log a trip: typed distance, per-leg distances, odometer readings, or a GPS-tracked drive. */
 export default function TripFormSheet() {
-  const params = useLocalSearchParams<{ projectId?: string }>();
+  const params = useLocalSearchParams<{ projectId?: string; tripId?: string }>();
+  const editingTripId = params.tripId ? (params.tripId as Id<"mileageTrips">) : null;
+  const existingTrip = useLive(api.mileage.get, editingTripId ? { tripId: editingTripId } : "skip");
+  if (editingTripId && !existingTrip.data) return <Loading />;
+  return (
+    <TripFormBody
+      params={params}
+      editingTripId={editingTripId}
+      existing={existingTrip.data?.trip ?? null}
+    />
+  );
+}
+
+type ExistingTrip = NonNullable<ReturnType<typeof useLive<typeof api.mileage.get>>["data"]>["trip"];
+
+function TripFormBody({
+  params,
+  editingTripId,
+  existing,
+}: {
+  params: { projectId?: string; tripId?: string };
+  editingTripId: Id<"mileageTrips"> | null;
+  existing: ExistingTrip | null;
+}) {
   const router = useRouter();
   const convex = useConvex();
   const { modules, draftAccount } = useSession();
@@ -44,24 +67,59 @@ export default function TripFormSheet() {
   const config = useLive(api.mileage.config, {});
   const vehicles = useLive(api.vehicles.list, config.data?.vehicles ? {} : "skip");
   const drivingDistance = useAction(api.mileageRoute.drivingDistance);
-  const tracked = trip.active || trip.phase === "stopped";
+  const tracked = !editingTripId && (trip.active || trip.phase === "stopped");
 
-  const [day, setDay] = useState<Date | null>(new Date());
-  const [purpose, setPurpose] = useState("");
-  const [projectId, setProjectId] = useState<string | null>(params.projectId ?? (tracked ? trip.projectId : null));
-  const [vehicleId, setVehicleId] = useState("");
-  const [from, setFrom] = useState<PlaceDraft>(EMPTY);
-  const [to, setTo] = useState<PlaceDraft>(EMPTY);
-  const [stops, setStops] = useState<Stop[]>([]);
+  const initialMeasure: Measure = existing
+    ? existing.odometerStart != null && existing.odometerEnd != null
+      ? "odometer"
+      : "distance"
+    : tracked
+      ? "gps"
+      : "distance";
+  const existingOneWay = existing
+    ? existing.roundTrip
+      ? Math.round((existing.distance / 2) * 10) / 10
+      : existing.distance
+    : null;
+
+  const [day, setDay] = useState<Date | null>(existing ? parseDay(existing.day) : new Date());
+  const [purpose, setPurpose] = useState(existing?.purpose ?? "");
+  const [projectId, setProjectId] = useState<string | null>(
+    existing?.projectId ?? params.projectId ?? (tracked ? trip.projectId : null),
+  );
+  const [vehicleId, setVehicleId] = useState(existing?.vehicleId ?? "");
+  const [from, setFrom] = useState<PlaceDraft>(
+    existing?.from ? { name: existing.from, locationId: existing.fromLocationId ?? null } : EMPTY,
+  );
+  const [to, setTo] = useState<PlaceDraft>(
+    existing?.to ? { name: existing.to, locationId: existing.toLocationId ?? null } : EMPTY,
+  );
+  const [stops, setStops] = useState<Stop[]>(() =>
+    (existing?.stops ?? []).map((s, idx) => ({
+      id: `stop-${idx}`,
+      place: { name: s.name, locationId: s.locationId ?? null },
+      leg: existing?.legDistances?.[idx] != null ? String(existing.legDistances[idx]) : "",
+    })),
+  );
   const [removed, setRemoved] = useState<Set<string>>(new Set());
-  const [lastLeg, setLastLeg] = useState("");
-  const [measure, setMeasure] = useState<Measure>(tracked ? "gps" : "distance");
-  const [distance, setDistance] = useState("");
-  const [odometerStart, setOdometerStart] = useState("");
-  const [odometerEnd, setOdometerEnd] = useState("");
-  const [roundTrip, setRoundTrip] = useState(false);
-  const [notes, setNotes] = useState("");
-  const [tolls, setTolls] = useState("");
+  const [lastLeg, setLastLeg] = useState(
+    existing?.stops?.length && existing.legDistances?.[existing.stops.length] != null
+      ? String(existing.legDistances[existing.stops.length])
+      : "",
+  );
+  const [measure, setMeasure] = useState<Measure>(initialMeasure);
+  const [distance, setDistance] = useState(
+    existingOneWay != null && !(existing?.stops?.length) ? String(existingOneWay) : "",
+  );
+  const [odometerStart, setOdometerStart] = useState(
+    existing?.odometerStart != null ? String(existing.odometerStart) : "",
+  );
+  const [odometerEnd, setOdometerEnd] = useState(
+    existing?.odometerEnd != null ? String(existing.odometerEnd) : "",
+  );
+  const [roundTrip, setRoundTrip] = useState(existing?.roundTrip ?? false);
+  const [notes, setNotes] = useState(existing?.notes ?? "");
+  const [tolls, setTolls] = useState(minorToInput(existing?.expenseMinor));
   const [photos, setPhotos] = useState<string[]>([]);
   const savedProgress = useRef<{ tripId?: string; photosDone: number }>({ photosDone: 0 });
   const [calculating, setCalculating] = useState(false);
@@ -170,14 +228,37 @@ export default function TripFormSheet() {
     }
   }
 
-  async function addPhotos() {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-    const picked = permission.granted
-      ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.9 })
-      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, selectionLimit: 4, quality: 0.9 });
+  async function pickTripPhotos(fromCamera: boolean) {
+    const remaining = Math.max(1, 4 - photos.length);
+    if (fromCamera) {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert("Camera access is off", "Turn on Camera for Nidus in Settings, or choose a photo from your library.");
+        return;
+      }
+      const picked = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.9 });
+      if (picked.canceled) return;
+      const prepared = await Promise.all(picked.assets.map((image) => preparePhoto(image.uri, image.width, image.height)));
+      setPhotos((rows) => [...rows, ...prepared].slice(0, 4));
+      return;
+    }
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsMultipleSelection: true,
+      selectionLimit: remaining,
+      quality: 0.9,
+    });
     if (picked.canceled) return;
     const prepared = await Promise.all(picked.assets.map((image) => preparePhoto(image.uri, image.width, image.height)));
     setPhotos((rows) => [...rows, ...prepared].slice(0, 4));
+  }
+
+  function addPhotos() {
+    Alert.alert("Add trip photo", undefined, [
+      { text: "Take photo", onPress: () => void pickTripPhotos(true) },
+      { text: "Choose from library", onPress: () => void pickTripPhotos(false) },
+      { text: "Cancel", style: "cancel" },
+    ]);
   }
 
   async function save(submit: boolean) {
@@ -211,7 +292,10 @@ export default function TripFormSheet() {
     // How far this save got: a retry (or the offline draft) carries on instead of saving the trip twice.
     const progress = savedProgress.current;
     try {
-      if (!progress.tripId) {
+      if (editingTripId) {
+        await convex.mutation(api.mileage.update, { tripId: editingTripId, ...input } as never);
+        progress.tripId = editingTripId;
+      } else if (!progress.tripId) {
         const saved = await convex.mutation(api.mileage.create, input as never);
         progress.tripId = (saved as { tripId: string }).tripId;
       }
@@ -283,7 +367,7 @@ export default function TripFormSheet() {
     <>
       <Stack.Screen
         options={{
-          title: "Log a trip",
+          title: editingTripId ? "Edit trip" : "Log a trip",
           headerLeft: () => <HeaderTextButton label="Cancel" onPress={cancel} />,
           headerRight: saveButton,
           gestureEnabled: !(trip.active || (measure === "gps" && trip.phase === "stopped")),
@@ -422,9 +506,19 @@ export default function TripFormSheet() {
           <Field placeholder="Notes" defaultValue={notes} multiline onChangeText={setNotes} />
           <ActionRow
             icon="camera"
-            label={photos.length ? `${photos.length} photo${photos.length === 1 ? "" : "s"} to upload` : "Add odometer or receipt photo"}
-            onPress={() => void addPhotos()}
+            disabled={photos.length >= 4}
+            label={photos.length ? `${photos.length} photo${photos.length === 1 ? "" : "s"} queued (max 4)` : "Add odometer or receipt photo"}
+            onPress={addPhotos}
           />
+          {photos.map((uri, idx) => (
+            <ActionRow
+              key={`${uri}-${idx}`}
+              icon="trash"
+              destructive
+              label={`Remove queued photo ${idx + 1}`}
+              onPress={() => setPhotos((rows) => rows.filter((_, i) => i !== idx))}
+            />
+          ))}
         </Section>
         <ErrorNote message={error} />
       </FormScreen>

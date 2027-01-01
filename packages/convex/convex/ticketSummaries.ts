@@ -491,6 +491,27 @@ export const start = mutation({
       throw itamError("FORBIDDEN", ai.reason);
     }
 
+    const now = Date.now();
+    const providerFilter = args.providerFilter ?? null;
+    const recentRuns = await ctx.db
+      .query("ticketSummaryRuns")
+      .withIndex("by_company_created", (q) => q.eq("tenantId", tenantId))
+      .order("desc")
+      .take(5);
+    const runningMatch = recentRuns.find(
+      (r) =>
+        r.status === "running" &&
+        now - r.updatedAt < STALE_RUN_MS &&
+        r.requestedByUserId === access.user._id &&
+        r.scope === args.scope &&
+        (r.assetId ?? null) === (args.assetId ?? null) &&
+        r.windowDays === args.windowDays &&
+        (r.providerFilter ?? null) === providerFilter,
+    );
+    if (runningMatch) {
+      return { runId: runningMatch._id };
+    }
+
     const limitMessage = "Too many ticket summary runs in a short time. Wait a minute and try again.";
     const limit = await consumeRateLimits(
       ctx,
@@ -504,8 +525,6 @@ export const start = mutation({
       throw itamError("BAD_REQUEST", limit.message);
     }
 
-    const now = Date.now();
-    const providerFilter = args.providerFilter ?? null;
     const snapshot = await buildLiveSnapshot(ctx, {
       tenantId,
       scope: args.scope,

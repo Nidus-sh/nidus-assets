@@ -27,10 +27,11 @@ export const Route = createFileRoute("/_app/contracts_/$contractId")({
 });
 
 function ContractPage() {
+  const { contractId } = Route.useParams();
   const on = useFeature("contracts");
   if (on === undefined) return <PageSkeleton variant="detail" label="Loading contract…" />;
   if (!on) return <ModuleOff feature="contracts" />;
-  return <ContractDetail />;
+  return <ContractDetail key={contractId} />;
 }
 
 function ContractDetail() {

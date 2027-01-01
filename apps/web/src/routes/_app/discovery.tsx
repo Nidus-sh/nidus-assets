@@ -171,6 +171,8 @@ function DiscoveryQueue({
   const categories = useQuery(api.categories.list, canApprove ? {} : "skip");
   // Remembered across rows, so the category picked once is the default for the next device.
   const [categoryId, setCategoryId] = useState("");
+  const [syncingProvider, setSyncingProvider] = useState<PullExternalSource | null>(null);
+  const [loadingSample, setLoadingSample] = useState(false);
   const categoryOptions = (categories?.categories ?? [])
     .filter((category) => category.kind !== "stock" && !category.isArchived)
     .map((category) => ({ value: category.id, label: category.name }));
@@ -191,9 +193,12 @@ function DiscoveryQueue({
   );
   const totalDevices = Object.values(queue.counts).reduce((sum, count) => sum + count, 0);
   const triggerLoadSample = () => {
+    if (loadingSample) return;
+    setLoadingSample(true);
     void loadSample({})
       .then(() => toast.success("Sample devices loaded. No assets were created."))
-      .catch((error: unknown) => toast.error(readConvexError(error, "Sample sync failed.")));
+      .catch((error: unknown) => toast.error(readConvexError(error, "Sample sync failed.")))
+      .finally(() => setLoadingSample(false));
   };
   const syncButtons = canAdmin ? (
     <>
@@ -202,14 +207,18 @@ function DiscoveryQueue({
           <Button
             type="button"
             variant="outline"
+            disabled={syncingProvider === source}
             onClick={() => {
+              if (syncingProvider === source) return;
+              setSyncingProvider(source);
               void syncNow({ provider: source })
                 .then(() => toast.success(`${EXTERNAL_SOURCE_LABELS[source]} sync started`))
-                .catch((error: unknown) => toast.error(readConvexError(error, `${EXTERNAL_SOURCE_LABELS[source]} sync was not started.`)));
+                .catch((error: unknown) => toast.error(readConvexError(error, `${EXTERNAL_SOURCE_LABELS[source]} sync was not started.`)))
+                .finally(() => setSyncingProvider((current) => (current === source ? null : current)));
             }}
           >
             <RefreshCw />
-            Sync {EXTERNAL_SOURCE_LABELS[source]}
+            {syncingProvider === source ? `Syncing ${EXTERNAL_SOURCE_LABELS[source]}…` : `Sync ${EXTERNAL_SOURCE_LABELS[source]}`}
           </Button>
         </Tip>
       ))}
@@ -241,9 +250,9 @@ function DiscoveryQueue({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem onSelect={triggerLoadSample}>
+                  <DropdownMenuItem disabled={loadingSample} onSelect={triggerLoadSample}>
                     <Sparkles />
-                    Load sample devices
+                    {loadingSample ? "Loading sample devices…" : "Load sample devices"}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -464,19 +473,26 @@ function Tip({ label, children, disabled }: { label: string; children: ReactNode
   return (
     // Own provider: the sidebar's provider opens the next tooltip instantly after one closes.
     <TooltipProvider delayDuration={TIP_DELAY_MS} skipDelayDuration={0}>
-      <Tooltip open={open} onOpenChange={(next) => setOpen(next && hovering.current)}>
+      <Tooltip open={open} onOpenChange={(next) => setOpen(next && (hovering.current || Boolean(disabled)))}>
         <TooltipTrigger
           asChild
-          onPointerEnter={() => {
-            hovering.current = true;
+          onPointerEnter={(event) => {
+            if (event.pointerType === "mouse") hovering.current = true;
           }}
-          onPointerLeave={() => {
-            hovering.current = false;
-            setOpen(false);
+          onPointerLeave={(event) => {
+            if (event.pointerType === "mouse") {
+              hovering.current = false;
+              setOpen(false);
+            }
           }}
         >
           {disabled ? (
-            <span className="inline-flex" aria-label={label}>
+            <span
+              className="inline-flex"
+              aria-label={label}
+              title={label}
+              onClick={() => setOpen((prev) => !prev)}
+            >
               {children}
             </span>
           ) : (

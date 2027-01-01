@@ -18,6 +18,7 @@ import { useConvex, useMutation, useQuery } from "convex/react";
 import { FileDown, Plus, Printer, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "~/components/confirm-dialog";
 import { TripTable } from "~/components/entry-tables";
 import { PageSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
@@ -323,20 +324,32 @@ function Rates({
                     <TableCell className="text-sm text-muted-foreground">{inForce ? "In force" : row.effectiveFrom > today ? "Upcoming" : ""}</TableCell>
                     {canEdit ? (
                       <TableCell>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="size-8"
-                          aria-label="Remove rate"
-                          onClick={() =>
-                            void remove({ rateId: row.id })
-                              .then(() => toast.success("Rate removed. Saved trips keep their rate."))
-                              .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not remove the rate.")))
+                        <ConfirmDialog
+                          destructive
+                          title="Remove mileage rate?"
+                          description={`Remove the ${formatRate(row.rateMinor, row.currency, row.unit)} rate starting ${formatDay(row.effectiveFrom)}? Saved trips keep the rate they were logged with.`}
+                          confirmLabel="Remove rate"
+                          trigger={
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-8"
+                              aria-label="Remove rate"
+                            >
+                              <Trash2 />
+                            </Button>
                           }
-                        >
-                          <Trash2 />
-                        </Button>
+                          onConfirm={async () => {
+                            try {
+                              await remove({ rateId: row.id });
+                              toast.success("Rate removed. Saved trips keep their rate.");
+                            } catch (caught) {
+                              toast.error(readConvexError(caught, "Could not remove the rate."));
+                              return false;
+                            }
+                          }}
+                        />
                       </TableCell>
                     ) : null}
                   </TableRow>

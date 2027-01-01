@@ -142,6 +142,26 @@ async function latestExtractionFor(ctx: Reader, tenantId: Id<"tenants">, invoice
   return { row, parsed, priorApplied };
 }
 
+async function parsedExtractionFor(
+  ctx: Reader,
+  tenantId: Id<"tenants">,
+  invoiceId: Id<"invoices">,
+  cache: Map<Id<"invoices">, InvoiceExtraction | null>,
+): Promise<InvoiceExtraction | null> {
+  if (cache.has(invoiceId)) return cache.get(invoiceId) ?? null;
+  const row = await ctx.db
+    .query("invoiceExtractions")
+    .withIndex("by_company_invoice", (q) => q.eq("tenantId", tenantId).eq("invoiceId", invoiceId))
+    .order("desc")
+    .first();
+  const parsed =
+    row?.resultJson && (row.status === "ready" || row.status === "applied")
+      ? (JSON.parse(row.resultJson) as InvoiceExtraction)
+      : null;
+  cache.set(invoiceId, parsed);
+  return parsed;
+}
+
 /**
  * Estimates billed quantities per PO line from another invoice already linked
  * to this PO (split-invoice support): prefers an approved match run's mappings,
@@ -152,9 +172,10 @@ async function siblingBilledLinesForOrder(
   tenantId: Id<"tenants">,
   siblingInvoice: Doc<"invoices">,
   candidate: InvoicePoCandidateOrder,
+  extractionCache: Map<Id<"invoices">, InvoiceExtraction | null>,
 ): Promise<InvoicePoLinkedSibling> {
   const billedByPoLine = candidate.lines.map(() => 0);
-  const { parsed } = await latestExtractionFor(ctx, tenantId, siblingInvoice._id);
+  const parsed = await parsedExtractionFor(ctx, tenantId, siblingInvoice._id, extractionCache);
   const siblingLines = toSnapshotLines(parsed);
 
   const approvedRuns = await ctx.db
@@ -278,6 +299,7 @@ async function buildPoMatchSnapshot(
     .slice(0, PO_MATCH_MAX_CANDIDATES);
 
   const orderNumberCache = new Map<Id<"purchaseOrders">, string>();
+  const extractionCache = new Map<Id<"invoices">, InvoiceExtraction | null>();
   const candidateOrders: InvoicePoCandidateOrder[] = [];
   for (const order of prioritized) {
     orderNumberCache.set(order._id, order.number);
@@ -308,7 +330,7 @@ async function buildPoMatchSnapshot(
       .take(30);
     for (const sib of linkedSiblings) {
       if (sib._id === invoice._id) continue;
-      baseCandidate.linkedInvoices.push(await siblingBilledLinesForOrder(ctx, tenantId, sib, baseCandidate));
+      baseCandidate.linkedInvoices.push(await siblingBilledLinesForOrder(ctx, tenantId, sib, baseCandidate, extractionCache));
     }
     candidateOrders.push(baseCandidate);
   }
@@ -330,14 +352,20 @@ async function buildPoMatchSnapshot(
     .take(SIBLING_INVOICE_SCAN_CAP);
 
   const myInvNumKey = normKey(invoiceNumber);
+  const refDateForSiblings = invoiceDateMs ?? invoice.createdAt;
   for (const sib of otherInvoices) {
     if (sib._id === invoice._id) continue;
-    const sibExt = await latestExtractionFor(ctx, tenantId, sib._id);
-    const sibNumber = sibExt.parsed?.invoiceNumber ?? sib.invoiceNumber ?? null;
-    const sibVendor = sibExt.parsed?.vendor ?? sib.vendor ?? null;
-    const sibAmount = sibExt.parsed?.totalMinor ?? sib.amountMinor ?? null;
-    const sibCurrency = (sibExt.parsed?.currency ?? sib.currency ?? null)?.toUpperCase() ?? null;
-    const sibDate = sibExt.parsed?.invoiceDate ?? sib.invoiceDate ?? sib.createdAt;
+    const headerComplete =
+      sib.invoiceNumber !== undefined && sib.vendor !== undefined && sib.amountMinor !== undefined;
+    const outsideDateWindow = Math.abs(refDateForSiblings - (sib.invoiceDate ?? sib.createdAt)) > DUPLICATE_WINDOW_MS;
+    const headerNumMismatch = myInvNumKey.length < 2 || normKey(sib.invoiceNumber) !== myInvNumKey;
+    const skipExtractionLookup = mySerials.size === 0 && headerComplete && outsideDateWindow && headerNumMismatch;
+    const sibParsed = skipExtractionLookup ? null : await parsedExtractionFor(ctx, tenantId, sib._id, extractionCache);
+    const sibNumber = sibParsed?.invoiceNumber ?? sib.invoiceNumber ?? null;
+    const sibVendor = sibParsed?.vendor ?? sib.vendor ?? null;
+    const sibAmount = sibParsed?.totalMinor ?? sib.amountMinor ?? null;
+    const sibCurrency = (sibParsed?.currency ?? sib.currency ?? null)?.toUpperCase() ?? null;
+    const sibDate = sibParsed?.invoiceDate ?? sib.invoiceDate ?? sib.createdAt;
 
     const reasons: string[] = [];
     if (myInvNumKey.length >= 2 && normKey(sibNumber) === myInvNumKey) {
@@ -357,9 +385,9 @@ async function buildPoMatchSnapshot(
         reasons.push(`Same vendor (${sibVendor}), currency (${currency}), and total within 30 days`);
       }
     }
-    if (mySerials.size > 0 && sibExt.parsed) {
+    if (mySerials.size > 0 && sibParsed) {
       let overlappingSerialCount = 0;
-      for (const l of sibExt.parsed.lines) {
+      for (const l of sibParsed.lines) {
         for (const raw of l.serialNumbers) {
           const norm = normalizeSerial(raw);
           if (norm && mySerials.has(norm)) overlappingSerialCount += 1;
@@ -559,11 +587,26 @@ export const start = mutation({
     const tenantId = access.company._id;
     const invoice = await requireCompanyDoc(await ctx.db.get(args.invoiceId), tenantId, "Invoice was not found.");
 
+    const now = Date.now();
     let readBy: string | undefined;
     if (args.generateWithAi) {
       const ai = await resolveAiFor(ctx, tenantId, "invoicePoMatching");
       if (!ai.enabled) {
         throw itamError("FORBIDDEN", ai.reason);
+      }
+      const recentRuns = await ctx.db
+        .query("invoicePoMatchRuns")
+        .withIndex("by_company_invoice_created", (q) => q.eq("tenantId", tenantId).eq("invoiceId", invoice._id))
+        .order("desc")
+        .take(5);
+      const runningMatch = recentRuns.find(
+        (r) =>
+          r.status === "running" &&
+          now - r.updatedAt < STALE_RUN_MS &&
+          r.requestedByUserId === access.user._id,
+      );
+      if (runningMatch) {
+        return { runId: runningMatch._id };
       }
       const limitMessage = "Too many PO match runs in a short time. Wait a minute and try again.";
       const limit = await consumeRateLimits(
@@ -597,7 +640,6 @@ export const start = mutation({
     const chosenOrder = chosenId ? snapshot.candidateOrders.find((o) => o.orderId === chosenId) ?? null : null;
     const initialMappings = chosenOrder ? buildDeterministicPoMappings(snapshot.invoiceLines, chosenOrder) : [];
     const cleanedNotes = args.manualNotes?.trim().slice(0, PO_MATCH_NOTES_MAX) || undefined;
-    const now = Date.now();
 
     const runId = await ctx.db.insert("invoicePoMatchRuns", {
       tenantId,

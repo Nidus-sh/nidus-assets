@@ -5,6 +5,7 @@ import { Picker } from "@expo/ui";
 import { Stack } from "expo-router";
 import { useState } from "react";
 import { Alert } from "react-native";
+import { HeaderButton } from "~/components/header";
 import { TicketRow } from "~/components/tickets";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, InfoRow, Loading, Message, NavRow, Section } from "~/components/ui";
@@ -13,7 +14,7 @@ import { whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
-import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
+import { ScreenOptions, useIsSelected, useListColumn, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
@@ -24,6 +25,7 @@ export default function SupportScreen() {
   const theme = useTheme();
   const { can } = useSession();
   const { run } = useRun();
+  const inColumn = Boolean(useListColumn());
   const [providerFilter, setProviderFilter] = useState<"all" | TicketingProvider>("all");
   const overview = useLive(api.support.overview, providerFilter === "all" ? {} : { provider: providerFilter });
   const recommend = useMutation(api.support.recommendReplacement);
@@ -50,19 +52,21 @@ export default function SupportScreen() {
   }
   const showFilter = filterProviders.size > 1 || providerFilter !== "all";
 
+  const openLinkTicket = () =>
+    router.push(routes.linkTicket(providerFilter === "all" ? undefined : { provider: providerFilter }));
+
   return (
     <>
-      <ScreenOptions options={{ title: "Support" }} />
-      {can("support.write") ? (
+      <ScreenOptions
+        options={{ title: "Support" }}
+        columnRight={can("support.write") ? () => <HeaderButton icon="link" label="Link ticket" onPress={openLinkTicket} /> : undefined}
+      />
+      {!inColumn && can("support.write") ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button
             icon={toolbarIcons.link()}
             accessibilityLabel="Link ticket"
-            onPress={() =>
-              router.push(
-                routes.linkTicket(providerFilter === "all" ? undefined : { provider: providerFilter }),
-              )
-            }
+            onPress={openLinkTicket}
           />
         </Stack.Toolbar>
       ) : null}

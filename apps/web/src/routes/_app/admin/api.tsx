@@ -134,6 +134,7 @@ function ApiKeys() {
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<ApiScope[]>(["assets.read"]);
   const [issued, setIssued] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<{ id: Id<"apiKeys">; name: string } | null>(null);
 
   const count = keys?.keys.length ?? 0;
@@ -265,14 +266,16 @@ function ApiKeys() {
                 </Button>
                 <Button
                   type="button"
-                  disabled={!name.trim() || scopes.length === 0}
-                  onClick={() =>
+                  disabled={!name.trim() || scopes.length === 0 || creating}
+                  onClick={() => {
+                    setCreating(true);
                     void create({ name, scopes })
                       .then((result) => setIssued(result.key))
                       .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not create the key.")))
-                  }
+                      .finally(() => setCreating(false));
+                  }}
                 >
-                  Create key
+                  {creating ? "Creating…" : "Create key"}
                 </Button>
               </DialogFooter>
             </div>

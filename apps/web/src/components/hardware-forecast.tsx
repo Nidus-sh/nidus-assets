@@ -110,7 +110,7 @@ export function HardwareForecast({ year, runId }: { year?: number; runId?: strin
         }
       >
         <TableFrame>
-          <Table>
+          <Table stack={false}>
             <TableHeader>
               <TableRow>
                 <TableHead>Cost center</TableHead>

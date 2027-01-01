@@ -5,8 +5,10 @@ import { NativeTabs } from "expo-router/native-tabs";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AppEffects } from "~/components/app-effects";
 import { DemoBanner } from "~/components/demo-banner";
+import { OfflineBanner } from "~/components/offline-banner";
 import { TripAccessory } from "~/components/trip-accessory";
 import { WideShell } from "~/components/wide-shell";
+import { useAppForeground } from "~/lib/data";
 import { useWideLayout } from "~/lib/layout";
 import { RecentsProvider } from "~/lib/recents";
 import { useSession } from "~/lib/session";
@@ -22,9 +24,10 @@ import { useTrips } from "~/lib/trips";
 export default function AppLayout() {
   const { can } = useSession();
   const theme = useTheme();
+  const foreground = useAppForeground();
   const unread = useQuery(
     api.notifications.unreadCount,
-    can("notifications.read") ? {} : "skip",
+    foreground && can("notifications.read") ? {} : "skip",
   );
   const trip = useTrips();
   const badge =
@@ -37,6 +40,7 @@ export default function AppLayout() {
     <RecentsProvider>
       <AppEffects />
       <DemoBanner />
+      <OfflineBanner />
       <SafeAreaProvider style={{ flex: 1 }}>
         {wide ? (
           <WideShell badge={badge}>

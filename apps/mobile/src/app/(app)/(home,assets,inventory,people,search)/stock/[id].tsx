@@ -2,12 +2,14 @@ import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { Column, Row, Text } from "@expo/ui";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Alert } from "react-native";
+import { PromptModal } from "~/components/prompt-modal";
+import { RecordFieldsSection } from "~/components/record-fields";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, InfoRow, Loading, Message, NavRow, Section } from "~/components/ui";
 import { useLive, useMutation, useRun } from "~/lib/data";
-import { formatDate, formatDateTime, formatMoney, whole } from "~/lib/format";
+import { formatDateTime, formatMoney, formatUtcDate, minorToInput, parseMoneyToMinor, whole } from "~/lib/format";
 import { useRecents } from "~/lib/recents";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
@@ -27,7 +29,7 @@ export default function StockDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const stockItemId = id as Id<"stockItems">;
   const router = useRouter();
-  const { can, has } = useSession();
+  const { can, has, access } = useSession();
   const theme = useTheme();
   const recents = useRecents();
   const { run } = useRun();
@@ -35,6 +37,9 @@ export default function StockDetailScreen() {
   const invoices = useLive(api.invoices.listForStock, has("invoices") ? { stockItemId } : "skip");
   const archive = useMutation(api.stock.archive);
   const restore = useMutation(api.stock.restore);
+  const setUnitCost = useMutation(api.stock.setUnitCost);
+  const [unitCostOpen, setUnitCostOpen] = useState(false);
+  const unscoped = !(access && "locationScope" in access && access.locationScope);
 
   useEffect(() => {
     if (stock.data) recents.remember({ kind: "stock", id: stock.data.id, title: stock.data.name, subtitle: stock.data.sku });
@@ -68,6 +73,7 @@ export default function StockDetailScreen() {
     else if (row.fromLocationName) parts.push(`from ${row.fromLocationName}`);
     else if (row.toLocationName) parts.push(`at ${row.toLocationName}`);
     if (row.recipient?.name) parts.push(`to ${row.recipient.name}`);
+    if (row.issuedToLocationName) parts.push(`used at ${row.issuedToLocationName}`);
     if (row.actorName) parts.push(`by ${row.actorName}`);
     parts.push(formatDateTime(row.createdAt));
     return parts.join(" · ");
@@ -151,13 +157,32 @@ export default function StockDetailScreen() {
             value={`${whole(item.effectiveReorderPoint)}${item.reorderPoint == null ? " (company default)" : ""}`}
             onPress={can("inventory.write") && !item.isArchived ? () => router.push({ pathname: "/reorder-point/[id]", params: { id: stockItemId } }) : undefined}
           />
-          {item.unitCostMinor != null && item.unitCurrency ? <InfoRow label="Unit cost" value={formatMoney(item.unitCostMinor, item.unitCurrency)} /> : null}
+          <InfoRow
+            label="Unit cost"
+            value={
+              item.unitCostMinor != null && item.unitCurrency
+                ? formatMoney(item.unitCostMinor, item.unitCurrency)
+                : unscoped && can("inventory.write") && !item.isArchived
+                  ? "Set…"
+                  : "—"
+            }
+            onPress={
+              unscoped && can("inventory.write") && !item.isArchived
+                ? () => setUnitCostOpen(true)
+                : undefined
+            }
+          />
           {item.conditionLabel ? <InfoRow label="Condition" value={item.conditionLabel} /> : null}
           {item.description?.trim() ? <Text textStyle={{ color: theme.text }}>{item.description}</Text> : null}
+          {item.fieldRows.map((field) => (
+            <InfoRow key={field.label} label={field.label} value={field.value} />
+          ))}
           {item.extraFields.map((field) => (
             <InfoRow key={field.label} label={field.label} value={field.value} />
           ))}
         </Section>
+
+        <RecordFieldsSection kind="stockItems" id={stockItemId} />
 
         {has("invoices") && (invoices.data?.invoices.length ?? 0) > 0 ? (
           <Section title="Invoices">
@@ -166,7 +191,7 @@ export default function StockDetailScreen() {
                 key={invoice.id}
                 icon="document"
                 title={invoice.vendor ?? invoice.fileName}
-                subtitle={[invoice.invoiceNumber, invoice.invoiceDate ? formatDate(invoice.invoiceDate) : null].filter(Boolean).join(" · ")}
+                subtitle={[invoice.invoiceNumber, invoice.invoiceDate ? formatUtcDate(invoice.invoiceDate) : null].filter(Boolean).join(" · ")}
                 value={invoice.amountMinor != null ? formatMoney(invoice.amountMinor, invoice.currency ?? "USD") : undefined}
                 onPress={() => router.push(routes.invoice(invoice.id))}
               />
@@ -187,6 +212,35 @@ export default function StockDetailScreen() {
           </Section>
         ) : null}
       </FormScreen>
+      <PromptModal
+        visible={unitCostOpen}
+        title="Unit cost"
+        message={`Enter unit cost (${item.unitCurrency ?? "USD"}), or leave blank to clear it.`}
+        defaultValue={minorToInput(item.unitCostMinor)}
+        placeholder="0.00"
+        confirmLabel="Save"
+        onCancel={() => setUnitCostOpen(false)}
+        onConfirm={(val) => {
+          setUnitCostOpen(false);
+          const trimmed = val.trim();
+          if (!trimmed) {
+            void run(() => setUnitCost({ stockItemId, unitCostMinor: null }));
+            return;
+          }
+          const minor = parseMoneyToMinor(trimmed);
+          if (minor === null || minor < 0) {
+            Alert.alert("Invalid cost", "Enter a non-negative number.");
+            return;
+          }
+          void run(() =>
+            setUnitCost({
+              stockItemId,
+              unitCostMinor: minor,
+              unitCurrency: item.unitCurrency ?? "USD",
+            }),
+          );
+        }}
+      />
     </>
   );
 }

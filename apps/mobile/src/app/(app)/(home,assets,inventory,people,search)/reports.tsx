@@ -9,10 +9,11 @@ import { useSession } from "~/lib/session";
 import { Stack, useRouter } from "expo-router";
 import * as Sharing from "expo-sharing";
 import { useState } from "react";
-import { Alert } from "react-native";
+import { Alert, Platform } from "react-native";
 import { LocationPicker } from "~/components/pickers";
+import { PromptModal } from "~/components/prompt-modal";
 import { toolbarIcons } from "~/components/toolbar";
-import { FormScreen, InfoRow, NavRow, Note, Section, SectionFooter } from "~/components/ui";
+import { FormScreen, InfoRow, Message, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { useLive, useMutation, useRun } from "~/lib/data";
 import { useTheme } from "~/lib/theme";
 
@@ -37,12 +38,23 @@ export default function ReportsScreen() {
   const { run } = useRun();
   const [family, setFamily] = useState<Family>("assets");
   const [filters, setFilters] = useState<Filters>({});
-  const report = useLive(api.reporting.run, { family, filters });
-  const saved = useLive(api.reporting.listSaved, {});
+  const [saveOpen, setSaveOpen] = useState(false);
+  const locationScoped = Boolean(access && "locationScope" in access && access.locationScope);
+  const report = useLive(api.reporting.run, locationScoped ? "skip" : { family, filters });
+  const saved = useLive(api.reporting.listSaved, locationScoped ? "skip" : {});
   const save = useMutation(api.reporting.save);
   const remove = useMutation(api.reporting.removeSaved);
   const assetFilters = family === "assets" || family === "financial";
   const set = (patch: Partial<Filters>) => setFilters((current) => ({ ...current, ...patch }));
+
+  if (locationScoped) {
+    return (
+      <>
+        <Stack.Screen options={{ title: "Reports", headerLargeTitle: false }} />
+        <Message icon="lock" title="Not available" message="Company-wide reports require access to all locations." />
+      </>
+    );
+  }
 
   async function exportAs(format: "excel" | "pdf") {
     await run(async () => {
@@ -56,11 +68,16 @@ export default function ReportsScreen() {
     }, "Couldn't export");
   }
 
+  const defaultFilterLabel = FAMILIES.find(([value]) => value === family)?.[1] ?? "Report";
+  const commitSavedFilters = (name?: string) =>
+    void run(() => save({ name: (name || defaultFilterLabel).trim() || defaultFilterLabel, family, filters }));
+
   const saveFilters = () => {
-    const label = FAMILIES.find(([value]) => value === family)?.[1] ?? "Report";
-    const commit = (name?: string) => void run(() => save({ name: (name || label).trim(), family, filters }));
-    if (Alert.prompt) Alert.prompt("Save filters", undefined, (name) => commit(name), "plain-text", label);
-    else commit(label);
+    if (Platform.OS === "ios" && typeof Alert.prompt === "function") {
+      Alert.prompt("Save filters", undefined, (name) => commitSavedFilters(name), "plain-text", defaultFilterLabel);
+    } else {
+      setSaveOpen(true);
+    }
   };
 
   return (
@@ -171,6 +188,17 @@ export default function ReportsScreen() {
           </Section>
         ) : null}
       </FormScreen>
+      <PromptModal
+        visible={saveOpen}
+        title="Save filters"
+        placeholder="Filter name"
+        defaultValue={defaultFilterLabel}
+        onCancel={() => setSaveOpen(false)}
+        onConfirm={(name) => {
+          setSaveOpen(false);
+          commitSavedFilters(name);
+        }}
+      />
     </>
   );
 }

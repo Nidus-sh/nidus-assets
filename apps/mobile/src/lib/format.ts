@@ -19,6 +19,12 @@ export function formatDate(ms: number | null | undefined) {
   return new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
+/** Formats a date-only timestamp stored at UTC midnight without shifting a day in western time zones. */
+export function formatUtcDate(ms: number | null | undefined) {
+  if (!ms) return "—";
+  return localDayFromUtc(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
 export function formatDateTime(ms: number | null | undefined) {
   if (!ms) return "—";
   return new Date(ms).toLocaleString(undefined, {

@@ -49,10 +49,11 @@ export const Route = createFileRoute("/_app/projects_/$projectId")({
 });
 
 function ProjectPage() {
+  const { projectId } = Route.useParams() as { projectId: Id<"projects"> };
   const on = useFeature("projects");
   if (on === undefined) return <PageSkeleton variant="detail" label="Loading project…" />;
   if (!on) return <ModuleOff feature="projects" />;
-  return <ProjectDetail />;
+  return <ProjectDetail key={projectId} />;
 }
 
 type Detail = NonNullable<ReturnType<typeof useDetail>>;
