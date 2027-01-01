@@ -333,4 +333,126 @@ describe("network scanners (#157)", () => {
       status: 429,
     });
   });
+
+  test("submitManualScan ingests devices without flagging others absent, propagates location, and enforces checks", async () => {
+    const { t, admin, viewer, tenantId, locationId, categoryId } = await bootCompany();
+
+    // Viewer lacks discovery.approve
+    await expect(viewer.query(api.networkScanners.getManualScanAccess, {})).rejects.toThrow();
+    await expect(
+      viewer.mutation(api.networkScanners.submitManualScan, {
+        devices: [{ ipAddress: "10.0.10.20", macAddress: "10:60:4B:AA:00:01" }],
+      }),
+    ).rejects.toThrow();
+
+    // Before any scanner is configured, manual scan is still allowed when entitled
+    const initialAccess = await admin.query(api.networkScanners.getManualScanAccess, {});
+    expect(initialAccess).toMatchObject({
+      allowed: true,
+      entitled: true,
+      explicitlyDisabled: false,
+      scoped: false,
+    });
+
+    // Seed an existing device from a registered HQ scanner first
+    const hq = await admin.mutation(api.networkScanners.createScanner, { name: "HQ" });
+    await t.mutation(internal.networkScanners.ingestReport, {
+      tenantId,
+      scannerId: hq.scannerId,
+      scannerName: "HQ",
+      body: {
+        complete: true,
+        devices: [{ name: "HQ-CORE-SW", ipAddress: "10.0.1.1", macAddress: "74:83:C2:99:00:01" }],
+      },
+    });
+
+    // Create an existing asset to verify auto-linking on serial match
+    const existingAsset = await admin.mutation(api.assets.create, {
+      assetTag: "AP-01",
+      categoryId,
+      name: "Lobby AP",
+      condition: "good",
+      status: "in_stock",
+      serials: [{ serialRaw: "SN-MANUAL-AP", isPrimary: true }],
+      customFields: [],
+    });
+
+    // Submit a manual scan from a desktop laptop — must NOT flag HQ-CORE-SW absent
+    const res = await admin.mutation(api.networkScanners.submitManualScan, {
+      locationId,
+      scannerLabel: "MacBook Pro (Manual)",
+      scannerVersion: "2.0.4",
+      platform: "desktop",
+      devices: [
+        {
+          name: "Branch-Printer",
+          ipAddress: "192.168.50.10",
+          macAddress: "10:60:4B:BB:00:02",
+          model: "LaserJet Pro M404dn",
+          discoveryMethods: ["arp", "mdns"],
+        },
+        {
+          name: "U6-Pro-Lobby",
+          ipAddress: "192.168.50.11",
+          macAddress: "74:83:C2:BB:00:03",
+          serial: "SN-MANUAL-AP",
+          model: "U6-Pro",
+          discoveryMethods: ["arp", "snmp"],
+        },
+      ],
+    });
+    expect(res).toMatchObject({
+      ok: true,
+      scanner: "MacBook Pro (Manual)",
+      stats: {
+        seen: 2,
+        upserted: 2,
+        flaggedAbsent: 0,
+        assetsLinked: 1,
+        skipped: 0,
+      },
+    });
+
+    // Existing HQ scanner device is still present (not absent)
+    const absent = await admin.query(api.discovery.queue, { bucket: "absent", source: "network" });
+    expect(absent.candidates).toHaveLength(0);
+
+    // Linked asset received blank make/model fill
+    const linked = await t.run(async (ctx) => ctx.db.get(existingAsset.assetId));
+    expect(linked?.make).toBe("Ubiquiti");
+    expect(linked?.model).toBe("U6-Pro");
+
+    // Approving the manually scanned printer applies the scan's chosen locationId
+    const queue = await admin.query(api.discovery.queue, { bucket: "new", source: "network" });
+    const printer = queue.candidates.find((c) => c.ipAddress === "192.168.50.10");
+    expect(printer).toMatchObject({
+      scannerName: "MacBook Pro (Manual)",
+      locationHint: "/hq-office",
+    });
+    const approved = await admin.mutation(api.discovery.decide, {
+      candidateId: printer!.id,
+      decision: "approve_create",
+      categoryId,
+    });
+    const created = await t.run(async (ctx) => ctx.db.get(approved.assetId!));
+    expect(created?.locationId).toBe(locationId);
+
+    // Rejects >200 devices per batch
+    const oversized = Array.from({ length: 201 }, (_, i) => ({
+      ipAddress: `10.0.${Math.floor(i / 250)}.${(i % 250) + 1}`,
+    }));
+    await expect(admin.mutation(api.networkScanners.submitManualScan, { devices: oversized })).rejects.toThrow(/200/);
+
+    // Explicit admin off-switch blocks manual scans
+    await admin.mutation(api.networkScanners.setEnabled, { enabled: false });
+    expect(await admin.query(api.networkScanners.getManualScanAccess, {})).toMatchObject({
+      allowed: false,
+      explicitlyDisabled: true,
+    });
+    await expect(
+      admin.mutation(api.networkScanners.submitManualScan, {
+        devices: [{ ipAddress: "192.168.50.99" }],
+      }),
+    ).rejects.toThrow(/turned off/i);
+  });
 });

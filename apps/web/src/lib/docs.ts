@@ -913,6 +913,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           list(
             "Open **Administration → Integrations → Device discovery → Network scanner**, turn it on, and click **Add scanner** for each office or VLAN. Copy the one-time `nscan_…` token.",
             "Run the scanner with Node 22+ or Docker (`--network host`). It discovers devices via **ARP**, **mDNS**, and **SNMP v1/v2c** (Printer-MIB, Entity-MIB, MIB-2) and pushes batches to `POST /api/v1/discovery/network`.",
+            "For on-demand scans without deploying a standalone scanner, open **Discovery** in **Nidus for Mac, Windows and Linux** and click **Scan this network** (full ARP, mDNS, and SNMP), or tap **Scan Wi-Fi network** in the **Nidus phone/tablet app** (mDNS, SNMP, and TCP; mobile OSes restrict access to the system ARP table, so non-SNMP devices may not report a MAC address). Manual scans let you preview devices before uploading and never mark devices from dedicated scanners absent.",
             "Devices land in the same **Discovery** queue with IP address, MAC address, device type, and discovery method. Approving a new device automatically copies its IP, MAC, and scanner site location onto the asset.",
             "Each scanner tracks its own missing devices independently, so multi-office scanners never mark another site's equipment absent.",
           ),

@@ -162,26 +162,40 @@ export function parseArpOutput(text: string): ArpEntry[] {
  * on port 80 (aborted quickly). Even a refused connection populates the local
  * ARP table for every responding host on the LAN.
  */
-export async function warmArpCache(hosts: string[], concurrency = 64, timeoutMs = 250): Promise<Set<string>> {
+export async function warmArpCache(
+  hosts: string[],
+  concurrency = 64,
+  timeoutMs = 250,
+  signal?: AbortSignal,
+): Promise<Set<string>> {
   const reachable = new Set<string>();
-  if (hosts.length === 0) return reachable;
+  if (hosts.length === 0 || signal?.aborted) return reachable;
   const udp = dgram.createSocket("udp4");
   const probePayload = Buffer.alloc(1);
   let cursor = 0;
 
   async function probeOne(ip: string) {
+    if (signal?.aborted) return;
     await new Promise<void>((resolve) => {
       udp.send(probePayload, 9, ip, () => resolve());
     });
+    if (signal?.aborted) return;
     await new Promise<void>((resolve) => {
       const sock = new net.Socket();
       let done = false;
+      const onAbort = () => finish();
       const finish = () => {
         if (done) return;
         done = true;
+        signal?.removeEventListener("abort", onAbort);
         sock.destroy();
         resolve();
       };
+      if (signal?.aborted) {
+        finish();
+        return;
+      }
+      signal?.addEventListener("abort", onAbort, { once: true });
       sock.setTimeout(timeoutMs, finish);
       sock.once("connect", () => {
         reachable.add(ip);
@@ -197,7 +211,7 @@ export async function warmArpCache(hosts: string[], concurrency = 64, timeoutMs 
   }
 
   const workers = Array.from({ length: Math.min(concurrency, hosts.length) }, async () => {
-    while (cursor < hosts.length) {
+    while (cursor < hosts.length && !signal?.aborted) {
       const ip = hosts[cursor]!;
       cursor += 1;
       await probeOne(ip);

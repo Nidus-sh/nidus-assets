@@ -1065,6 +1065,7 @@ export default defineSchema({
     source: externalSource,
     externalId: v.string(),
     scannerId: v.optional(v.id("networkScanners")),
+    defaultLocationId: v.optional(v.id("locations")),
     serialNormalized: v.optional(v.string()),
     proposedAssetId: v.optional(v.id("assets")),
     status: discoveryStatus,

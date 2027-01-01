@@ -287,14 +287,20 @@ export function correlateMdnsRecords(records: readonly DnsRecord[]): MdnsDeviceI
 }
 
 /** Run a live mDNS discovery sweep on the local network for `durationMs` (default 3000ms). */
-export async function discoverMdns(durationMs = 3000): Promise<MdnsDeviceInfo[]> {
+export async function discoverMdns(durationMs = 3000, signal?: AbortSignal): Promise<MdnsDeviceInfo[]> {
+  if (signal?.aborted) return [];
   const records: DnsRecord[] = [];
   await new Promise<void>((resolve) => {
     const socket = dgram.createSocket({ type: "udp4", reuseAddr: true });
     let closed = false;
+    let resendTimer: ReturnType<typeof setTimeout> | null = null;
+    const onAbort = () => finish();
     const finish = () => {
       if (closed) return;
       closed = true;
+      clearTimeout(timer);
+      if (resendTimer) clearTimeout(resendTimer);
+      signal?.removeEventListener("abort", onAbort);
       try {
         socket.close();
       } catch {
@@ -303,14 +309,13 @@ export async function discoverMdns(durationMs = 3000): Promise<MdnsDeviceInfo[]>
       resolve();
     };
     const timer = setTimeout(finish, durationMs);
-    socket.on("error", () => {
-      clearTimeout(timer);
-      finish();
-    });
+    signal?.addEventListener("abort", onAbort, { once: true });
+    socket.on("error", () => finish());
     socket.on("message", (msg) => {
       records.push(...parseMdnsPacket(msg));
     });
     socket.bind(0, () => {
+      if (closed) return;
       try {
         socket.setMulticastTTL(255);
       } catch {
@@ -319,8 +324,8 @@ export async function discoverMdns(durationMs = 3000): Promise<MdnsDeviceInfo[]>
       const packet = buildMdnsQuery(MDNS_SERVICE_QUERIES);
       socket.send(packet, MDNS_PORT, MDNS_ADDR, () => {
         // Send a second query halfway through to catch sleeping IoT/printers.
-        if (durationMs >= 1500) {
-          setTimeout(() => {
+        if (!closed && durationMs >= 1500) {
+          resendTimer = setTimeout(() => {
             if (!closed) socket.send(packet, MDNS_PORT, MDNS_ADDR, () => {});
           }, Math.floor(durationMs / 2));
         }

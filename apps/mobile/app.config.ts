@@ -19,7 +19,7 @@ const config: ExpoConfig = {
   slug: "nidus",
   owner: "nidus-it",
   scheme: "nidus",
-  version: "2.26.2",
+  version: "2.27.0",
   // Every orientation is allowed here; modules/nidus-native locks phones (not tablets or foldables) to portrait at run time.
   orientation: "default",
   // Dev builds get a terminal badge (scripts/make-dev-icon.swift) so they stand out on the Home Screen.
@@ -28,7 +28,7 @@ const config: ExpoConfig = {
   backgroundColor: "#18181b",
   ios: {
     bundleIdentifier: devBuild ? "sh.nidus.app.devbuild" : "sh.nidus.app.prod",
-    buildNumber: "85",
+    buildNumber: "86",
     supportsTablet: true,
     ...(process.env.APPLE_TEAM_ID ? { appleTeamId: process.env.APPLE_TEAM_ID } : {}),
     associatedDomains: ["webcredentials:nidus.sh", "applinks:nidus.sh"],
@@ -41,12 +41,29 @@ const config: ExpoConfig = {
       NSLocationAlwaysAndWhenInUseUsageDescription:
         "Nidus keeps counting a GPS trip you started while the screen is locked. Your route stays on this device.",
       NSPhotoLibraryUsageDescription: "Nidus attaches photos you choose to assets.",
+      NSLocalNetworkUsageDescription:
+        "Nidus scans your local Wi-Fi network (mDNS, SNMP, and TCP) when you run a manual device discovery scan.",
+      NSBonjourServices: [
+        "_ipp._tcp",
+        "_ipps._tcp",
+        "_printer._tcp",
+        "_pdl-datastream._tcp",
+        "_http._tcp",
+        "_https._tcp",
+        "_smb._tcp",
+        "_ssh._tcp",
+        "_airplay._tcp",
+        "_googlecast._tcp",
+        "_hap._tcp",
+        "_axis-video._tcp",
+        "_rtsp._tcp",
+      ],
       UIBackgroundModes: ["location", "remote-notification"],
     },
   },
   android: {
     package: devBuild ? "sh.nidus.app.devbuild" : "sh.nidus.app",
-    versionCode: 85,
+    versionCode: 86,
     ...(hasGoogleServices ? { googleServicesFile: "./google-services.json" } : {}),
     adaptiveIcon: { foregroundImage: devBuild ? "./assets/icon-dev.png" : "./assets/icon.png", backgroundColor: "#18181b" },
     permissions: [
@@ -57,6 +74,9 @@ const config: ExpoConfig = {
       "FOREGROUND_SERVICE",
       "FOREGROUND_SERVICE_LOCATION",
       "POST_NOTIFICATIONS",
+      "ACCESS_NETWORK_STATE",
+      "ACCESS_WIFI_STATE",
+      "CHANGE_WIFI_MULTICAST_STATE",
     ],
     intentFilters: [
       {

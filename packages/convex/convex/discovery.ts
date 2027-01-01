@@ -1461,6 +1461,12 @@ async function createFromCandidate(
         }
       }
     }
+    if (!locationId && args.candidate.defaultLocationId) {
+      const location = await ctx.db.get(args.candidate.defaultLocationId);
+      if (location && location.tenantId === args.companyId && !location.isArchived) {
+        locationId = location._id;
+      }
+    }
     const net = parseNetworkPayload(args.candidate.payloadJson);
     const fieldsList: ExtraField[] = [];
     if (net.ipAddress) fieldsList.push({ label: "IP address", value: net.ipAddress });

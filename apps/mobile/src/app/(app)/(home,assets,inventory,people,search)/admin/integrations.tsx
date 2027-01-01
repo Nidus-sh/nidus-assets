@@ -10,8 +10,10 @@ import { LocationPicker } from "~/components/pickers";
 import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, Loading, Message, Note, RouteError, Section, SectionFooter } from "~/components/ui";
 import { errorMessage, useAction, useLive, useMutation } from "~/lib/data";
 import { formatDateTime } from "~/lib/format";
+import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { buildEndpointUrl, cleanProviderFields, cleanProviderSecrets } from "~/lib/ticketing";
+import { useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary };
 
@@ -436,6 +438,7 @@ function NetworkScannerSection({
   onToggle,
   onCreate,
   onRevoke,
+  onManualScan,
 }: {
   enabled: boolean;
   entitled: boolean;
@@ -444,6 +447,7 @@ function NetworkScannerSection({
   onToggle: (next: boolean) => Promise<void>;
   onCreate: (name: string, subnets: string[], locationId?: Id<"locations">) => Promise<{ token: string }>;
   onRevoke: (scannerId: Id<"networkScanners">) => Promise<void>;
+  onManualScan?: () => void;
 }) {
   const [name, setName] = useState("");
   const [subnets, setSubnets] = useState("");
@@ -488,6 +492,9 @@ function NetworkScannerSection({
               })()
             }
           />
+          {enabled && onManualScan ? (
+            <ActionRow icon="discovery" label="Scan this Wi-Fi network now" onPress={onManualScan} />
+          ) : null}
           {scanners.map((scanner) => (
             <ActionRow
               key={scanner.id}
@@ -784,6 +791,7 @@ function WarrantyIntegrationsSection({
 
 export default function AdminIntegrationsScreen() {
   const session = useSession();
+  const router = useListRouter();
   const discovery = useLive(api.discovery.getSettings, {});
   const deviceSources = useLive(api.deviceSources.getSettings, {});
   const networkScanner = useLive(api.networkScanners.getSettings, {});
@@ -1017,6 +1025,7 @@ export default function AdminIntegrationsScreen() {
             onRevoke={async (scannerId) => {
               await revokeNetworkScanner({ scannerId });
             }}
+            onManualScan={() => router.push(routes.networkScan)}
           />
         ) : null}
 

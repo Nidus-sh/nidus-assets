@@ -6,6 +6,7 @@ import { Copy, Plus, Radar, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "~/components/confirm-dialog";
+import { ManualNetworkScanButton } from "~/components/manual-network-scan-dialog";
 import { OptionSelect } from "~/components/option-select";
 import { TableFrame, TableMessage, formatWhen } from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
@@ -141,22 +142,25 @@ export function NetworkScannerForm({ settings }: { settings: NetworkScannerSetti
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <div className="text-sm font-medium">Registered scanners</div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={!settings.entitled}
-            onClick={() => {
-              setName("");
-              setLocationId("");
-              setSubnetsText("");
-              setIssued(null);
-              setAddOpen(true);
-            }}
-          >
-            <Plus />
-            Add scanner
-          </Button>
+          <div className="flex items-center gap-2">
+            <ManualNetworkScanButton size="sm" disabled={!settings.entitled || !settings.enabled} />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!settings.entitled}
+              onClick={() => {
+                setName("");
+                setLocationId("");
+                setSubnetsText("");
+                setIssued(null);
+                setAddOpen(true);
+              }}
+            >
+              <Plus />
+              Add scanner
+            </Button>
+          </div>
         </div>
 
         <TableFrame>

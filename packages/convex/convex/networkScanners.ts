@@ -42,6 +42,7 @@ import { requireCompanyDoc } from "./lib/company";
 import { ingestSourceDevices, type IngestStats } from "./lib/discoveryIngest";
 import { cleanText, type SourceDevice } from "./lib/discoveryModel";
 import { itamError } from "./lib/errors";
+import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScope";
 import { autoApprovePending, autoLinkSerialMatches } from "./discovery";
 import { scheduleWarrantyLookupForAssets } from "./warranty";
 
@@ -337,6 +338,157 @@ export const revokeScanner = mutation({
       });
     }
     return { ok: true };
+  },
+});
+
+export const getManualScanAccess = query({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "discovery.approve");
+    const tenantId = access.company._id;
+    const scope = await loadLocationScope(ctx, access);
+    const entitled = await hasEntitlement(ctx, access.company, "datto");
+    const config = await networkConfigRow(ctx, tenantId);
+    const explicitlyDisabled = Boolean(config && !config.enabled);
+    return {
+      allowed: entitled && !explicitlyDisabled && scope.all,
+      entitled,
+      enabled: config?.enabled ?? false,
+      explicitlyDisabled,
+      scoped: !scope.all,
+    };
+  },
+});
+
+const manualNetworkDeviceValidator = v.object({
+  externalId: v.optional(v.string()),
+  name: v.optional(v.string()),
+  hostname: v.optional(v.string()),
+  ipAddress: v.optional(v.string()),
+  macAddress: v.optional(v.string()),
+  serial: v.optional(v.string()),
+  manufacturer: v.optional(v.string()),
+  model: v.optional(v.string()),
+  operatingSystem: v.optional(v.string()),
+  deviceType: v.optional(v.string()),
+  discoveryMethods: v.optional(v.array(v.string())),
+  locationHint: v.optional(v.string()),
+  mdnsServices: v.optional(v.array(v.string())),
+});
+
+/**
+ * Ingests an on-demand manual LAN scan run directly from Nidus Desktop or
+ * Nidus Mobile by a signed-in approver. Always uses `markMissing: false` so an
+ * ad-hoc scan from a roaming laptop or phone never flags devices at other sites
+ * or from dedicated scanners as absent.
+ */
+export const submitManualScan = mutation({
+  args: {
+    devices: v.array(manualNetworkDeviceValidator),
+    locationId: v.optional(v.id("locations")),
+    scannerLabel: v.optional(v.string()),
+    scannerVersion: v.optional(v.string()),
+    platform: v.optional(v.union(v.literal("desktop"), v.literal("ios"), v.literal("android"))),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "discovery.approve");
+    assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "network_scanner.manual_scan"), "Network scanning");
+    const tenantId = access.company._id;
+    await requireEntitlement(ctx, access.company, "datto");
+
+    const config = await networkConfigRow(ctx, tenantId);
+    if (config && !config.enabled) {
+      throw itamError("BAD_REQUEST", "Network scanner discovery is turned off for this company.");
+    }
+    if (args.devices.length > NETWORK_SCAN_BATCH_MAX) {
+      throw itamError("BAD_REQUEST", `Send at most ${NETWORK_SCAN_BATCH_MAX} devices per batch.`);
+    }
+
+    const locationId = await resolveScannerLocation(ctx, tenantId, args.locationId);
+    let locationName: string | undefined;
+    if (locationId) {
+      const location = await ctx.db.get(locationId);
+      if (location && location.tenantId === tenantId) {
+        locationName = location.path || location.name;
+      }
+    }
+
+    const now = Date.now();
+    if (!config) {
+      await ctx.db.insert("integrationConfigs", {
+        tenantId,
+        provider: "network",
+        enabled: true,
+        settingsJson: JSON.stringify({ mode: "push" }),
+        updatedByUserId: access.user._id,
+        updatedAt: now,
+      });
+    }
+
+    const scannerLabel = cleanText(args.scannerLabel, 80) ?? "Manual scan";
+    const scannerVersion = cleanText(args.scannerVersion, 40);
+
+    const parsed: SourceDevice[] = [];
+    let skipped = 0;
+    for (const raw of args.devices) {
+      const device = parseIncomingNetworkDevice(raw, scannerLabel, locationName);
+      if (device) {
+        parsed.push(device);
+      } else {
+        skipped += 1;
+      }
+    }
+
+    const seenAssetIds = new Set<Id<"assets">>();
+    const stats = await ingestSourceDevices(ctx, {
+      tenantId,
+      source: "network",
+      devices: parsed,
+      seenAt: now,
+      seenAssetIds,
+      ...(locationId ? { defaultLocationId: locationId } : {}),
+      markMissing: false,
+    });
+    const assetsLinked = await autoLinkSerialMatches(ctx, tenantId, undefined, seenAssetIds);
+    const autoCreated = await autoApprovePending(ctx, tenantId, seenAssetIds);
+    await scheduleWarrantyLookupForAssets(ctx, tenantId, seenAssetIds);
+
+    const combined = {
+      ...stats,
+      assetsLinked,
+      assetsCreated: stats.assetsCreated + autoCreated,
+      skipped,
+    };
+
+    const runId = await ctx.db.insert("integrationSyncRuns", {
+      tenantId,
+      provider: "network",
+      startedAt: now,
+      finishedAt: Date.now(),
+      status: "succeeded",
+      statsJson: JSON.stringify(combined),
+    });
+
+    await writeAudit(ctx, {
+      tenantId,
+      actorUserId: access.user._id,
+      action: "network_scanner.manual_scan",
+      entityTable: "integrationSyncRuns",
+      entityId: runId,
+      afterJson: JSON.stringify({
+        scannerLabel,
+        locationId: locationId ?? null,
+        platform: args.platform ?? null,
+        ...(scannerVersion ? { scannerVersion } : {}),
+        ...combined,
+      }),
+    });
+
+    return {
+      ok: true as const,
+      scanner: scannerLabel,
+      stats: combined,
+    };
   },
 });
 

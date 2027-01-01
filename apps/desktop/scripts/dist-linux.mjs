@@ -164,6 +164,12 @@ function main() {
   const runtimeVersion = pkg.build.flatpak.runtimeVersion;
   const baseVersion = pkg.build.flatpak.baseVersion;
 
+  const scannerBundle = path.join(desktopDir, "build", "network-scanner.cjs");
+  if (!fs.existsSync(scannerBundle)) {
+    const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+    run(pnpm, ["--filter", "@itam/network-scanner", "build:desktop"], repoRoot);
+  }
+
   const npx = process.platform === "win32" ? "npx.cmd" : "npx";
   run(npx, ["electron-builder", "--linux", "dir", `--${arch}`, "--publish", "never"]);
 

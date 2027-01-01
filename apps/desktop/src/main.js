@@ -10,6 +10,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const urls = require("./urls");
 const invoiceReader = require("./invoice-reader");
+const networkScanner = require("./network-scanner");
 const updater = require("./updater");
 
 const PRODUCT = "Nidus for IT";
@@ -571,6 +572,18 @@ function registerIpc() {
     if (!fromNidus(event)) return { ok: false, message: "Not allowed." };
     return invoiceReader.read(input, isNidusInvoiceFile, (line) => event.sender.send("invoice:progress", line));
   });
+  ipcMain.handle("network-scan:status", (event) =>
+    fromNidus(event) ? networkScanner.status() : { available: false, hostName: "", detectedSubnets: [] },
+  );
+  ipcMain.handle("network-scan:run", (event, input) => {
+    if (!fromNidus(event)) return { ok: false, message: "Not allowed." };
+    return networkScanner.scan(input, (progress) => {
+      if (!event.sender.isDestroyed()) event.sender.send("network-scan:progress", progress);
+    });
+  });
+  ipcMain.handle("network-scan:cancel", (event) =>
+    fromNidus(event) ? networkScanner.cancel() : { ok: false, cancelled: false },
+  );
   // The page's own light or dark (its appearance setting may differ from the system's).
   ipcMain.on("theme:set", (event, mode) => {
     if (!fromNidus(event) || (mode !== "light" && mode !== "dark")) return;
@@ -643,6 +656,9 @@ app.whenReady().then(() => {
 });
 
 // A Mac app stays open with no window until it is quit; the Dock icon brings one back.
+app.on("before-quit", () => {
+  networkScanner.cancel();
+});
 app.on("window-all-closed", () => {
   if (!isMac) app.quit();
 });
