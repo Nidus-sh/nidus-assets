@@ -31,6 +31,7 @@ export const routes = {
   inbox: h("/inbox"),
   counts: h("/counts"),
   discovery: (bucket = "new") => h(({ pathname: "/discovery", params: { bucket } })),
+  networkScan: h("/network-scan"),
   ask: h("/ask"),
   saas: h("/saas"),
   saasApp: (appId: string) => h({ pathname: "/saas", params: { appId } }),

@@ -36,6 +36,7 @@ export async function ingestSourceDevices(
     seenAt: number;
     seenAssetIds?: Set<Id<"assets">>;
     scannerId?: Id<"networkScanners">;
+    defaultLocationId?: Id<"locations">;
     /** Set false for partial/incremental pushes so unseen devices are not flagged absent. */
     markMissing?: boolean;
   },
@@ -59,7 +60,15 @@ export async function ingestSourceDevices(
   const touchedAssets = new Set<string>();
 
   for (const device of incoming.values()) {
-    const outcome = await upsertDevice(ctx, args.tenantId, args.source, device, args.seenAt, args.scannerId);
+    const outcome = await upsertDevice(
+      ctx,
+      args.tenantId,
+      args.source,
+      device,
+      args.seenAt,
+      args.scannerId,
+      args.defaultLocationId,
+    );
     upserted += 1;
     if (outcome.status === "conflict") {
       conflicts += 1;
@@ -99,6 +108,7 @@ async function upsertDevice(
   device: NormalizedDevice,
   seenAt: number,
   scannerId?: Id<"networkScanners">,
+  defaultLocationId?: Id<"locations">,
 ) {
   const sourceRecord = await findSourceRecord(ctx, tenantId, source, device.externalId);
   if (source === "intune" && sourceRecord?.assetId) {
@@ -146,6 +156,7 @@ async function upsertDevice(
     lastSeenAt: seenAt,
     absentSince: undefined,
     ...(scannerId ? { scannerId } : {}),
+    ...(defaultLocationId ? { defaultLocationId } : {}),
   };
   if (existing) {
     await ctx.db.patch(existing._id, patch);

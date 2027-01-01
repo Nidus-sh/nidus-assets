@@ -13,14 +13,15 @@
     "start": "electron .",
     "dev:local": "node scripts/dev-local.mjs",
     "test": "node --test \"test/*.test.js\"",
+    "build:scanner": "pnpm --dir ../.. --filter @itam/network-scanner build:desktop",
     "native:mac": "sh native/invoice-reader/build.sh",
     "dist:mac": "sh scripts/dist-mac.sh",
     "dist:linux": "node scripts/dist-linux.mjs",
     "dist:win": "electron-builder --win --publish never",
     "dist:win:store": "electron-builder --win appx --publish never",
     "icon": "xcrun swift scripts/make-icon-layers.swift && xcrun swift scripts/make-icon.swift",
-    "prestart": "node scripts/dev-bundle.mjs",
-    "predev:local": "node scripts/dev-bundle.mjs"
+    "prestart": "npm run build:scanner && node scripts/dev-bundle.mjs",
+    "predev:local": "npm run build:scanner && node scripts/dev-bundle.mjs"
   },
   "build": {
     "appId": "sh.nidus.app.prod",
@@ -34,6 +35,12 @@
     "files": [
       "src/**/*",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/network-scanner.cjs",
+        "to": "network-scanner.cjs"
+      }
     ],
     "win": {
       "target": [
@@ -120,10 +127,15 @@
           "filter": [
             "nidus-invoice-reader"
           ]
+        },
+        {
+          "from": "build/network-scanner.cjs",
+          "to": "network-scanner.cjs"
         }
       ],
       "extendInfo": {
         "NSCameraUsageDescription": "Nidus uses the camera, or your iPhone with Continuity Camera, to scan asset tags and labels.",
+        "NSLocalNetworkUsageDescription": "Nidus scans your local network (ARP, mDNS, and SNMP) when you run a manual device discovery scan.",
         "LSApplicationCategoryType": "public.app-category.business"
       },
       "executableName": "Nidus for IT"

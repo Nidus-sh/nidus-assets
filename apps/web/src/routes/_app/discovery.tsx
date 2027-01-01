@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { ManualNetworkScanButton } from "~/components/manual-network-scan-dialog";
 import { SaasDiscovery } from "~/components/saas-discovery";
 import { useScoped } from "~/components/scope-notice";
 import { useMyAccess } from "~/components/access-gate";
@@ -168,6 +169,7 @@ function DiscoveryQueue({
 }) {
   const loadSample = useMutation(api.discovery.loadSample);
   const syncNow = useMutation(api.discovery.syncNow);
+  const manualScanAccess = useQuery(api.networkScanners.getManualScanAccess, canApprove ? {} : "skip");
   const categories = useQuery(api.categories.list, canApprove ? {} : "skip");
   // Remembered across rows, so the category picked once is the default for the next device.
   const [categoryId, setCategoryId] = useState("");
@@ -241,6 +243,7 @@ function DiscoveryQueue({
                 </Link>
               </Button>
             ) : null}
+            {canApprove && manualScanAccess?.allowed ? <ManualNetworkScanButton /> : null}
             {syncButtons}
             {canApprove && queue.sampleSyncAllowed ? (
               <DropdownMenu>

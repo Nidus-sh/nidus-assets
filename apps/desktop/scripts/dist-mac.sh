@@ -13,6 +13,7 @@ if ! security find-identity -v -p codesigning | grep -q "Developer ID Applicatio
   echo "Add one in Xcode → Settings → Accounts → Manage Certificates → + → Developer ID Application." >&2
   exit 1
 fi
+npm run build:scanner
 sh native/invoice-reader/build.sh
 APPLE_KEYCHAIN_PROFILE="${APPLE_KEYCHAIN_PROFILE}" npx electron-builder --mac --publish never
 ls -lh dist/*.dmg dist/*.zip

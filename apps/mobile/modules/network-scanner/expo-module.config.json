@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["NetworkScannerModule"] },
+  "android": { "modules": ["sh.nidus.networkscanner.NetworkScannerModule"] }
+}

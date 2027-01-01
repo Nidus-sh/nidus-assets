@@ -31,6 +31,14 @@ const bridge = {
     /** @param {(fraction: number) => void} listener */
     onProgress: (listener) => subscribe("updates:progress", listener),
   },
+  networkScanner: {
+    status: () => ipcRenderer.invoke("network-scan:status"),
+    /** @param {unknown} input */
+    scan: (input) => ipcRenderer.invoke("network-scan:run", input),
+    cancel: () => ipcRenderer.invoke("network-scan:cancel"),
+    /** @param {(progress: { stage: string, message: string, found?: number }) => void} listener */
+    onProgress: (listener) => subscribe("network-scan:progress", listener),
+  },
 };
 
 if (process.platform === "darwin") {

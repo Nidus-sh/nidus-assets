@@ -30,6 +30,14 @@ export type ScannedDevice = {
   mdnsServices?: string[];
 };
 
+export type ScanProgressStage = "init" | "arp_mdns" | "snmp" | "rdns" | "done";
+
+export type ScanProgress = {
+  stage: ScanProgressStage;
+  message: string;
+  found?: number;
+};
+
 export type ScanOptions = {
   subnets?: string[];
   snmpCommunity?: string;
@@ -42,8 +50,18 @@ export type ScanOptions = {
   enableMdns?: boolean;
   enableReverseDns?: boolean;
   exclude?: string[];
+  signal?: AbortSignal;
+  onProgress?: (event: ScanProgress) => void;
   log?: (line: string) => void;
 };
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    const err = new Error("Network scan was cancelled.");
+    err.name = "AbortError";
+    throw err;
+  }
+}
 
 type MergeInputs = {
   arpEntries: ArpEntry[];
@@ -144,11 +162,15 @@ export function mergeScanResults(input: MergeInputs): ScannedDevice[] {
   return devices;
 }
 
-async function resolveReverseDns(ips: string[], concurrency = 24): Promise<Map<string, string>> {
+async function resolveReverseDns(
+  ips: string[],
+  concurrency = 24,
+  signal?: AbortSignal,
+): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   let idx = 0;
   const workers = Array.from({ length: Math.min(concurrency, ips.length) }, async () => {
-    while (idx < ips.length) {
+    while (idx < ips.length && !signal?.aborted) {
       const ip = ips[idx]!;
       idx += 1;
       try {
@@ -174,7 +196,13 @@ export async function runNetworkScan(options: ScanOptions = {}): Promise<{
   durationMs: number;
 }> {
   const started = Date.now();
+  const signal = options.signal;
+  throwIfAborted(signal);
   const log = options.log ?? (() => {});
+  const progress = (stage: ScanProgressStage, message: string, found?: number) => {
+    options.onProgress?.({ stage, message, ...(found !== undefined ? { found } : {}) });
+  };
+
   const subnets = options.subnets?.length ? options.subnets : detectLocalSubnets();
   const enableArp = options.enableArp !== false;
   const enableSnmp = options.enableSnmp !== false;
@@ -183,12 +211,21 @@ export async function runNetworkScan(options: ScanOptions = {}): Promise<{
   const concurrency = Math.max(1, Math.min(128, options.concurrency ?? 32));
 
   const targetHosts = [...new Set(subnets.flatMap((cidr) => expandCidrHosts(cidr)))];
-  log(`Scanning ${subnets.length} subnet(s) (${targetHosts.length} host addresses)...`);
+  const initMsg = `Scanning ${subnets.length} subnet(s) (${targetHosts.length} host addresses)...`;
+  log(initMsg);
+  progress("init", initMsg);
 
+  if (enableArp || enableMdns) {
+    const parts = [enableArp ? "ARP" : null, enableMdns ? "mDNS" : null].filter(Boolean).join(" and ");
+    progress("arp_mdns", `Discovering local devices via ${parts}...`);
+  }
   const [mdnsDevices, pingReachableIps] = await Promise.all([
-    enableMdns ? discoverMdns(options.mdnsWaitMs ?? 3000) : Promise.resolve<MdnsDeviceInfo[]>([]),
-    enableArp ? warmArpCache(targetHosts, Math.min(64, concurrency * 2)) : Promise.resolve(new Set<string>()),
+    enableMdns ? discoverMdns(options.mdnsWaitMs ?? 3000, signal) : Promise.resolve<MdnsDeviceInfo[]>([]),
+    enableArp
+      ? warmArpCache(targetHosts, Math.min(64, concurrency * 2), 250, signal)
+      : Promise.resolve(new Set<string>()),
   ]);
+  throwIfAborted(signal);
 
   let arpEntries: ArpEntry[] = [];
   if (enableArp) {
@@ -198,6 +235,7 @@ export async function runNetworkScan(options: ScanOptions = {}): Promise<{
         ? rawArp.filter((entry) => subnets.some((cidr) => ipInCidr(entry.ipAddress, cidr)))
         : rawArp;
   }
+  throwIfAborted(signal);
 
   // Probe SNMP on every ARP/mDNS/TCP-reachable host (plus all subnet hosts when ARP is disabled).
   const snmpTargets = new Set<string>([
@@ -210,12 +248,13 @@ export async function runNetworkScan(options: ScanOptions = {}): Promise<{
   const snmpByIp = new Map<string, SnmpDeviceInfo>();
 
   if (enableSnmp && snmpIps.length > 0) {
+    progress("snmp", `Querying SNMP on ${snmpIps.length} host(s)...`, snmpIps.length);
     const community = options.snmpCommunity ?? "public";
     const port = options.snmpPort ?? 161;
     const timeoutMs = options.snmpTimeoutMs ?? 1200;
     let cursor = 0;
     const workers = Array.from({ length: Math.min(concurrency, snmpIps.length) }, async () => {
-      while (cursor < snmpIps.length) {
+      while (cursor < snmpIps.length && !signal?.aborted) {
         const ip = snmpIps[cursor]!;
         cursor += 1;
         const info = await querySnmpDevice({ ip, community, port, timeoutMs });
@@ -224,9 +263,17 @@ export async function runNetworkScan(options: ScanOptions = {}): Promise<{
     });
     await Promise.all(workers);
   }
+  throwIfAborted(signal);
 
   const discoveredIps = [...new Set([...arpEntries.map((e) => e.ipAddress), ...mdnsDevices.map((d) => d.ipAddress), ...snmpByIp.keys()])];
-  const rdnsByIp = enableReverseDns && discoveredIps.length > 0 ? await resolveReverseDns(discoveredIps) : new Map<string, string>();
+  if (enableReverseDns && discoveredIps.length > 0) {
+    progress("rdns", `Resolving hostnames for ${discoveredIps.length} device(s)...`, discoveredIps.length);
+  }
+  const rdnsByIp =
+    enableReverseDns && discoveredIps.length > 0
+      ? await resolveReverseDns(discoveredIps, 24, signal)
+      : new Map<string, string>();
+  throwIfAborted(signal);
 
   const devices = mergeScanResults({
     arpEntries,
@@ -236,6 +283,8 @@ export async function runNetworkScan(options: ScanOptions = {}): Promise<{
     pingReachableIps,
     exclude: options.exclude,
   });
+
+  progress("done", `Found ${devices.length} device(s).`, devices.length);
 
   return {
     subnets,

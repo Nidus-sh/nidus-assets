@@ -1,3 +1,4 @@
 node_modules/
 dist/
 build/native/
+build/network-scanner.cjs

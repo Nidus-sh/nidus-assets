@@ -26,6 +26,55 @@ export type DeviceInvoiceRead = {
   }[];
 };
 
+export type DesktopNetworkScanProgress = {
+  stage: "init" | "arp_mdns" | "snmp" | "rdns" | "done" | string;
+  message: string;
+  found?: number;
+};
+
+export type DesktopScannedDevice = {
+  name?: string;
+  hostname?: string;
+  ipAddress: string;
+  macAddress?: string;
+  serial?: string;
+  manufacturer?: string;
+  model?: string;
+  operatingSystem?: string;
+  deviceType: string;
+  discoveryMethods: string[];
+  locationHint?: string;
+  mdnsServices?: string[];
+};
+
+export type DesktopNetworkScanOptions = {
+  subnets?: string[];
+  snmpCommunity?: string;
+  snmpPort?: number;
+  snmpTimeoutMs?: number;
+  mdnsWaitMs?: number;
+  concurrency?: number;
+  enableArp?: boolean;
+  enableSnmp?: boolean;
+  enableMdns?: boolean;
+  enableReverseDns?: boolean;
+  exclude?: string[];
+};
+
+export type DesktopNetworkScanResult =
+  | {
+      ok: true;
+      hostName: string;
+      subnets: string[];
+      durationMs: number;
+      devices: DesktopScannedDevice[];
+    }
+  | {
+      ok: false;
+      cancelled?: boolean;
+      message: string;
+    };
+
 export type DesktopBridge = {
   platform: string;
   arch?: string;
@@ -40,6 +89,13 @@ export type DesktopBridge = {
       stockCategories: string[];
     }): Promise<{ ok: true; read: DeviceInvoiceRead } | { ok: false; message: string }>;
     onProgress(listener: (line: string) => void): () => void;
+  };
+  /** Built-in LAN scanner (ARP, mDNS, SNMP, rDNS) on Mac, Windows, and Linux. */
+  networkScanner?: {
+    status(): Promise<{ available: boolean; hostName: string; detectedSubnets: string[]; reason?: string }>;
+    scan(options?: DesktopNetworkScanOptions): Promise<DesktopNetworkScanResult>;
+    cancel(): Promise<{ ok: boolean; cancelled: boolean }>;
+    onProgress(listener: (progress: DesktopNetworkScanProgress) => void): () => void;
   };
   /** The page's light or dark, so the window chrome (title strip, caption buttons, scrollbars) matches. */
   setTheme?(mode: "light" | "dark"): void;

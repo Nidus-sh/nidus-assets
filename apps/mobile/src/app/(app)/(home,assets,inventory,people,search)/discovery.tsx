@@ -57,6 +57,8 @@ export default function DiscoveryScreen() {
   });
   const syncNow = useMutation(api.discovery.syncNow);
   const loadSample = useMutation(api.discovery.loadSample);
+  const manualScanAccess = useLive(api.networkScanners.getManualScanAccess, can("discovery.approve") ? {} : "skip");
+  const canManualScan = Boolean(can("discovery.approve") && manualScanAccess.data?.allowed);
   // Only sources that are on and set up, like the Swift app.
   const sources = Object.entries(queue.data?.health ?? {})
     .filter(([, health]) => !!health && (health as { enabled: boolean }).enabled && (health as { configured: boolean }).configured)
@@ -67,11 +69,17 @@ export default function DiscoveryScreen() {
       health: health as { enabled: boolean; configured: boolean; problem: string | null; lastStatus: string | null; lastStartedAt: number | null; lastFinishedAt: number | null; lastError: string | null },
     }));
   const pullSources = sources.filter((source) => !source.pushOnly);
-  const showSync = (can("admin.access") && pullSources.length > 0) || (queue.data?.sampleSyncAllowed && can("discovery.approve"));
+  const showSync =
+    (can("admin.access") && pullSources.length > 0) ||
+    (queue.data?.sampleSyncAllowed && can("discovery.approve")) ||
+    canManualScan;
   const count = (key: Bucket) => (queue.data?.counts ? queue.data.counts[key] : undefined);
   const inColumn = Boolean(useListColumn());
   const openSyncMenu = () =>
     Alert.alert("Discovery sync", undefined, [
+      ...(canManualScan
+        ? [{ text: "Scan Wi-Fi network", onPress: () => router.push(routes.networkScan) }]
+        : []),
       ...(can("admin.access")
         ? pullSources
             .filter((source) => source.health.enabled && source.health.configured)
@@ -102,6 +110,9 @@ export default function DiscoveryScreen() {
       {!inColumn && showSync ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Menu icon={toolbarIcons.more()} accessibilityLabel="Sync">
+            {canManualScan ? (
+              <Stack.Toolbar.MenuAction onPress={() => router.push(routes.networkScan)}>Scan Wi-Fi network</Stack.Toolbar.MenuAction>
+            ) : null}
             {can("admin.access")
               ? pullSources.map((source) => (
                   <Stack.Toolbar.MenuAction
@@ -129,8 +140,20 @@ export default function DiscoveryScreen() {
         <Message icon="warning" title="Couldn't load" message={queue.error} />
       ) : (
         <FormScreen>
-          {access && can("discovery.read") && !("locationScope" in access && access.locationScope) ? (
-            <Section><NavRow title="SaaS apps" subtitle="Entra sign-ins and consent" onPress={() => router.push(routes.saas)} /></Section>
+          {(access && can("discovery.read") && !("locationScope" in access && access.locationScope)) || canManualScan ? (
+            <Section>
+              {access && can("discovery.read") && !("locationScope" in access && access.locationScope) ? (
+                <NavRow title="SaaS apps" subtitle="Entra sign-ins and consent" onPress={() => router.push(routes.saas)} />
+              ) : null}
+              {canManualScan ? (
+                <NavRow
+                  icon="discovery"
+                  title="Scan Wi-Fi network"
+                  subtitle="Find printers, switches, APs, and IoT on this LAN"
+                  onPress={() => router.push(routes.networkScan)}
+                />
+              ) : null}
+            </Section>
           ) : null}
           <Section>
             <Picker selectedValue={bucket} onValueChange={(value) => setBucket(value as Bucket)}>

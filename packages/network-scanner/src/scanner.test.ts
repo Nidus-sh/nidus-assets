@@ -3,7 +3,7 @@ import { expandCidrHosts, ipInCidr, parseArpOutput, parseIpNeigh, parseProcNetAr
 import { parseCliArgs } from "./cli.js";
 import { buildMdnsQuery, correlateMdnsRecords, parseMdnsPacket, type DnsRecord } from "./mdns.js";
 import { reportScanToNidus } from "./report.js";
-import { mergeScanResults } from "./scan.js";
+import { mergeScanResults, runNetworkScan, type ScanProgress } from "./scan.js";
 import {
   SNMP_OIDS,
   buildSnmpPacket,
@@ -300,5 +300,33 @@ describe("mergeScanResults, reporter, and CLI", () => {
       dryRun: true,
       intervalMinutes: 30,
     });
+  });
+
+  test("runNetworkScan emits progress events and honors AbortSignal", async () => {
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(
+      runNetworkScan({
+        subnets: ["192.0.2.1/32"],
+        enableArp: false,
+        enableMdns: false,
+        enableSnmp: false,
+        enableReverseDns: false,
+        signal: aborted.signal,
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+
+    const stages: ScanProgress["stage"][] = [];
+    const res = await runNetworkScan({
+      subnets: ["192.0.2.1/32"],
+      enableArp: false,
+      enableMdns: false,
+      enableSnmp: false,
+      enableReverseDns: false,
+      onProgress: (event) => stages.push(event.stage),
+    });
+    expect(res.subnets).toEqual(["192.0.2.1/32"]);
+    expect(res.devices).toEqual([]);
+    expect(stages).toEqual(["init", "done"]);
   });
 });

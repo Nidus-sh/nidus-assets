@@ -41,6 +41,8 @@ on:
     paths:
       - "apps/desktop/**"
       - "apps/mobile/modules/invoice-reader/ios/OnDeviceInvoiceReader.swift"
+      - "packages/network-scanner/**"
+      - "packages/shared/src/networkScanner.ts"
       - ".github/workflows/desktop.yml"
   push:
     branches: [main]
@@ -48,6 +50,8 @@ on:
     paths:
       - "apps/desktop/**"
       - "apps/mobile/modules/invoice-reader/ios/OnDeviceInvoiceReader.swift"
+      - "packages/network-scanner/**"
+      - "packages/shared/src/networkScanner.ts"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
     inputs:
@@ -81,6 +85,8 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - name: Install workspace tools
         run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build bundled network scanner
+        run: pnpm --filter @itam/network-scanner build:desktop
       - name: Install desktop dependencies
         working-directory: apps/desktop
         run: npm ci
@@ -121,7 +127,9 @@ jobs:
           desktop_tree=$(git rev-parse HEAD:apps/desktop)
           workflow_blob=$(git rev-parse HEAD:.github/workflows/desktop.yml)
           reader_blob=$(git rev-parse HEAD:apps/mobile/modules/invoice-reader/ios/OnDeviceInvoiceReader.swift)
-          key=$(printf '%s\n%s\n%s\nmac=%s\nwin=%s\n' "$desktop_tree" "$workflow_blob" "$reader_blob" "$MAC_SIGNED" "$WIN_SIGNED" | sha256sum | cut -c1-16)
+          scanner_tree=$(git rev-parse HEAD:packages/network-scanner)
+          shared_scanner_blob=$(git rev-parse HEAD:packages/shared/src/networkScanner.ts)
+          key=$(printf '%s\n%s\n%s\n%s\n%s\nmac=%s\nwin=%s\n' "$desktop_tree" "$workflow_blob" "$reader_blob" "$scanner_tree" "$shared_scanner_blob" "$MAC_SIGNED" "$WIN_SIGNED" | sha256sum | cut -c1-16)
           echo "build_key=$key" >> "$GITHUB_OUTPUT"
 
           if [ "$FORCE_REBUILD" = "true" ]; then
@@ -209,11 +217,17 @@ jobs:
         working-directory: apps/desktop
     steps:
       - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: 10.33.4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
+      - name: Build bundled network scanner
+        working-directory: .
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter @itam/network-scanner... && pnpm --filter @itam/network-scanner build:desktop
       - run: npm ci
       - name: Tests
         run: npm test
@@ -263,11 +277,22 @@ jobs:
         working-directory: apps/desktop
     steps:
       - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: 10.33.4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
+      - name: Build bundled network scanner
+        working-directory: .
+        shell: pwsh
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts --filter @itam/network-scanner...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm --filter @itam/network-scanner build:desktop
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - run: npm ci
       - name: Tests
         run: npm test
@@ -338,11 +363,17 @@ jobs:
         working-directory: apps/desktop
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: 10.33.4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
+      - name: Build bundled network scanner
+        working-directory: .
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter @itam/network-scanner... && pnpm --filter @itam/network-scanner build:desktop
       - name: Use Xcode 27
         run: |
           xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sed 's/.*Xcode_//; s/\.app$//' | sort -V | tail -1)
