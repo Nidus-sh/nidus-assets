@@ -10,6 +10,7 @@ import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
+import { VendorInput } from "~/components/vendor-picker";
 
 export type LicenseDraft = {
   name: string;
@@ -115,7 +116,7 @@ export function LicenseForm({
         </Field>
         <Field>
           <FieldLabel htmlFor="license-vendor">Vendor</FieldLabel>
-          <Input id="license-vendor" value={draft.vendor} onChange={(event) => set("vendor", event.target.value)} />
+          <VendorInput id="license-vendor" value={draft.vendor} onChange={(val) => set("vendor", val)} />
         </Field>
         <Field>
           <FieldLabel htmlFor="license-kind">Type</FieldLabel>

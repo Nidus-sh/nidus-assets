@@ -120,12 +120,17 @@ function InventoryPage() {
         actions={
           <>
             {scoped ? null : (
-              <Button asChild variant="outline">
-                <Link to="/exports" search={{ kind: "stock" }}>
-                  <FileDown />
-                  Export CSV
-                </Link>
-              </Button>
+              <>
+                <Button asChild variant="outline">
+                  <Link to="/inventory/forecast">Demand forecast</Link>
+                </Button>
+                <Button asChild variant="outline">
+                  <Link to="/exports" search={{ kind: "stock" }}>
+                    <FileDown />
+                    Export CSV
+                  </Link>
+                </Button>
+              </>
             )}
             {canWrite ? (
               <>

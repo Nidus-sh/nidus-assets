@@ -2,6 +2,8 @@ import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import {
   ASSET_CONDITION_LABELS,
+  AUDIT_RESPONSE_LABELS,
+  AUDIT_SUBMIT_CHOICES,
   EQUIPMENT_REQUEST_KINDS,
   EQUIPMENT_REQUEST_KIND_LABELS,
   EQUIPMENT_REQUEST_STATUS_LABELS,
@@ -66,7 +68,10 @@ function requestTone(status: EquipmentRequestStatus) {
 
 function MyEquipmentPage() {
   const data = useQuery(api.selfService.myEquipment, {});
+  const pendingAudits = useQuery(api.auditCampaigns.myPending, {});
+  const submitAudit = useMutation(api.auditCampaigns.submitOwn);
   const submitRequest = useMutation(api.selfService.submitRequest);
+  const [auditBusyId, setAuditBusyId] = useState<string | null>(null);
   const cancelRequest = useMutation(api.selfService.cancelRequest);
   const declineReceipt = useMutation(api.receipts.decline);
   const reportProblem = useAction(api.selfService.reportProblem);
@@ -146,6 +151,55 @@ function MyEquipmentPage() {
           </Button>
         }
       />
+
+      {pendingAudits && pendingAudits.items.length > 0 ? (
+        <Section
+          title={`Equipment check-in requested (${pendingAudits.items.length})`}
+          description="IT asked you to confirm whether you still have each item below."
+        >
+          <div className="flex flex-col gap-3">
+            {pendingAudits.items.map((item) => (
+              <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-sm font-medium">{item.assetTag}</span>
+                    <span className="text-sm font-medium">{item.assetName}</span>
+                    <ToneBadge tone="warn">Due {item.dueDay}</ToneBadge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {item.campaignName}
+                    {item.locationName ? ` · ${item.locationName}` : ""}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {AUDIT_SUBMIT_CHOICES.map((choice) => (
+                    <Button
+                      key={choice}
+                      type="button"
+                      size="sm"
+                      variant={choice === "confirmed" ? "default" : "outline"}
+                      disabled={auditBusyId === item.id}
+                      onClick={() => {
+                        setAuditBusyId(item.id);
+                        void submitAudit({ attestationId: item.id, status: choice })
+                          .then(() =>
+                            toast.success(
+                              choice === "confirmed" ? `Confirmed ${item.assetTag}.` : `Reported ${item.assetTag} to IT.`,
+                            ),
+                          )
+                          .catch((e: unknown) => toast.error(readConvexError(e, "Could not submit check-in.")))
+                          .finally(() => setAuditBusyId(null));
+                      }}
+                    >
+                      {choice === "confirmed" ? "I have it" : AUDIT_RESPONSE_LABELS[choice]}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Section>
+      ) : null}
 
       {data.handoffs.receipts.length > 0 ? (
         <Section

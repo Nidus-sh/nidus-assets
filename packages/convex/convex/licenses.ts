@@ -27,6 +27,7 @@ import { bumpSeatsUsed, countSeats, seatsUsed } from "./lib/childCounts";
 import { itamError } from "./lib/errors";
 import { requireFeature } from "./lib/features";
 import { assertUnscoped, denialFor, inScope } from "./lib/locationScope";
+import { resolveVendorRef } from "./lib/vendorMatch";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -66,6 +67,7 @@ function summary(license: Doc<"softwareLicenses">, used: number, day: string) {
     id: license._id,
     name: license.name,
     vendor: license.vendor ?? null,
+    vendorId: license.vendorId ?? null,
     kind: license.kind,
     seats: license.seats ?? null,
     seatsUsed: usage.used,
@@ -229,6 +231,7 @@ export const forHolder = query({
 const licenseFields = {
   name: v.string(),
   vendor: v.optional(v.string()),
+  vendorId: v.optional(v.union(v.id("vendors"), v.null())),
   kind: licenseKind,
   seats: v.optional(v.number()),
   costMinor: v.optional(v.number()),
@@ -243,6 +246,7 @@ const licenseFields = {
 type LicenseInput = {
   name: string;
   vendor?: string;
+  vendorId?: Id<"vendors"> | null;
   kind: Doc<"softwareLicenses">["kind"];
   seats?: number;
   costMinor?: number;
@@ -274,9 +278,14 @@ async function cleanLicense(ctx: Reader, tenantId: Id<"tenants">, input: License
     const owner = await ctx.db.get(input.ownerUserId);
     if (!owner || owner.tenantId !== tenantId) throw itamError("NOT_FOUND", "That owner is not in this company.");
   }
+  const resolvedVendor = await resolveVendorRef(ctx, tenantId, {
+    vendorId: input.vendorId === null ? undefined : input.vendorId,
+    vendor: input.vendor,
+  });
   return {
     name,
-    vendor: cleanText(input.vendor, LICENSE_NAME_MAX),
+    vendor: cleanText(resolvedVendor.vendor, LICENSE_NAME_MAX),
+    vendorId: resolvedVendor.vendorId,
     kind: input.kind,
     seats: input.seats,
     costMinor: input.costMinor,

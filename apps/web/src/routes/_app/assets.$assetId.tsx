@@ -550,7 +550,22 @@ function AssetDetailContent({ assetId }: { assetId: string }) {
                         ),
                       ],
                       ["Ownership", asset.ownershipLabel],
-                      ["Vendor", asset.vendor],
+                      [
+                        "Vendor",
+                        asset.vendor ? (
+                          asset.vendorId ? (
+                            <Link
+                              to="/vendors/$vendorId"
+                              params={{ vendorId: asset.vendorId }}
+                              className="text-primary hover:underline"
+                            >
+                              {asset.vendor}
+                            </Link>
+                          ) : (
+                            asset.vendor
+                          )
+                        ) : null,
+                      ],
                       ["Purchased", asset.purchaseDate ? formatUtcDate(asset.purchaseDate) : null],
                       [
                         asset.ownership === "owned" ? "Cost" : "Buyout value",

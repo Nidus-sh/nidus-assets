@@ -5,6 +5,8 @@ import {
   DISPOSAL_METHOD_LABELS,
   MAINTENANCE_KINDS,
   MAINTENANCE_KIND_LABELS,
+  RMA_KIND_LABELS,
+  RMA_STATUS_LABELS,
   WIPE_METHODS,
   WIPE_METHOD_LABELS,
   formatMinor,
@@ -18,7 +20,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { FileSignature, HandCoins, Recycle, TabletSmartphone, Wrench } from "lucide-react";
+import { FileSignature, HandCoins, PackageCheck, Recycle, TabletSmartphone, Wrench } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { CheckField } from "~/components/check-field";
@@ -26,10 +28,11 @@ import { ConfirmDialog } from "~/components/confirm-dialog";
 import { costToMinor } from "~/components/license-form";
 import { TableBlockSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
-import { DetailList, Section, TableFrame, TableMessage, formatDate, formatWhen } from "~/components/page-kit";
+import { DetailList, Section, TableFrame, TableMessage, clickableRow, formatDate, formatWhen } from "~/components/page-kit";
 import { PersonPicker, type PickedPerson } from "~/components/person-picker";
 import { formatDay, todayDay } from "~/components/projects-kit";
 import { ReceiptStatusBadge } from "~/components/receipts";
+import { RMA_STATUS_TONES, StartRmaForm } from "~/components/rma-form";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
@@ -37,6 +40,7 @@ import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Textarea } from "~/components/ui/textarea";
+import { VendorInput } from "~/components/vendor-picker";
 import { buyerPersonArgs, isValidEmailAddress, parseSalePriceMinor, validateDisposalDraft } from "~/lib/asset-sale";
 import { invoiceFileType, postInvoiceFile, prepareInvoiceFile } from "~/lib/invoice-file";
 
@@ -57,10 +61,13 @@ function lastHolderToPerson(holder: LastHolder): PickedPerson | null {
 
 /** Repair history and disposal for one asset (module `maintenance`). */
 export function AssetMaintenance({ assetId }: { assetId: Id<"assets"> }) {
+  const navigate = useNavigate();
   const data = useQuery(api.maintenance.forAsset, { assetId });
+  const rmaData = useQuery(api.rmas.forAsset, { assetId });
   const close = useMutation(api.maintenance.close);
   const undo = useMutation(api.maintenance.undoDisposal);
   const [logging, setLogging] = useState(false);
+  const [startingRma, setStartingRma] = useState(false);
   const [disposeStartMethod, setDisposeStartMethod] = useState<DisposalMethod | null>(null);
   const [sendingReceipt, setSendingReceipt] = useState(false);
 
@@ -77,6 +84,64 @@ export function AssetMaintenance({ assetId }: { assetId: Id<"assets"> }) {
 
   return (
     <div className="flex flex-col gap-6">
+      <Section
+        title="Hardware RMAs"
+        description="Warranty returns, advance replacements, and vendor depot claims for this asset."
+        actions={
+          canRepair && !disposal ? (
+            <Button type="button" size="sm" variant="outline" onClick={() => setStartingRma(true)}>
+              <PackageCheck />
+              Start RMA
+            </Button>
+          ) : null
+        }
+      >
+        <TableFrame>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>RMA & reason</TableHead>
+                <TableHead className="hidden sm:table-cell">Vendor</TableHead>
+                <TableHead>Stage</TableHead>
+                <TableHead className="hidden md:table-cell">Expected return</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {!rmaData || rmaData.rmas.length === 0 ? (
+                <TableMessage colSpan={4}>No RMAs recorded for this asset.</TableMessage>
+              ) : (
+                rmaData.rmas.map((rma) => (
+                  <TableRow
+                    key={rma.id}
+                    {...clickableRow(
+                      () => void navigate({ to: "/repairs/rmas/$rmaId", params: { rmaId: rma.id } }),
+                      `Open RMA ${rma.rmaNumber ?? rma.reason}`,
+                    )}
+                  >
+                    <TableCell>
+                      <div className="font-medium">{rma.reason}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {[rma.rmaNumber, RMA_KIND_LABELS[rma.kind], formatWhen(rma.openedAt)].filter(Boolean).join(" · ")}
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden sm:table-cell">{rma.vendorName}</TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1.5">
+                        <ToneBadge tone={RMA_STATUS_TONES[rma.status]}>{RMA_STATUS_LABELS[rma.status]}</ToneBadge>
+                        {rma.overdue ? <ToneBadge tone="bad">Overdue</ToneBadge> : null}
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden text-xs text-muted-foreground md:table-cell">
+                      {rma.expectedReturnDay ? formatDay(rma.expectedReturnDay) : "—"}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TableFrame>
+      </Section>
+
       <Section
         title="Repairs and maintenance"
         actions={
@@ -214,6 +279,33 @@ export function AssetMaintenance({ assetId }: { assetId: Id<"assets"> }) {
             <DialogTitle>Log a repair or service</DialogTitle>
           </DialogHeader>
           {logging ? <LogRecord assetId={assetId} assetHeld={assetHeld} onDone={() => setLogging(false)} /> : null}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={startingRma} onOpenChange={setStartingRma}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Start a hardware RMA</DialogTitle>
+            <DialogDescription>
+              {rmaData?.assetContext.warrantyActive && rmaData.assetContext.warrantyExpiresAt
+                ? `Active warranty through ${formatDate(rmaData.assetContext.warrantyExpiresAt)}${rmaData.assetContext.warrantyCoverage ? ` (${rmaData.assetContext.warrantyCoverage})` : ""}.`
+                : "Track return authorization, shipments, and replacement unit serials."}
+            </DialogDescription>
+          </DialogHeader>
+          {startingRma ? (
+            <StartRmaForm
+              fixedAssetId={assetId}
+              assetHeld={assetHeld}
+              initialVendorId={rmaData?.assetContext.vendorId ?? undefined}
+              initialVendorName={rmaData?.assetContext.vendor ?? rmaData?.assetContext.make ?? ""}
+              initialWarrantyCovered={rmaData?.assetContext.warrantyActive ?? true}
+              contracts={rmaData?.contracts ?? []}
+              onCancel={() => setStartingRma(false)}
+              onDone={(rmaId) => {
+                setStartingRma(false);
+                void navigate({ to: "/repairs/rmas/$rmaId", params: { rmaId } });
+              }}
+            />
+          ) : null}
         </DialogContent>
       </Dialog>
       <Dialog open={disposeStartMethod !== null} onOpenChange={(open) => (open ? null : setDisposeStartMethod(null))}>
@@ -420,7 +512,7 @@ function LogRecord({ assetId, assetHeld, onDone }: { assetId: Id<"assets">; asse
       <div className="grid gap-4 sm:grid-cols-2">
         <Field>
           <FieldLabel htmlFor="record-vendor">Vendor</FieldLabel>
-          <Input id="record-vendor" value={vendor} onChange={(event) => setVendor(event.target.value)} />
+          <VendorInput id="record-vendor" value={vendor} onChange={(val) => setVendor(val)} />
         </Field>
         <Field>
           <FieldLabel htmlFor="record-reference">Case or RMA number</FieldLabel>

@@ -3,19 +3,24 @@ import {
   ASSET_OWNERSHIP_LABELS,
   ASSET_STATUSES,
   ASSET_STATUS_LABELS,
+  BULK_ASSETS_MAX,
   LIST_CAP,
   assetSearchText,
   COST_CENTER_MAX,
   bookValueMinor,
   canonicalAssetTag,
   cleanExtraFields,
+  matchesWarrantyFilter,
   normalizeCostCenter,
   normalizeSerial,
+  recordMatchesVendor,
   validateCustomFields,
   validateMoney,
+  vendorMatchKeys,
   isOwnedAsset,
   type AssetOwnership,
   type AssetStatus,
+  type AssetWarrantyFilter,
   type ExtraField,
   type FieldSpec,
 } from "@itam/shared";
@@ -43,6 +48,7 @@ import { itamError } from "./lib/errors";
 import { assetCondition, assetOwnership, assetStatus, customFieldValue, extraField } from "./validators";
 import { resolveAssetPreview } from "./lib/photos";
 import { deleteAssetCascade, isTooMuchHistory } from "./lib/assetDelete";
+import { resolveVendorRef } from "./lib/vendorMatch";
 import {
   assertAssetTagAvailable,
   changeAssetTag,
@@ -192,6 +198,14 @@ export const listPage = query({
     includeArchived: v.optional(v.boolean()),
     status: v.optional(assetStatus),
     ownership: v.optional(assetOwnership),
+    condition: v.optional(assetCondition),
+    categoryId: v.optional(v.id("categories")),
+    locationId: v.optional(v.id("locations")),
+    vendorId: v.optional(v.id("vendors")),
+    warranty: v.optional(
+      v.union(v.literal("expiring_30"), v.literal("expired"), v.literal("active"), v.literal("missing")),
+    ),
+    assignment: v.optional(v.union(v.literal("assigned"), v.literal("unassigned"))),
   },
   handler: async (ctx, args) => {
     const access = await requireScoped(ctx, "assets.read");
@@ -199,22 +213,109 @@ export const listPage = query({
     const archived = args.includeArchived === true;
     const status = args.status;
     const ownership = args.ownership;
+    const condition = args.condition;
+    const categoryId = args.categoryId;
+    const locationId = args.locationId;
+    const vendorId = args.vendorId;
+    const warranty = args.warranty as AssetWarrantyFilter | undefined;
+    const assignment = args.assignment;
     const term = args.query?.trim().slice(0, 200) ?? "";
+    const now = Date.now();
     const paginationOpts = {
       ...args.paginationOpts,
       numItems: Math.min(Math.max(args.paginationOpts.numItems, 1), PAGE_MAX),
     };
+
+    let locationFilterSet: Set<Id<"locations">> | null = null;
+    if (locationId) {
+      const locs = await ctx.db
+        .query("locations")
+        .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
+        .take(500);
+      const children = new Map<Id<"locations">, Id<"locations">[]>();
+      for (const loc of locs) {
+        if (!loc.parentId) continue;
+        const list = children.get(loc.parentId);
+        if (list) list.push(loc._id);
+        else children.set(loc.parentId, [loc._id]);
+      }
+      locationFilterSet = new Set([locationId]);
+      const stack: Id<"locations">[] = [locationId];
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        for (const child of children.get(cur) ?? []) {
+          if (!locationFilterSet.has(child)) {
+            locationFilterSet.add(child);
+            stack.push(child);
+          }
+        }
+      }
+    }
+
+    let vendorFilterKeys: Set<string> | null = null;
+    if (vendorId) {
+      const vendorRow = await ctx.db.get(vendorId);
+      if (vendorRow && vendorRow.tenantId === tenantId) {
+        vendorFilterKeys = vendorMatchKeys(vendorRow);
+      } else {
+        return { page: [], isDone: true, continueCursor: "" };
+      }
+    }
+
+    const hasExtraFacets = Boolean(condition || categoryId || locationId || vendorId || warranty || assignment);
+
+    const isAssigned = (asset: Doc<"assets">) =>
+      asset.status === "assigned" ||
+      Boolean(asset.assigneeId || asset.assigneePersonId || asset.assigneeLocationId);
+
     // "Include archived" means archived rows too, so it reads both halves of the index.
     const keep = (asset: Doc<"assets">) =>
       (archived || !asset.isArchived) &&
       (!status || asset.status === status) &&
       (!ownership || (asset.ownership ?? "owned") === ownership) &&
+      (!condition || asset.condition === condition) &&
+      (!categoryId || asset.categoryId === categoryId) &&
+      (!locationFilterSet || (asset.locationId !== undefined && locationFilterSet.has(asset.locationId))) &&
+      (!vendorId ||
+        (vendorFilterKeys !== null &&
+          recordMatchesVendor({ vendorId: asset.vendorId, vendor: asset.vendor }, vendorId, vendorFilterKeys))) &&
+      matchesWarrantyFilter(asset.warrantyExpiresAt, warranty, now) &&
+      (!assignment || (assignment === "assigned" ? isAssigned(asset) : !isAssigned(asset))) &&
       inScope(access.scope, asset.locationId);
 
-    if (!term && !access.scope.all) {
-      // A scope is read through the location index (a few locations), then
-      // paged by offset, so a small site in a large company still fills pages.
-      const rows = (await scopedAssets(ctx, tenantId, access.scope, SCOPED_CAP)).assets
+    if (!term && (!access.scope.all || hasExtraFacets)) {
+      let sourceRows: Doc<"assets">[];
+      if (!access.scope.all) {
+        sourceRows = (await scopedAssets(ctx, tenantId, access.scope, SCOPED_CAP)).assets;
+      } else if (categoryId) {
+        sourceRows = await ctx.db
+          .query("assets")
+          .withIndex("by_company_and_category", (q) => q.eq("tenantId", tenantId).eq("categoryId", categoryId))
+          .take(SCOPED_CAP);
+      } else if (locationFilterSet && locationFilterSet.size === 1 && locationId) {
+        sourceRows = await ctx.db
+          .query("assets")
+          .withIndex("by_company_and_location", (q) => q.eq("tenantId", tenantId).eq("locationId", locationId))
+          .take(SCOPED_CAP);
+      } else if (status && !archived) {
+        sourceRows = await ctx.db
+          .query("assets")
+          .withIndex("by_company_archived_and_status", (q) =>
+            q.eq("tenantId", tenantId).eq("isArchived", false).eq("status", status),
+          )
+          .take(SCOPED_CAP);
+      } else if (!archived) {
+        sourceRows = await ctx.db
+          .query("assets")
+          .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
+          .take(SCOPED_CAP);
+      } else {
+        sourceRows = await ctx.db
+          .query("assets")
+          .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId))
+          .take(SCOPED_CAP);
+      }
+      const rows = sourceRows
         .filter(keep)
         .sort((left, right) => right._creationTime - left._creationTime);
       const offset = Math.max(0, Number.parseInt(args.paginationOpts.cursor ?? "0", 10) || 0);
@@ -414,6 +515,7 @@ const createArgs = {
     purchaseCostMinor: v.optional(v.number()),
     purchaseCurrency: v.optional(v.string()),
     vendor: v.optional(v.string()),
+    vendorId: v.optional(v.id("vendors")),
     /** Cost center charged for the asset (#70). Omit to follow the holder's. */
     costCenter: v.optional(v.string()),
     warrantyExpiresAt: v.optional(v.number()),
@@ -501,6 +603,10 @@ export async function createAssetAs(
     }
     const name = requireName(args.name);
     const extra = requireExtraFields(args.extraFields ?? []);
+    const resolvedVendor = await resolveVendorRef(ctx, access.company._id, {
+      vendorId: args.vendorId,
+      vendor: args.vendor,
+    });
     const now = Date.now();
     const assetId = await ctx.db.insert("assets", {
       tenantId: access.company._id,
@@ -516,7 +622,7 @@ export async function createAssetAs(
           name,
           make: args.make,
           model: args.model,
-          vendor: args.vendor,
+          vendor: resolvedVendor.vendor,
           purchaseCostMinor: args.purchaseCostMinor,
           purchaseCurrency: args.purchaseCurrency,
           customFields: custom.values,
@@ -539,7 +645,8 @@ export async function createAssetAs(
             purchaseCurrency: args.purchaseCurrency?.trim().toUpperCase(),
           }
         : {}),
-      ...(args.vendor?.trim() ? { vendor: args.vendor.trim() } : {}),
+      ...(resolvedVendor.vendor ? { vendor: resolvedVendor.vendor } : {}),
+      ...(resolvedVendor.vendorId ? { vendorId: resolvedVendor.vendorId } : {}),
       ...(costCenter ? { costCenter } : {}),
       ...(args.warrantyExpiresAt !== undefined
         ? { warrantyExpiresAt: args.warrantyExpiresAt, warrantySource: args.warrantySource ?? ("manual" as const) }
@@ -609,6 +716,7 @@ const updateArgs = {
     purchaseCostMinor: v.optional(v.number()),
     purchaseCurrency: v.optional(v.string()),
     vendor: v.optional(v.string()),
+    vendorId: v.optional(v.union(v.id("vendors"), v.null())),
     /** Omit to keep the asset's cost center; null or blank clears it (#70). */
     costCenter: v.optional(v.union(v.string(), v.null())),
     warrantyExpiresAt: v.optional(v.number()),
@@ -830,6 +938,10 @@ export async function updateAssetAs(ctx: MutationCtx, access: AssetActor, args: 
     const name = requireName(args.name);
     const ownership = args.ownership === undefined ? asset.ownership : storedOwnership(args.ownership);
     const extra = args.extraFields === undefined ? (asset.extraFields ?? []) : requireExtraFields(args.extraFields);
+    const resolvedVendor = await resolveVendorRef(ctx, access.company._id, {
+      vendorId: args.vendorId === null ? undefined : args.vendorId,
+      vendor: args.vendor,
+    });
     const now = Date.now();
     await ctx.db.patch(asset._id, {
       assetTag,
@@ -845,7 +957,7 @@ export async function updateAssetAs(ctx: MutationCtx, access: AssetActor, args: 
           name,
           make: args.make,
           model: args.model,
-          vendor: args.vendor,
+          vendor: resolvedVendor.vendor,
           purchaseCostMinor: args.purchaseCostMinor,
           purchaseCurrency: args.purchaseCurrency,
           customFields: custom.values,
@@ -860,7 +972,8 @@ export async function updateAssetAs(ctx: MutationCtx, access: AssetActor, args: 
       purchaseDate: args.purchaseDate,
       purchaseCostMinor: args.purchaseCostMinor,
       purchaseCurrency: args.purchaseCurrency?.trim().toUpperCase(),
-      vendor: args.vendor?.trim() || undefined,
+      vendor: resolvedVendor.vendor,
+      vendorId: resolvedVendor.vendorId,
       costCenter,
       warrantyExpiresAt: args.warrantyExpiresAt,
       ...(args.warrantyExpiresAt !== asset.warrantyExpiresAt
@@ -1167,6 +1280,225 @@ export const moveToLocation = mutation({
   },
 });
 
+/**
+ * Bulk-update fields across up to 100 assets at once (status, condition,
+ * location, cost center, vendor, or category). Enforces caller location scope
+ * on every asset and skips held/scheduled assets when a status change would
+ * conflict with active custody.
+ */
+export const bulkUpdate = mutation({
+  args: {
+    assetIds: v.array(v.id("assets")),
+    status: v.optional(assetStatus),
+    condition: v.optional(assetCondition),
+    locationId: v.optional(v.id("locations")),
+    categoryId: v.optional(v.id("categories")),
+    vendorId: v.optional(v.union(v.id("vendors"), v.null())),
+    vendor: v.optional(v.string()),
+    costCenter: v.optional(v.union(v.string(), v.null())),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireScoped(ctx, "assets.write");
+    const tenantId = access.company._id;
+    const assetIds = [...new Set(args.assetIds)];
+    if (assetIds.length === 0) throw itamError("BAD_REQUEST", "Choose at least one asset.");
+    if (assetIds.length > BULK_ASSETS_MAX) {
+      throw itamError("BAD_REQUEST", `Update at most ${BULK_ASSETS_MAX} assets at a time.`);
+    }
+    if (args.status === "assigned") {
+      throw itamError("BAD_REQUEST", "Assign assets through Checkout so custody is recorded.");
+    }
+    const hasFieldChange =
+      args.status !== undefined ||
+      args.condition !== undefined ||
+      args.locationId !== undefined ||
+      args.categoryId !== undefined ||
+      args.vendorId !== undefined ||
+      args.vendor !== undefined ||
+      args.costCenter !== undefined;
+    if (!hasFieldChange) {
+      throw itamError("BAD_REQUEST", "Choose at least one field to update.");
+    }
+
+    if (args.locationId) {
+      const loc = await requireCompanyDoc(await ctx.db.get(args.locationId), tenantId, "Location was not found.");
+      if (loc.isArchived) throw itamError("BAD_REQUEST", "That location is archived.");
+      assertInScope(access.scope, loc._id, denialFor(access, "catalog.asset_bulk_updated"), SCOPE_LOCATION_MESSAGE);
+    }
+
+    let nextCategory: Doc<"categories"> | null = null;
+    if (args.categoryId) {
+      const cat = await requireCompanyDoc(await ctx.db.get(args.categoryId), tenantId, "Category was not found.");
+      if (cat.isArchived || cat.kind === "stock") {
+        throw itamError("BAD_REQUEST", "Choose an active asset category.");
+      }
+      nextCategory = cat;
+    }
+
+    let resolvedVendor: { vendorId: Id<"vendors"> | undefined; vendor: string | undefined } | null = null;
+    if (args.vendorId !== undefined || args.vendor !== undefined) {
+      resolvedVendor =
+        args.vendorId === null && !args.vendor?.trim()
+          ? { vendorId: undefined, vendor: undefined }
+          : await resolveVendorRef(ctx, tenantId, {
+              ...(args.vendorId ? { vendorId: args.vendorId } : {}),
+              ...(args.vendor !== undefined ? { vendor: args.vendor } : {}),
+            });
+    }
+
+    let nextCostCenter: string | undefined | null = undefined;
+    if (args.costCenter !== undefined) {
+      if (args.costCenter === null || !args.costCenter.trim()) {
+        nextCostCenter = null;
+      } else {
+        const cleaned = normalizeCostCenter(args.costCenter);
+        if (!cleaned) throw itamError("BAD_REQUEST", `Cost center must be ${COST_CENTER_MAX} characters or fewer.`);
+        nextCostCenter = cleaned;
+      }
+    }
+
+    const now = Date.now();
+    let updated = 0;
+    const skipped: Array<{ assetTag: string; reason: string }> = [];
+
+    for (const assetId of assetIds) {
+      const asset = await requireCompanyDoc(await ctx.db.get(assetId), tenantId, "Asset was not found.");
+      guardAsset(access, asset, "catalog.asset_bulk_updated");
+      if (asset.isArchived) {
+        skipped.push({ assetTag: asset.assetTag, reason: "Archived" });
+        continue;
+      }
+      const held =
+        asset.status === "assigned" ||
+        Boolean(asset.assigneeId || asset.assigneePersonId || asset.assigneeLocationId);
+      if (args.status !== undefined && held) {
+        skipped.push({ assetTag: asset.assetTag, reason: "Currently assigned (return first)" });
+        continue;
+      }
+      if (args.status !== undefined && asset.scheduledCheckoutId && args.status !== "in_stock") {
+        skipped.push({ assetTag: asset.assetTag, reason: "Held by scheduled checkout" });
+        continue;
+      }
+
+      if (args.locationId && asset.locationId !== args.locationId) {
+        await transferAssetAs(ctx, access, {
+          assetId: asset._id,
+          toLocationId: args.locationId,
+          note: args.note,
+        });
+      }
+
+      const patch: Partial<Doc<"assets">> = {};
+      if (args.status !== undefined && asset.status !== args.status) patch.status = args.status;
+      if (args.condition !== undefined && asset.condition !== args.condition) patch.condition = args.condition;
+      if (nextCategory && asset.categoryId !== nextCategory._id) patch.categoryId = nextCategory._id;
+      if (resolvedVendor) {
+        patch.vendorId = resolvedVendor.vendorId;
+        patch.vendor = resolvedVendor.vendor;
+      }
+      if (nextCostCenter !== undefined) {
+        patch.costCenter = nextCostCenter ?? undefined;
+      }
+
+      if (Object.keys(patch).length > 0) {
+        const fresh = (await ctx.db.get(asset._id))!;
+        const serials = await ctx.db
+          .query("assetSerials")
+          .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+          .take(20);
+        const searchText = assetSearchText(
+          {
+            assetTag: fresh.assetTag,
+            name: fresh.name,
+            make: fresh.make,
+            model: fresh.model,
+            vendor: patch.vendor !== undefined ? patch.vendor : fresh.vendor,
+            purchaseCostMinor: fresh.purchaseCostMinor,
+            purchaseCurrency: fresh.purchaseCurrency,
+            customFields: fresh.customFields,
+            extraFields: fresh.extraFields,
+            notes: fresh.notes,
+          },
+          serials.map((s) => s.serialRaw),
+        );
+        await ctx.db.patch(asset._id, { ...patch, searchText, updatedAt: now });
+      }
+      updated += 1;
+    }
+
+    await writeAudit(ctx, {
+      tenantId,
+      actorUserId: access.user._id,
+      action: "catalog.assets_bulk_updated",
+      entityTable: "assets",
+      entityId: assetIds[0]!,
+      afterJson: JSON.stringify({
+        requested: assetIds.length,
+        updated,
+        skippedCount: skipped.length,
+        fields: {
+          ...(args.status ? { status: args.status } : {}),
+          ...(args.condition ? { condition: args.condition } : {}),
+          ...(args.locationId ? { locationId: args.locationId } : {}),
+          ...(args.categoryId ? { categoryId: args.categoryId } : {}),
+          ...(resolvedVendor ? { vendor: resolvedVendor.vendor ?? null } : {}),
+          ...(nextCostCenter !== undefined ? { costCenter: nextCostCenter } : {}),
+        },
+      }),
+    });
+
+    return { updated, skipped };
+  },
+});
+
+/** Bulk-archive up to 100 unheld, non-scheduled-checkout assets. */
+export const bulkArchive = mutation({
+  args: { assetIds: v.array(v.id("assets")) },
+  handler: async (ctx, args) => {
+    const access = await requireScoped(ctx, "assets.archive");
+    const tenantId = access.company._id;
+    const assetIds = [...new Set(args.assetIds)];
+    if (assetIds.length === 0) throw itamError("BAD_REQUEST", "Choose at least one asset.");
+    if (assetIds.length > BULK_ASSETS_MAX) {
+      throw itamError("BAD_REQUEST", `Archive at most ${BULK_ASSETS_MAX} assets at a time.`);
+    }
+    const now = Date.now();
+    let archived = 0;
+    const skipped: Array<{ assetTag: string; reason: string }> = [];
+
+    for (const assetId of assetIds) {
+      const asset = await requireCompanyDoc(await ctx.db.get(assetId), tenantId, "Asset was not found.");
+      guardAsset(access, asset, "catalog.asset_archived");
+      if (asset.isArchived) {
+        skipped.push({ assetTag: asset.assetTag, reason: "Already archived" });
+        continue;
+      }
+      if (asset.assigneeId || asset.assigneePersonId || asset.assigneeLocationId || asset.status === "assigned") {
+        skipped.push({ assetTag: asset.assetTag, reason: "Currently assigned" });
+        continue;
+      }
+      if (asset.scheduledCheckoutId) {
+        skipped.push({ assetTag: asset.assetTag, reason: "Held by scheduled checkout" });
+        continue;
+      }
+      await ctx.db.patch(asset._id, { isArchived: true, archivedAt: now, updatedAt: now });
+      await writeAudit(ctx, {
+        tenantId,
+        actorUserId: access.user._id,
+        action: "catalog.asset_archived",
+        entityTable: "assets",
+        entityId: asset._id,
+        beforeJson: JSON.stringify({ assetTag: asset.assetTag, isArchived: false }),
+        afterJson: JSON.stringify({ assetTag: asset.assetTag, isArchived: true, bulk: true }),
+      });
+      archived += 1;
+    }
+
+    return { archived, skipped };
+  },
+});
+
 async function transferAssetAs(ctx: MutationCtx, access: AssetActor, args: TransferArgs) {
     const key = cleanTransferKey(args.idempotencyKey);
     if (key) {
@@ -1358,11 +1690,20 @@ export async function toListItem(ctx: QueryCtx | MutationCtx, asset: Doc<"assets
     asset.assigneePersonId,
     asset.assigneeLocationId,
   );
+  const primarySerialRow = await ctx.db
+    .query("assetSerials")
+    .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+    .first();
   return {
     id: asset._id,
     assetTag: asset.assetTag,
     make: asset.make ?? null,
     model: asset.model ?? null,
+    primarySerial: primarySerialRow?.serialRaw ?? null,
+    vendor: asset.vendor ?? null,
+    vendorId: asset.vendorId ?? null,
+    warrantyExpiresAt: asset.warrantyExpiresAt ?? null,
+    lastAuditedAt: asset.lastAuditedAt ?? null,
     assigneeName: assignee?.name ?? null,
     /** "directory" when the holder has no Nidus login (#65); "location" when assigned to a place. */
     assigneeKind: assignee?.kind ?? null,
@@ -1425,6 +1766,7 @@ async function detail(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
     purchaseCostMinor: asset.purchaseCostMinor ?? null,
     purchaseCurrency: asset.purchaseCurrency ?? null,
     vendor: asset.vendor ?? null,
+    vendorId: asset.vendorId ?? null,
     /** The asset's own cost center (#70); null follows the holder. */
     costCenter: asset.costCenter ?? null,
     /** The cost center budgets charge: the asset's own, else its holder's directory cost center. */

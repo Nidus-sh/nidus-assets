@@ -1,17 +1,27 @@
 import { api } from "@itam/convex/api";
 import {
   DEFAULT_HANDOFF_TEMPLATES,
+  EXTENDED_LABEL_SIZE_IDS,
+  EXTENDED_LABEL_SIZES,
   HANDOFF_PLACEHOLDER_INFO,
   HANDOFF_TEMPLATE_KINDS,
   HANDOFF_TEMPLATE_LIMITS,
   HANDOFF_TEMPLATE_META,
+  LABEL_BARCODE_KIND_LABELS,
+  LABEL_BARCODE_KINDS,
+  LABEL_FOOTER_MAX,
   readConvexError,
   validateHandoffTemplate,
   type EmailHandoffTemplateFields,
+  type ExtendedLabelSizeId,
   type HandoffPlaceholderKey,
   type HandoffTemplateKind,
+  type LabelBarcodeKind,
   type PrintableReceiptTemplateFields,
 } from "@itam/shared";
+import { CheckField } from "~/components/check-field";
+import { OptionSelect } from "~/components/option-select";
+import { LabelPreview } from "~/components/print-label";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -176,7 +186,171 @@ function TemplatesPage() {
           row={current}
         />
       ) : null}
+      <div className="grid gap-6">
+        <LabelTemplateSettingsCard />
+      </div>
     </Page>
+  );
+}
+
+function LabelTemplateSettingsCard() {
+  const settings = useQuery(api.labelSettings.get, {});
+  const save = useMutation(api.labelSettings.save);
+  const reset = useMutation(api.labelSettings.reset);
+
+  const [defaultSizeId, setDefaultSizeId] = useState<ExtendedLabelSizeId>("30334");
+  const [barcodeKind, setBarcodeKind] = useState<LabelBarcodeKind>("qr");
+  const [showTag, setShowTag] = useState(false);
+  const [showName, setShowName] = useState(true);
+  const [showSerial, setShowSerial] = useState(false);
+  const [showModel, setShowModel] = useState(false);
+  const [showCompany, setShowCompany] = useState(false);
+  const [footerText, setFooterText] = useState("");
+  const [hydrated, setHydrated] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!settings || hydrated) return;
+    setDefaultSizeId(settings.defaultSizeId);
+    setBarcodeKind(settings.barcodeKind);
+    setShowTag(settings.showTag);
+    setShowName(settings.showName);
+    setShowSerial(settings.showSerial);
+    setShowModel(settings.showModel);
+    setShowCompany(settings.showCompany);
+    setFooterText(settings.footerText);
+    setHydrated(true);
+  }, [settings, hydrated]);
+
+  if (!settings) return null;
+
+  const previewTemplate = {
+    defaultSizeId,
+    barcodeKind,
+    showTag,
+    showName,
+    showSerial,
+    showModel,
+    showCompany,
+    footerText,
+  };
+
+  return (
+    <SettingsSection
+      card
+      title="Asset & stock label template"
+      description="Default printer stock (DYMO, Zebra ZPL, Brother QL, Avery Letter sheets), barcode format, and printed fields for every label."
+    >
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            try {
+              await save({
+                defaultSizeId,
+                barcodeKind,
+                showTag,
+                showName,
+                showSerial,
+                showModel,
+                showCompany,
+                footerText: footerText.trim() || undefined,
+              });
+              toast.success("Label template saved.");
+            } catch (error) {
+              toast.error(readConvexError(error, "Could not save label template."));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field>
+              <FieldLabel htmlFor="lbl-size">Default label stock</FieldLabel>
+              <OptionSelect
+                id="lbl-size"
+                value={defaultSizeId}
+                onValueChange={(v) => setDefaultSizeId(v as ExtendedLabelSizeId)}
+                options={EXTENDED_LABEL_SIZE_IDS.map((id) => ({
+                  value: id,
+                  label: `${EXTENDED_LABEL_SIZES[id].name} — ${EXTENDED_LABEL_SIZES[id].nominal}`,
+                }))}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="lbl-barcode">Barcode format</FieldLabel>
+              <OptionSelect
+                id="lbl-barcode"
+                value={barcodeKind}
+                onValueChange={(v) => setBarcodeKind(v as LabelBarcodeKind)}
+                options={LABEL_BARCODE_KINDS.map((k) => ({ value: k, label: LABEL_BARCODE_KIND_LABELS[k] }))}
+              />
+            </Field>
+          </div>
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
+            <CheckField id="lbl-tag" label="Asset tag / code" checked={showTag} onCheckedChange={setShowTag} />
+            <CheckField id="lbl-name" label="Item name" checked={showName} onCheckedChange={setShowName} />
+            <CheckField id="lbl-model" label="Make / model" checked={showModel} onCheckedChange={setShowModel} />
+            <CheckField id="lbl-serial" label="Serial number" checked={showSerial} onCheckedChange={setShowSerial} />
+            <CheckField id="lbl-company" label="Company name" checked={showCompany} onCheckedChange={setShowCompany} />
+          </div>
+          <Field>
+            <FieldLabel htmlFor="lbl-footer">Footer text (optional)</FieldLabel>
+            <Input
+              id="lbl-footer"
+              maxLength={LABEL_FOOTER_MAX}
+              placeholder="If found, return to IT · help@company.com"
+              value={footerText}
+              onChange={(e) => setFooterText(e.target.value)}
+            />
+          </Field>
+          <SettingsActions>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Saving…" : "Save label template"}
+            </Button>
+            {settings.isCustom ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await reset({});
+                    setHydrated(false);
+                    toast.success("Label template reset to default.");
+                  } catch (error) {
+                    toast.error(readConvexError(error, "Could not reset label template."));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                <RotateCcw className="size-3.5" />
+                Reset to default
+              </Button>
+            ) : null}
+          </SettingsActions>
+        </form>
+        <div className="flex flex-col items-center justify-center rounded-lg border bg-muted/20 p-4">
+          <LabelPreview
+            label={{
+              payload: "LAP-0142",
+              code: "LAP-0142",
+              name: "MacBook Pro 14",
+              model: "Apple MacBook Pro M4",
+              serial: "C02ZN1ABMD6R",
+            }}
+            sizeId={defaultSizeId}
+            copies={1}
+            template={previewTemplate}
+            companyName={settings.companyName}
+          />
+        </div>
+      </div>
+    </SettingsSection>
   );
 }
 

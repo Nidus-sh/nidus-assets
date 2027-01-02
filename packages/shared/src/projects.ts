@@ -156,8 +156,8 @@ export const COMPANY_FEATURE_DETAILS: Record<
     group: "core",
   },
   maintenance: {
-    label: "Repairs and disposal",
-    description: "Repair and maintenance history per asset, and disposal records with data-wipe and e-waste certificates.",
+    label: "Repairs, RMAs and disposal",
+    description: "Repair history, vendor RMA tracking with return shipments and replacement serials, and disposal records with wipe certificates.",
     requires: [],
     group: "core",
   },

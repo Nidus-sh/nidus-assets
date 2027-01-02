@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { ASSET_OWNERSHIP_LABELS, CONTRACT_KIND_LABELS, DISPOSAL_METHOD_LABELS, MAINTENANCE_KIND_LABELS, TICKET_CLASSIFICATION_LABELS, TICKET_CLASSIFICATIONS, WARRANTY_SOURCE_LABELS, WIPE_METHOD_LABELS, type ContractKind, type DisposalMethod, type MaintenanceKind, type WipeMethod } from "@itam/shared";
+import { ASSET_OWNERSHIP_LABELS, CONTRACT_KIND_LABELS, DISPOSAL_METHOD_LABELS, MAINTENANCE_KIND_LABELS, RMA_KIND_LABELS, RMA_STATUS_LABELS, TICKET_CLASSIFICATION_LABELS, TICKET_CLASSIFICATIONS, WARRANTY_SOURCE_LABELS, WIPE_METHOD_LABELS, type ContractKind, type DisposalMethod, type MaintenanceKind, type RmaKind, type RmaStatus, type WipeMethod } from "@itam/shared";
 import { Button, Column, RNHostView, Row, Text } from "@expo/ui";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
@@ -49,6 +49,7 @@ export default function AssetDetailScreen() {
   const warrantyCapability = useLive(api.warranty.assetCapability, { assetId });
   const leases = useLive(api.leaseReturns.forAsset, { assetId });
   const maintenance = useLive(api.maintenance.forAsset, has("maintenance") ? { assetId } : "skip");
+  const rmas = useLive(api.rmas.forAsset, has("maintenance") ? { assetId } : "skip");
   const categoryDetail = useLive(api.categories.get, data?.categoryId ? { categoryId: data.categoryId } : "skip");
   const coveredContracts = useLive(api.contracts.forAsset, has("contracts") ? { assetId } : "skip");
   const deviceLicenses = useLive(api.licenses.forHolder, has("licenses") ? { assetId } : "skip");
@@ -518,7 +519,13 @@ export default function AssetDetailScreen() {
         {ownership !== "owned" || a.vendor || a.purchaseDate || a.purchaseCostMinor != null || a.warrantyExpiresAt || a.warrantyCoverage || a.warrantyCheckedAt || a.costCenter || a.chargedCostCenter ? (
           <Section title="Ownership and purchase">
             <InfoRow label="Ownership" value={ASSET_OWNERSHIP_LABELS[ownership]} />
-            {a.vendor ? <InfoRow label="Vendor" value={a.vendor} /> : null}
+            {a.vendor ? (
+              a.vendorId ? (
+                <NavRow icon="company" title="Vendor" value={a.vendor} onPress={() => router.push(routes.vendor(a.vendorId!))} />
+              ) : (
+                <InfoRow label="Vendor" value={a.vendor} />
+              )
+            ) : null}
             {a.purchaseDate ? <InfoRow label="Purchased" value={formatUtcDate(a.purchaseDate)} /> : null}
             {a.purchaseCostMinor != null ? (
               <InfoRow label={ownership === "owned" ? "Cost" : "Buyout value"} value={formatMoney(a.purchaseCostMinor, a.purchaseCurrency ?? "USD")} />
@@ -806,6 +813,46 @@ export default function AssetDetailScreen() {
                     : "Recording the return retires the asset; you can undo it."}
                 </Note>
               </SectionFooter>
+            ) : null}
+          </Section>
+        ) : null}
+
+        {has("maintenance") && rmas.data && (rmas.data.rmas.length > 0 || (!a.isArchived && rmas.data.canManage)) ? (
+          <Section title={`Hardware RMAs (${rmas.data.rmas.length})`}>
+            {rmas.data.rmas.length === 0 ? <InfoRow label="No RMAs recorded" value="" /> : null}
+            {rmas.data.rmas.map((rma) => (
+              <NavRow
+                key={rma.id}
+                icon={rma.overdue ? "warning" : "truck"}
+                iconColor={rma.overdue ? theme.danger : undefined}
+                title={rma.reason}
+                subtitle={[
+                  rma.vendorName,
+                  rma.rmaNumber,
+                  RMA_KIND_LABELS[rma.kind as RmaKind],
+                  rma.expectedReturnDay ? `Due ${formatDay(rma.expectedReturnDay)}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                value={rma.overdue ? "Overdue" : RMA_STATUS_LABELS[rma.status as RmaStatus]}
+                onPress={() => router.push(routes.rma(rma.id))}
+              />
+            ))}
+            {!a.isArchived && rmas.data.canManage ? (
+              <ActionRow
+                icon="add"
+                label="Start RMA"
+                onPress={() =>
+                  router.push(
+                    routes.rmaForm({
+                      assetId,
+                      assetTag: a.assetTag,
+                      ...(a.vendorId ? { vendorId: a.vendorId } : {}),
+                      ...(a.vendor ?? a.make ? { vendorName: a.vendor ?? a.make ?? undefined } : {}),
+                    }),
+                  )
+                }
+              />
             ) : null}
           </Section>
         ) : null}

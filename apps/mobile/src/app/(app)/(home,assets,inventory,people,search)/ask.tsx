@@ -11,8 +11,10 @@ import {
 } from "@itam/shared";
 import { Column, Switch, Text } from "@expo/ui";
 import type { FunctionReturnType } from "convex/server";
+import * as ImagePicker from "expo-image-picker";
 import { Stack, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
+import { Alert } from "react-native";
 import { ActionRow, ErrorNote, Field, FormScreen, InfoRow, Loading, NavRow, Note, PrimaryButton, Section, SectionFooter } from "~/components/ui";
 import { errorMessage, useAction, useLive, useMutation } from "~/lib/data";
 import { routes } from "~/lib/routes";
@@ -202,12 +204,48 @@ function Chat({
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
+  const [photo, setPhoto] = useState<{ base64: string; contentType: "image/jpeg" | "image/png" | "image/webp"; label: string } | null>(null);
   const [expandedTraces, setExpandedTraces] = useState<Set<string>>(() => new Set());
   const [expandedRows, setExpandedRows] = useState<Set<string>>(() => new Set());
 
   function clearInput() {
     setText("");
+    setPhoto(null);
     setRevision((i) => i + 1);
+  }
+
+  async function pickPhoto(source: "camera" | "library") {
+    try {
+      const perm =
+        source === "camera"
+          ? await ImagePicker.requestCameraPermissionsAsync()
+          : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert("Permission needed", "Allow camera or photo access to send photos to GUS.");
+        return;
+      }
+      const res =
+        source === "camera"
+          ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.65, base64: true })
+          : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.65, base64: true });
+      const asset = res.assets?.[0];
+      const base64 = asset?.base64;
+      if (res.canceled || !asset || !base64) return;
+      if (base64.length > 5_400_000) {
+        Alert.alert("Photo too large", "Choose a smaller photo to attach to GUS.");
+        return;
+      }
+      const rawMime = (asset.mimeType ?? "image/jpeg").toLowerCase();
+      const contentType: "image/jpeg" | "image/png" | "image/webp" =
+        rawMime === "image/png" ? "image/png" : rawMime === "image/webp" ? "image/webp" : "image/jpeg";
+      setPhoto({
+        base64,
+        contentType,
+        label: asset.fileName ?? "Attached photo",
+      });
+    } catch (caught) {
+      Alert.alert("Could not attach photo", errorMessage(caught));
+    }
   }
 
   function openTarget(target: GusTargetRef) {
@@ -225,7 +263,8 @@ function Chat({
   }
 
   async function submit(override?: string) {
-    const question = (override ?? text).trim();
+    const attached = override ? null : photo;
+    const question = (override ?? text).trim() || (attached ? "Read this photo and help me look it up in Nidus." : "");
     if (!question || busy) return;
     setBusy(true);
     clearInput();
@@ -249,8 +288,13 @@ function Chat({
     }
 
     try {
-      const answer = await ask({ question, version, ...(history.length ? { history } : {}) });
-      setTurns((prev) => [...prev, { id: String(Date.now()), question, answer }]);
+      const answer = await ask({
+        question,
+        version,
+        ...(history.length ? { history } : {}),
+        ...(attached ? { imageBase64: attached.base64, imageContentType: attached.contentType } : {}),
+      });
+      setTurns((prev) => [...prev, { id: String(Date.now()), question: attached ? `${question} [Photo attached]` : question, answer }]);
     } catch (e) {
       setTurns((prev) => [...prev, { id: String(Date.now()), question, error: errorMessage(e) }]);
     } finally {
@@ -377,16 +421,35 @@ function Chat({
           onChangeText={setText}
           editable={!busy}
         />
+        {photo ? (
+          <>
+            <InfoRow label="Attached photo" value={photo.label} />
+            <ActionRow icon="close" label="Remove photo" destructive onPress={() => setPhoto(null)} />
+          </>
+        ) : (
+          <ActionRow
+            icon="camera"
+            label="Attach equipment or label photo"
+            disabled={busy}
+            onPress={() =>
+              Alert.alert("Attach photo for GUS", "Take a photo of a label or damaged device, or pick one from Photos.", [
+                { text: "Take photo", onPress: () => void pickPhoto("camera") },
+                { text: "Choose from library", onPress: () => void pickPhoto("library") },
+                { text: "Cancel", style: "cancel" },
+              ])
+            }
+          />
+        )}
         <SectionFooter>
           <Note>
             {actionsEnabled
-              ? `${provider} sees your chat and lookups. Every edit requires your approval before applying.`
-              : `${provider} sees your chat and lookups. Read-only.`}
+              ? `${provider} sees your chat, any attached photo, and lookups. Every edit requires your approval before applying.`
+              : `${provider} sees your chat, any attached photo, and lookups. Read-only.`}
           </Note>
         </SectionFooter>
         <ActionRow
           label={busy ? "Checking records…" : "Send"}
-          disabled={busy || !text.trim()}
+          disabled={busy || (!text.trim() && !photo)}
           onPress={() => void submit()}
         />
         {turns.length > 0 ? (

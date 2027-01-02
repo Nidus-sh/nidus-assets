@@ -5,7 +5,7 @@ import { Download, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "~/components/ui/button";
-import { desktop, desktopArch, desktopPlatform, isNewerVersion } from "~/lib/desktop";
+import { canPromptDesktopUpdate, desktop, desktopArch, desktopPlatform, isNewerVersion } from "~/lib/desktop";
 
 const DISMISS_KEY = "nidus.desktopUpdateLater";
 
@@ -20,7 +20,8 @@ export function DesktopUpdateBanner() {
   const [bridge, setBridge] = useState<ReturnType<typeof desktop>>(null);
   useEffect(() => setBridge(desktop()), []);
   const platform = bridge ? desktopPlatform(bridge.platform) : null;
-  const downloads = useQuery(api.appDownloads.downloads, platform && bridge?.updates ? {} : "skip");
+  const updatesEnabled = canPromptDesktopUpdate(bridge);
+  const downloads = useQuery(api.appDownloads.downloads, updatesEnabled ? {} : "skip");
   const downloadLink = useMutation(api.appDownloads.downloadLink);
   const [progress, setProgress] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(() => {
@@ -32,7 +33,7 @@ export function DesktopUpdateBanner() {
     }
   });
 
-  if (!bridge?.updates || !platform || !downloads) return null;
+  if (!updatesEnabled || !bridge?.updates || !platform || !downloads) return null;
   const arch = platform === "windows" || platform === "linux" ? (desktopArch(bridge.arch) ?? "x64") : undefined;
   const release =
     platform === "windows"

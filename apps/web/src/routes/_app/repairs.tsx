@@ -4,14 +4,16 @@ import {
   DISPOSAL_METHOD_LABELS,
   MAINTENANCE_KINDS,
   MAINTENANCE_KIND_LABELS,
+  RMA_KIND_LABELS,
+  RMA_STATUS_LABELS,
   WIPE_METHOD_LABELS,
   formatMinor,
   readConvexError,
   type MaintenanceKind,
 } from "@itam/shared";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { Plus } from "lucide-react";
+import { ChevronRight, PackageCheck, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useMyAccess } from "~/components/access-gate";
@@ -32,21 +34,24 @@ import {
   TableMessage,
   Toolbar,
   ariaSortFor,
+  clickableRow,
   formatWhen,
   type SortState,
 } from "~/components/page-kit";
 import { ModuleOff, formatDay } from "~/components/projects-kit";
 import { ReceiptStatusBadge } from "~/components/receipts";
+import { RMA_STATUS_TONES, StartRmaForm } from "~/components/rma-form";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { VendorInput } from "~/components/vendor-picker";
 import { useFeature } from "~/lib/features";
 
 export const Route = createFileRoute("/_app/repairs")({
-  head: () => ({ meta: [{ title: "Repairs and disposal · Nidus" }] }),
+  head: () => ({ meta: [{ title: "Repairs, RMAs and disposal · Nidus" }] }),
   component: RepairsPage,
 });
 
@@ -57,18 +62,21 @@ function RepairsPage() {
   return <Overview />;
 }
 
-type ViewFilter = "" | "repairs" | "disposals" | "sold" | "missing_wipe";
+type ViewFilter = "" | "rmas" | "overdue_rmas" | "repairs" | "disposals" | "sold" | "missing_wipe";
 type RepairSortKey = "asset" | "title" | "vendor" | "openedAt";
 type DisposalSortKey = "asset" | "disposedDay" | "method" | "party" | "proceeds" | "wipeMethod";
 
 function Overview() {
+  const navigate = useNavigate();
   const access = useMyAccess();
   const data = useQuery(api.maintenance.overview, {});
+  const rmaData = useQuery(api.rmas.overview, { includeClosed: true });
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ViewFilter>("");
   const [repairSort, setRepairSort] = useState<SortState<RepairSortKey>>({ key: "openedAt", direction: "asc" });
   const [disposalSort, setDisposalSort] = useState<SortState<DisposalSortKey>>({ key: "disposedDay", direction: "desc" });
   const [logging, setLogging] = useState(false);
+  const [startingRma, setStartingRma] = useState(false);
 
   const canRepair = access?.permissions.includes("assets.write") ?? false;
   const soldCount = useMemo(
@@ -77,8 +85,26 @@ function Overview() {
   );
   const pickFilter = (next: ViewFilter) => setFilter((current) => (current === next ? "" : next));
 
+  const showRmas = filter === "" || filter === "rmas" || filter === "overdue_rmas";
   const showRepairs = filter === "" || filter === "repairs";
-  const showDisposals = filter !== "repairs";
+  const showDisposals = filter !== "repairs" && filter !== "rmas" && filter !== "overdue_rmas";
+
+  const rmas = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const all = [...(rmaData?.open ?? []), ...(rmaData?.recentClosed ?? [])];
+    return all
+      .filter((row) => (filter === "overdue_rmas" ? row.overdue : true))
+      .filter(
+        (row) =>
+          !term ||
+          row.assetTag.toLowerCase().includes(term) ||
+          row.assetName.toLowerCase().includes(term) ||
+          row.vendorName.toLowerCase().includes(term) ||
+          (row.rmaNumber ?? "").toLowerCase().includes(term) ||
+          row.reason.toLowerCase().includes(term) ||
+          RMA_KIND_LABELS[row.kind].toLowerCase().includes(term),
+      );
+  }, [filter, rmaData?.open, rmaData?.recentClosed, search]);
 
   const repairs = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -140,19 +166,33 @@ function Overview() {
   return (
     <Page>
       <PageHeader
-        title="Repairs and disposal"
-        description="Open repairs and services across your assets, and disposals or buyouts with data-wipe evidence and sale receipts."
+        title="Repairs, RMAs and disposal"
+        description="Track vendor RMAs, open repairs and services across your assets, and disposals or buyouts with wipe evidence."
         actions={
           canRepair ? (
-            <Button type="button" onClick={() => setLogging(true)}>
-              <Plus />
-              Log repair
-            </Button>
+            <>
+              <Button type="button" variant="outline" onClick={() => setStartingRma(true)}>
+                <PackageCheck />
+                Start RMA
+              </Button>
+              <Button type="button" onClick={() => setLogging(true)}>
+                <Plus />
+                Log repair
+              </Button>
+            </>
           ) : null
         }
       />
       {data ? (
         <StatGrid>
+          <StatTile
+            label="Open RMAs"
+            value={rmaData?.open.length ?? 0}
+            tone={(rmaData?.overdueCount ?? 0) > 0 ? "bad" : (rmaData?.open.length ?? 0) > 0 ? "warn" : undefined}
+            hint={(rmaData?.overdueCount ?? 0) > 0 ? `${rmaData?.overdueCount} overdue` : undefined}
+            onClick={() => pickFilter("rmas")}
+            active={filter === "rmas" || filter === "overdue_rmas"}
+          />
           <StatTile
             label="Open repairs"
             value={data.records.length}
@@ -161,16 +201,11 @@ function Overview() {
             active={filter === "repairs"}
           />
           <StatTile
-            label="Disposals"
+            label="Disposals & sales"
             value={data.disposals.length}
+            hint={soldCount > 0 ? `${soldCount} sold` : undefined}
             onClick={() => pickFilter("disposals")}
-            active={filter === "disposals"}
-          />
-          <StatTile
-            label="Assets sold"
-            value={soldCount}
-            onClick={() => pickFilter("sold")}
-            active={filter === "sold"}
+            active={filter === "disposals" || filter === "sold"}
           />
           <StatTile
             label="Wiped without a certificate"
@@ -184,13 +219,15 @@ function Overview() {
       ) : null}
 
       <Toolbar>
-        <SearchInput value={search} onChange={setSearch} placeholder="Search asset tag, title, vendor, or buyer" />
+        <SearchInput value={search} onChange={setSearch} placeholder="Search asset tag, RMA #, reason, vendor, or buyer" />
         <FilterSelect
           ariaLabel="Status"
           value={filter}
           onValueChange={(value) => setFilter(value as ViewFilter)}
           options={[
             { value: "", label: "All activity" },
+            { value: "rmas", label: "RMAs" },
+            { value: "overdue_rmas", label: "Overdue RMAs" },
             { value: "repairs", label: "Open repairs" },
             { value: "disposals", label: "All disposals" },
             { value: "sold", label: "Assets sold" },
@@ -198,6 +235,73 @@ function Overview() {
           ]}
         />
       </Toolbar>
+
+      {showRmas ? (
+        <Section title="Hardware RMAs">
+          <TableFrame>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Asset</TableHead>
+                  <TableHead>RMA & reason</TableHead>
+                  <TableHead className="hidden sm:table-cell">Vendor</TableHead>
+                  <TableHead>Stage</TableHead>
+                  <TableHead className="hidden md:table-cell">Expected return</TableHead>
+                  <TableHead className="w-8" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rmaData === undefined ? (
+                  <TableSkeleton colSpan={6} label="Loading RMAs…" />
+                ) : rmas.length === 0 ? (
+                  <TableMessage colSpan={6}>
+                    {(rmaData.open.length + rmaData.recentClosed.length) === 0
+                      ? "No RMAs recorded yet."
+                      : "No RMA matches these filters."}
+                  </TableMessage>
+                ) : (
+                  rmas.map((rma) => {
+                    const subtitle = cleanAssetSubtitle(rma.assetTag, rma.assetName);
+                    return (
+                      <TableRow
+                        key={rma.id}
+                        {...clickableRow(
+                          () => void navigate({ to: "/repairs/rmas/$rmaId", params: { rmaId: rma.id } }),
+                          `Open RMA ${rma.rmaNumber ?? rma.reason}`,
+                        )}
+                      >
+                        <TableCell>
+                          <div className="font-mono text-sm font-medium">{rma.assetTag}</div>
+                          {subtitle ? <div className="text-xs text-muted-foreground">{subtitle}</div> : null}
+                        </TableCell>
+                        <TableCell>
+                          <div className="font-medium">{rma.reason}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {[rma.rmaNumber, RMA_KIND_LABELS[rma.kind]].filter(Boolean).join(" · ")}
+                          </div>
+                        </TableCell>
+                        <TableCell className="hidden sm:table-cell">{rma.vendorName}</TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1.5">
+                            <ToneBadge tone={RMA_STATUS_TONES[rma.status]}>{RMA_STATUS_LABELS[rma.status]}</ToneBadge>
+                            {rma.overdue ? <ToneBadge tone="bad">Overdue</ToneBadge> : null}
+                          </div>
+                        </TableCell>
+                        <TableCell className="hidden text-xs text-muted-foreground md:table-cell">
+                          {rma.expectedReturnDay ? formatDay(rma.expectedReturnDay) : "—"}
+                        </TableCell>
+                        <TableCell>
+                          <ChevronRight className="size-4 text-muted-foreground" />
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </TableFrame>
+        </Section>
+      ) : null}
 
       {showRepairs ? (
         <Section title="Open repairs and services">
@@ -374,6 +478,24 @@ function Overview() {
           {logging ? <QuickLogRepairForm onDone={() => setLogging(false)} /> : null}
         </DialogContent>
       </Dialog>
+
+      <Dialog open={startingRma} onOpenChange={setStartingRma}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Start a hardware RMA</DialogTitle>
+            <DialogDescription>Track vendor return authorization, shipments, and replacement unit serials.</DialogDescription>
+          </DialogHeader>
+          {startingRma ? (
+            <StartRmaForm
+              onCancel={() => setStartingRma(false)}
+              onDone={(rmaId) => {
+                setStartingRma(false);
+                void navigate({ to: "/repairs/rmas/$rmaId", params: { rmaId } });
+              }}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </Page>
   );
 }
@@ -477,7 +599,7 @@ function QuickLogRepairForm({ onDone }: { onDone: () => void }) {
       <div className="grid gap-4 sm:grid-cols-2">
         <Field>
           <FieldLabel htmlFor="quick-repair-vendor">Vendor (optional)</FieldLabel>
-          <Input id="quick-repair-vendor" maxLength={120} value={vendor} onChange={(event) => setVendor(event.target.value)} />
+          <VendorInput id="quick-repair-vendor" value={vendor} onChange={(val) => setVendor(val)} />
         </Field>
         <Field>
           <FieldLabel htmlFor="quick-repair-ref">Ticket or RMA (optional)</FieldLabel>

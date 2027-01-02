@@ -556,6 +556,70 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "list_vendors",
+    description: "Search active hardware, reseller, software, and repair vendors with support and RMA contact info.",
+    scope: "assets.read",
+    kind: "read",
+    annotations: { title: "List vendors", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string" },
+        limit: { type: "integer", minimum: 1, maximum: 50 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_audit_campaigns",
+    description: "List employee self-audit / asset attestation campaigns with completion rates and flagged discrepancies.",
+    scope: "assets.read",
+    kind: "read",
+    annotations: { title: "List self-audit campaigns", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["open", "closed", "cancelled"] },
+        limit: { type: "integer", minimum: 1, maximum: 50 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_ai_tools",
+    description: "List registered and Shadow AI tools with approval status, risk level, DPA verification, and user counts.",
+    scope: "assets.read",
+    kind: "read",
+    annotations: { title: "List AI Governance Register", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        approvalStatus: { type: "string", enum: ["under_review", "approved", "restricted", "prohibited"] },
+        riskLevel: { type: "string", enum: ["low", "medium", "high", "critical"] },
+        query: { type: "string" },
+        limit: { type: "integer", minimum: 1, maximum: 50 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "stock_forecast_summary",
+    description: "Get deterministic stock burn velocity, days of cover, upcoming stockouts, and suggested reorder quantities.",
+    scope: "inventory.read",
+    feature: "inventory",
+    kind: "read",
+    annotations: { title: "Stock demand forecast", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        risk: { type: "string", enum: ["stockout_now", "critical", "soon", "dead_stock", "healthy"] },
+        query: { type: "string" },
+        limit: { type: "integer", minimum: 1, maximum: 50 },
+      },
+      additionalProperties: false,
+    },
+  },
 ];
 
 export const MCP_RESOURCES = [

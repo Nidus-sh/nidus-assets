@@ -7,6 +7,9 @@ import {
   billingInterval,
   billingStatus,
   taxExemptKind,
+  vendorKind,
+  rmaKind,
+  rmaStatus,
   planKey,
   companyFeature,
   distanceUnit,
@@ -74,6 +77,14 @@ import {
   ticketOrigin,
   ticketingProvider,
   warrantySource,
+  extendedLabelSizeId,
+  labelBarcodeKind,
+  auditCampaignStatus,
+  auditResponseStatus,
+  aiToolApprovalStatus,
+  aiToolCategory,
+  aiToolRiskLevel,
+  aiDataClassification,
 } from "./validators";
 
 /**
@@ -475,6 +486,7 @@ export default defineSchema({
     purchaseCostMinor: v.optional(v.number()),
     purchaseCurrency: v.optional(v.string()),
     vendor: v.optional(v.string()),
+    vendorId: v.optional(v.id("vendors")),
     /**
      * Cost center charged for the asset (#70). Unset means the holder's
      * directory cost center, when there is one.
@@ -514,6 +526,10 @@ export default defineSchema({
     stockItemId: v.optional(v.id("stockItems")),
     /** Active future checkout holding this asset until its start date (#154). */
     scheduledCheckoutId: v.optional(v.id("scheduledCheckouts")),
+    /** Last verified physical or employee self-audit timestamp & actor. */
+    lastAuditedAt: v.optional(v.number()),
+    lastAuditedByUserId: v.optional(v.id("users")),
+    lastAuditedMethod: v.optional(v.union(v.literal("self_audit"), v.literal("count"), v.literal("manual"))),
     isArchived: v.boolean(),
     archivedAt: v.optional(v.number()),
     createdByUserId: v.optional(v.id("users")),
@@ -533,6 +549,7 @@ export default defineSchema({
     .index("by_company_archived_and_status", ["tenantId", "isArchived", "status"])
     .index("by_company_and_ownership", ["tenantId", "ownership"])
     .index("by_company_and_stock_item", ["tenantId", "stockItemId"])
+    .index("by_company_and_vendor", ["tenantId", "vendorId"])
     .searchIndex("search_text", {
       searchField: "searchText",
       filterFields: ["tenantId", "isArchived", "status"],
@@ -604,6 +621,7 @@ export default defineSchema({
     tenantId: v.id("tenants"),
     number: v.string(),
     vendor: v.string(),
+    vendorId: v.optional(v.id("vendors")),
     expectedDay: v.string(),
     costCenter: v.string(),
     currency: v.string(),
@@ -617,7 +635,8 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_company", ["tenantId"])
-    .index("by_company_number", ["tenantId", "number"]),
+    .index("by_company_number", ["tenantId", "number"])
+    .index("by_company_and_vendor", ["tenantId", "vendorId"]),
 
   kits: defineTable({
     tenantId: v.id("tenants"),
@@ -1987,12 +2006,14 @@ export default defineSchema({
     /** Date printed on the invoice, UTC midnight. */
     invoiceDate: v.optional(v.number()),
     vendor: v.optional(v.string()),
+    vendorId: v.optional(v.id("vendors")),
     searchText: v.string(),
     uploadedByUserId: v.optional(v.id("users")),
     createdAt: v.number(),
   })
     .index("by_company", ["tenantId"])
     .index("by_company_and_po", ["tenantId", "purchaseOrderId"])
+    .index("by_company_and_vendor", ["tenantId", "vendorId"])
     .index("by_company_and_hash", ["tenantId", "contentSha256"])
     .index("by_company_and_number", ["tenantId", "invoiceNumber"])
     .index("by_storage", ["storageId"])
@@ -2040,6 +2061,9 @@ export default defineSchema({
     monthlyExecutiveSummary: v.optional(v.boolean()),
     invoicePoMatching: v.optional(v.boolean()),
     projectPlanning: v.optional(v.boolean()),
+    fleetHygiene: v.optional(v.boolean()),
+    stockForecasting: v.optional(v.boolean()),
+    aiGovernance: v.optional(v.boolean()),
     askNidus: v.optional(v.boolean()),
     askNidusActions: v.optional(v.boolean()),
     askRates: v.optional(v.object({ input: v.number(), output: v.number() })),
@@ -2407,6 +2431,7 @@ export default defineSchema({
     tenantId: v.id("tenants"),
     name: v.string(),
     vendor: v.optional(v.string()),
+    vendorId: v.optional(v.id("vendors")),
     kind: v.union(v.literal("subscription"), v.literal("perpetual"), v.literal("saas")),
     seats: v.optional(v.number()),
     /** Seats assigned, kept by `lib/childCounts.ts`. Missing on old rows: count the seats. */
@@ -2426,7 +2451,8 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   })
-    .index("by_company_and_archived", ["tenantId", "isArchived"]),
+    .index("by_company_and_archived", ["tenantId", "isArchived"])
+    .index("by_company_and_vendor", ["tenantId", "vendorId"]),
 
   /**
    * Contracts (module `contracts`): support, maintenance, lease, extended
@@ -2438,6 +2464,7 @@ export default defineSchema({
     tenantId: v.id("tenants"),
     name: v.string(),
     vendor: v.optional(v.string()),
+    vendorId: v.optional(v.id("vendors")),
     kind: v.union(
       v.literal("support"),
       v.literal("maintenance"),
@@ -2464,7 +2491,9 @@ export default defineSchema({
     isArchived: v.boolean(),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_company_and_archived", ["tenantId", "isArchived"]),
+  })
+    .index("by_company_and_archived", ["tenantId", "isArchived"])
+    .index("by_company_and_vendor", ["tenantId", "vendorId"]),
 
   /**
    * One AI read of an uploaded contract PDF (#214). Proposed renewal terms stay
@@ -2839,6 +2868,82 @@ export default defineSchema({
   }).index("by_checklist", ["checklistId"])
     .index("by_tenant", ["tenantId"]),
 
+  /** First-class vendor directory tying together assets, POs, invoices, contracts, licenses, repairs, and RMAs. */
+  vendors: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    /** Normalized primary name (lowercase collapsed whitespace) for uniqueness & matching. */
+    nameKey: v.string(),
+    /** Alternate strings (e.g. "Dell Inc.", "Dell depot") that roll up into this vendor. */
+    aliases: v.optional(v.array(v.string())),
+    kind: vendorKind,
+    website: v.optional(v.string()),
+    supportUrl: v.optional(v.string()),
+    accountNumber: v.optional(v.string()),
+    contactName: v.optional(v.string()),
+    contactEmail: v.optional(v.string()),
+    contactPhone: v.optional(v.string()),
+    supportEmail: v.optional(v.string()),
+    supportPhone: v.optional(v.string()),
+    paymentTerms: v.optional(v.string()),
+    rmaPortalUrl: v.optional(v.string()),
+    rmaInstructions: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    isArchived: v.boolean(),
+    createdByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_and_archived", ["tenantId", "isArchived"])
+    .index("by_company_and_name_key", ["tenantId", "nameKey"]),
+
+  /** Hardware RMA claims (module `maintenance`): warranty returns, advance replacements, depot repairs, and refunds/credits. */
+  rmaClaims: defineTable({
+    tenantId: v.id("tenants"),
+    assetId: v.id("assets"),
+    vendorId: v.optional(v.id("vendors")),
+    vendorName: v.string(),
+    contractId: v.optional(v.id("contracts")),
+    maintenanceRecordId: v.optional(v.id("maintenanceRecords")),
+    rmaNumber: v.optional(v.string()),
+    status: rmaStatus,
+    kind: rmaKind,
+    reason: v.string(),
+    issueNotes: v.optional(v.string()),
+    warrantyCovered: v.boolean(),
+    /** Asset primary serial snapshot when the RMA opened. */
+    originalSerial: v.optional(v.string()),
+    /** Replacement unit serial number when vendor swaps the hardware. */
+    replacementSerial: v.optional(v.string()),
+    replacementSerialApplied: v.optional(v.boolean()),
+    outboundCarrier: v.optional(v.string()),
+    outboundTracking: v.optional(v.string()),
+    shippedDay: v.optional(v.string()),
+    returnCarrier: v.optional(v.string()),
+    returnTracking: v.optional(v.string()),
+    expectedReturnDay: v.optional(v.string()),
+    receivedBackDay: v.optional(v.string()),
+    costMinor: v.optional(v.number()),
+    creditMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    resolution: v.optional(v.string()),
+    /** Asset status before this RMA set it to in_repair; restored on close/cancel. */
+    previousAssetStatus: v.optional(v.string()),
+    openedAt: v.number(),
+    openedByUserId: v.id("users"),
+    approvedAt: v.optional(v.number()),
+    shippedAt: v.optional(v.number()),
+    vendorReceivedAt: v.optional(v.number()),
+    returnShippedAt: v.optional(v.number()),
+    closedAt: v.optional(v.number()),
+    closedByUserId: v.optional(v.id("users")),
+    updatedAt: v.number(),
+  })
+    .index("by_asset", ["assetId"])
+    .index("by_company_and_status", ["tenantId", "status"])
+    .index("by_company_and_vendor", ["tenantId", "vendorId"])
+    .index("by_company_and_opened", ["tenantId", "openedAt"]),
+
   /** One repair, service, upgrade or inspection of one asset (module `maintenance`). */
   maintenanceRecords: defineTable({
     tenantId: v.id("tenants"),
@@ -2847,6 +2952,7 @@ export default defineSchema({
     status: v.union(v.literal("open"), v.literal("done"), v.literal("cancelled")),
     title: v.string(),
     vendor: v.optional(v.string()),
+    vendorId: v.optional(v.id("vendors")),
     reference: v.optional(v.string()),
     costMinor: v.optional(v.number()),
     currency: v.optional(v.string()),
@@ -2859,7 +2965,8 @@ export default defineSchema({
     closedByUserId: v.optional(v.id("users")),
   })
     .index("by_asset", ["assetId"])
-    .index("by_company_and_status", ["tenantId", "status"]),
+    .index("by_company_and_status", ["tenantId", "status"])
+    .index("by_company_and_vendor", ["tenantId", "vendorId"]),
 
   /** How an asset left the company, with data-wipe and e-waste evidence. One per asset. */
   assetDisposals: defineTable({
@@ -2868,6 +2975,7 @@ export default defineSchema({
     method: v.union(v.literal("recycled"), v.literal("resold"), v.literal("donated"), v.literal("destroyed"), v.literal("returned")),
     disposedDay: v.string(),
     vendor: v.optional(v.string()),
+    vendorId: v.optional(v.id("vendors")),
     wipeMethod: v.union(
       v.literal("nist_clear"),
       v.literal("nist_purge"),
@@ -2899,7 +3007,8 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_asset", ["assetId"])
-    .index("by_company_and_day", ["tenantId", "disposedDay"]),
+    .index("by_company_and_day", ["tenantId", "disposedDay"])
+    .index("by_company_and_vendor", ["tenantId", "vendorId"]),
 
   /** Assets in the loaner pool (module `loaners`). */
   loanerAssets: defineTable({
@@ -3263,4 +3372,165 @@ export default defineSchema({
     .index("by_company", ["tenantId"])
     .index("by_company_and_user", ["tenantId", "userId"])
     .index("by_refresh_expires", ["refreshExpiresAt"]),
+
+  /** Personal or company-shared saved asset filter views. */
+  savedViews: defineTable({
+    tenantId: v.id("tenants"),
+    kind: v.literal("assets"),
+    name: v.string(),
+    filtersJson: v.string(),
+    shared: v.boolean(),
+    ownerUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_and_kind", ["tenantId", "kind"])
+    .index("by_company_owner", ["tenantId", "ownerUserId"]),
+
+  /** Per-company default label printer size, barcode mode, and printed fields. */
+  labelSettings: defineTable({
+    tenantId: v.id("tenants"),
+    defaultSizeId: extendedLabelSizeId,
+    barcodeKind: labelBarcodeKind,
+    showTag: v.boolean(),
+    showName: v.boolean(),
+    showSerial: v.boolean(),
+    showModel: v.boolean(),
+    showCompany: v.boolean(),
+    footerText: v.optional(v.string()),
+    updatedByUserId: v.optional(v.id("users")),
+    updatedAt: v.number(),
+  }).index("by_tenant", ["tenantId"]),
+
+  /** Employee self-audit & asset attestation campaigns. */
+  auditCampaigns: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    note: v.optional(v.string()),
+    status: auditCampaignStatus,
+    dueDay: v.string(),
+    scopeLabel: v.string(),
+    locationId: v.optional(v.id("locations")),
+    categoryId: v.optional(v.id("categories")),
+    totalItems: v.number(),
+    createdByUserId: v.id("users"),
+    closedByUserId: v.optional(v.id("users")),
+    closedAt: v.optional(v.number()),
+    lastRemindedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_and_status", ["tenantId", "status"])
+    .index("by_company_created", ["tenantId", "createdAt"]),
+
+  /** One asset attestation row per assigned asset included in an audit campaign. */
+  auditAttestations: defineTable({
+    tenantId: v.id("tenants"),
+    campaignId: v.id("auditCampaigns"),
+    assetId: v.id("assets"),
+    assetTag: v.string(),
+    assetName: v.string(),
+    assetSerial: v.optional(v.string()),
+    locationId: v.optional(v.id("locations")),
+    locationName: v.optional(v.string()),
+    holderUserId: v.optional(v.id("users")),
+    holderPersonId: v.optional(v.id("directoryPeople")),
+    holderName: v.string(),
+    holderEmail: v.optional(v.string()),
+    /** SHA-256 hex hash of the private no-login link token sent to this holder. */
+    tokenHash: v.optional(v.string()),
+    tokenExpiresAt: v.optional(v.number()),
+    status: auditResponseStatus,
+    responseNote: v.optional(v.string()),
+    respondedAt: v.optional(v.number()),
+    respondedVia: v.optional(v.union(v.literal("in_app"), v.literal("email_link"))),
+    discrepancyId: v.optional(v.id("discrepancies")),
+    resolvedByUserId: v.optional(v.id("users")),
+    resolvedAt: v.optional(v.number()),
+    resolutionNote: v.optional(v.string()),
+    emailedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_campaign", ["campaignId"])
+    .index("by_company_and_campaign", ["tenantId", "campaignId"])
+    .index("by_company_and_holder_user", ["tenantId", "holderUserId", "status"])
+    .index("by_company_and_holder_person", ["tenantId", "holderPersonId", "status"])
+    .index("by_token_hash", ["tokenHash"]),
+
+  /** Shadow AI & AI Governance Register (discovered from Entra SaaS + manual entries). */
+  aiToolsRegistry: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    nameKey: v.string(),
+    source: v.union(v.literal("entra"), v.literal("manual")),
+    appId: v.optional(v.string()),
+    vendor: v.optional(v.string()),
+    vendorId: v.optional(v.id("vendors")),
+    licenseId: v.optional(v.id("softwareLicenses")),
+    category: aiToolCategory,
+    approvalStatus: aiToolApprovalStatus,
+    riskLevel: aiToolRiskLevel,
+    dataClassification: aiDataClassification,
+    dpaVerified: v.boolean(),
+    zeroRetentionVerified: v.boolean(),
+    tenantConsent: v.boolean(),
+    scopes: v.array(v.string()),
+    userCount: v.number(),
+    ownerUserId: v.optional(v.id("users")),
+    detectionReason: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    isArchived: v.boolean(),
+    createdByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_and_archived", ["tenantId", "isArchived"])
+    .index("by_company_and_app_id", ["tenantId", "appId"])
+    .index("by_company_and_name_key", ["tenantId", "nameKey"]),
+
+  /** Optional BYOK AI risk analysis runs for the AI Governance Register. */
+  aiGovernanceRuns: defineTable({
+    tenantId: v.id("tenants"),
+    status: v.union(v.literal("running"), v.literal("ready"), v.literal("failed")),
+    readBy: v.optional(v.string()),
+    error: v.optional(v.string()),
+    snapshotJson: v.optional(v.string()),
+    resultJson: v.optional(v.string()),
+    requestedByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company_created", ["tenantId", "createdAt"]),
+
+  /** Fleet Hygiene & Ghost-Asset Detective runs (deterministic + optional BYOK AI). */
+  fleetHygieneRuns: defineTable({
+    tenantId: v.id("tenants"),
+    status: v.union(v.literal("running"), v.literal("ready"), v.literal("failed")),
+    mode: v.union(v.literal("deterministic"), v.literal("ai")),
+    readBy: v.optional(v.string()),
+    error: v.optional(v.string()),
+    snapshotJson: v.string(),
+    resultJson: v.optional(v.string()),
+    decisionsJson: v.optional(v.string()),
+    manualNotes: v.optional(v.string()),
+    requestedByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company_created", ["tenantId", "createdAt"]),
+
+  /** Stock Demand Forecasting & Smart Replenishment runs (deterministic + optional BYOK AI). */
+  stockForecastRuns: defineTable({
+    tenantId: v.id("tenants"),
+    status: v.union(v.literal("running"), v.literal("ready"), v.literal("failed")),
+    mode: v.union(v.literal("deterministic"), v.literal("ai")),
+    readBy: v.optional(v.string()),
+    error: v.optional(v.string()),
+    targetCoverDays: v.number(),
+    defaultLeadTimeDays: v.number(),
+    snapshotJson: v.string(),
+    resultJson: v.optional(v.string()),
+    manualNotes: v.optional(v.string()),
+    requestedByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company_created", ["tenantId", "createdAt"]),
 });

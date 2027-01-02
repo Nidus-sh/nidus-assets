@@ -19,10 +19,15 @@ export const APP_PATH_DOCS: readonly [string, string][] = [
   ["/admin/billing", "billing"],
   ["/admin", "admin"],
   ["/assets", "assets"],
+  ["/inventory/forecast", "inventory"],
   ["/inventory", "inventory"],
+  ["/audits", "counts"],
+  ["/ai-governance", "discovery"],
+  ["/reports/hygiene", "reports"],
   ["/scan", "scanning-labels"],
   ["/locations", "locations-categories"],
   ["/categories", "locations-categories"],
+  ["/vendors", "vendors"],
   ["/people", "people"],
   ["/receipts", "receipts"],
   ["/discovery", "discovery"],
@@ -151,6 +156,12 @@ export const DOC_PAGE_META: readonly DocPageMeta[] = [
       "Build your location tree of sites, rooms, shelves, and bins, and set up asset and stock categories with their own custom fields and depreciation life.",
   },
   {
+    slug: "vendors",
+    title: "Vendors",
+    summary:
+      "Keep manufacturers, resellers, software providers, repair depots, and recyclers in one directory with contacts, RMA policies, aliases, and spend roll-ups.",
+  },
+  {
     slug: "people",
     title: "People and directory",
     summary:
@@ -194,9 +205,9 @@ export const DOC_PAGE_META: readonly DocPageMeta[] = [
   },
   {
     slug: "repairs-disposal",
-    title: "Repairs and disposal",
+    title: "Repairs, RMAs, and disposal",
     summary:
-      "Keep each asset's repair and maintenance history, and record how it left the company with data-wipe and e-waste certificates.",
+      "Track hardware RMAs from request through replacement serial swap, keep each asset's repair history, and record disposals with wipe certificates.",
   },
   {
     slug: "loaners",

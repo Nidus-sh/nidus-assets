@@ -12,6 +12,8 @@ import {
   fiscalYearRange,
   nextReportRun,
   costCenterKey,
+  vendorNameKey,
+  type VendorKind,
 } from "@itam/shared";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -64,6 +66,119 @@ export async function seedModuleData(ctx: MutationCtx, input: ModuleSeedInput) {
   const assetDoc = async (id: Id<"assets">) => (await ctx.db.get(id))!;
   const of = (slug: string, status?: string) =>
     assets.filter((asset) => asset.slug === slug && (status === undefined || asset.status === status));
+
+  // --- First-class Vendors --------------------------------------------------
+  const vendorSpecs: Array<{
+    name: string;
+    kind: VendorKind;
+    aliases?: string[];
+    website?: string;
+    supportUrl?: string;
+    accountNumber?: string;
+    contactName?: string;
+    contactEmail?: string;
+    supportPhone?: string;
+    paymentTerms?: string;
+    rmaPortalUrl?: string;
+    rmaInstructions?: string;
+  }> = [
+    {
+      name: "Dell",
+      kind: "hardware",
+      aliases: ["Dell depot", "Dell Technologies"],
+      website: "https://www.dell.com",
+      supportUrl: "https://www.dell.com/support",
+      accountNumber: "DELL-ACME-4412",
+      contactName: "Rachel Kim",
+      contactEmail: "rachel.kim@dell.example",
+      supportPhone: "+1 (800) 555-0140",
+      paymentTerms: "Net 30",
+      rmaPortalUrl: "https://www.dell.com/support/incidents-online",
+      rmaInstructions: "Use ProSupport Plus service tag dispatch. Include original power adapter only if failing.",
+    },
+    {
+      name: "Apple",
+      kind: "hardware",
+      aliases: ["Apple Store, Michigan Ave"],
+      website: "https://www.apple.com",
+      supportUrl: "https://support.apple.com",
+      accountNumber: "APL-ENT-9901",
+      supportPhone: "+1 (800) 555-0192",
+      paymentTerms: "Net 30",
+      rmaPortalUrl: "https://getsupport.apple.com",
+      rmaInstructions: "Disable Find My and unassign from ABM/Jamf if swapping the device.",
+    },
+    {
+      name: "CDW",
+      kind: "reseller",
+      aliases: ["CDW Financial"],
+      website: "https://www.cdw.com",
+      accountNumber: "CDW-882014",
+      contactName: "Marcus Bell",
+      contactEmail: "marcus.bell@cdw.example",
+      paymentTerms: "Net 30",
+      rmaPortalUrl: "https://www.cdw.com/content/cdw/en/returns.html",
+      rmaInstructions: "Request RMA within 30 days of delivery for DOA returns; include PO number.",
+    },
+    {
+      name: "Cisco",
+      kind: "hardware",
+      website: "https://www.cisco.com",
+      supportUrl: "https://mycase.cloudapps.cisco.com",
+      accountNumber: "CSCO-77219",
+      paymentTerms: "Net 45",
+      rmaPortalUrl: "https://mycase.cloudapps.cisco.com",
+      rmaInstructions: "Open TAC case under Smart Net contract SNT-88213 for NBD advance replacement.",
+    },
+    {
+      name: "Microsoft",
+      kind: "software",
+      website: "https://www.microsoft.com",
+      supportUrl: "https://admin.microsoft.com",
+      accountNumber: "MS-EA-60114",
+      paymentTerms: "Net 30",
+    },
+    {
+      name: "Fortinet",
+      kind: "hardware",
+      website: "https://www.fortinet.com",
+      supportUrl: "https://support.fortinet.com",
+      rmaPortalUrl: "https://support.fortinet.com",
+      paymentTerms: "Net 30",
+    },
+    {
+      name: "ERI Recycling",
+      kind: "recycling",
+      website: "https://eridirect.com",
+      paymentTerms: "Net 30",
+      rmaInstructions: "Requires R2v3 certificate of destruction and NIST 800-88 wipe manifest.",
+    },
+  ];
+  const vendorIds = new Map<string, Id<"vendors">>();
+  for (const spec of vendorSpecs) {
+    const vendorId = await ctx.db.insert("vendors", {
+      tenantId,
+      name: spec.name,
+      nameKey: vendorNameKey(spec.name),
+      ...(spec.aliases ? { aliases: spec.aliases } : {}),
+      kind: spec.kind,
+      ...(spec.website ? { website: spec.website } : {}),
+      ...(spec.supportUrl ? { supportUrl: spec.supportUrl } : {}),
+      ...(spec.accountNumber ? { accountNumber: spec.accountNumber } : {}),
+      ...(spec.contactName ? { contactName: spec.contactName } : {}),
+      ...(spec.contactEmail ? { contactEmail: spec.contactEmail } : {}),
+      ...(spec.supportPhone ? { supportPhone: spec.supportPhone } : {}),
+      ...(spec.paymentTerms ? { paymentTerms: spec.paymentTerms } : {}),
+      ...(spec.rmaPortalUrl ? { rmaPortalUrl: spec.rmaPortalUrl } : {}),
+      ...(spec.rmaInstructions ? { rmaInstructions: spec.rmaInstructions } : {}),
+      isArchived: false,
+      createdByUserId: admin._id,
+      createdAt: ago(420),
+      updatedAt: ago(10),
+    });
+    vendorIds.set(spec.name, vendorId);
+    bump("vendors");
+  }
 
   // --- Software licenses with seats (cost is the whole license per billing period) ---
   const licenseSpecs: Array<{
@@ -214,6 +329,91 @@ export async function seedModuleData(ctx: MutationCtx, input: ModuleSeedInput) {
     });
     bump("maintenanceRecords");
   }
+
+  // --- Hardware RMA claims -------------------------------------------------
+  const dellVendorId = vendorIds.get("Dell");
+  const ciscoVendorId = vendorIds.get("Cisco");
+  const appleVendorId = vendorIds.get("Apple");
+  const rmaOpener = crew[0]?.userId ?? admin._id;
+  const inRepairAssets = assets.filter((row) => row.status === "in_repair");
+  const rmaCandidates = [...inRepairAssets, ...serviced].slice(0, 4);
+  if (rmaCandidates[0]) {
+    await ctx.db.insert("rmaClaims", {
+      tenantId,
+      assetId: rmaCandidates[0].id,
+      ...(dellVendorId ? { vendorId: dellVendorId } : {}),
+      vendorName: "Dell",
+      rmaNumber: "RMA-DELL-44821",
+      status: "shipped",
+      kind: "warranty_repair",
+      reason: "Motherboard failure — no POST",
+      issueNotes: "Diagnostics LED blinked amber/white; Dell ProSupport approved depot motherboard replacement.",
+      warrantyCovered: true,
+      outboundCarrier: "UPS",
+      outboundTracking: "1Z999AA10123456784",
+      shippedDay: day(ago(5)),
+      expectedReturnDay: day(ahead(4)),
+      openedAt: ago(7),
+      openedByUserId: rmaOpener,
+      approvedAt: ago(6),
+      shippedAt: ago(5),
+      updatedAt: ago(2),
+    });
+    bump("rmaClaims");
+  }
+  if (rmaCandidates[1]) {
+    await ctx.db.insert("rmaClaims", {
+      tenantId,
+      assetId: rmaCandidates[1].id,
+      ...(ciscoVendorId ? { vendorId: ciscoVendorId } : {}),
+      vendorName: "Cisco",
+      rmaNumber: "TAC-809412",
+      status: "return_shipped",
+      kind: "advance_replacement",
+      reason: "PoE power supply fault on switch",
+      issueNotes: "Advance replacement shipped under Smart Net; old unit boxes back after cutover.",
+      warrantyCovered: true,
+      returnCarrier: "FedEx",
+      returnTracking: "794644790138",
+      expectedReturnDay: day(ago(1)),
+      openedAt: ago(9),
+      openedByUserId: rmaOpener,
+      approvedAt: ago(8),
+      returnShippedAt: ago(3),
+      updatedAt: ago(1),
+    });
+    bump("rmaClaims");
+  }
+  if (rmaCandidates[2]) {
+    await ctx.db.insert("rmaClaims", {
+      tenantId,
+      assetId: rmaCandidates[2].id,
+      ...(appleVendorId ? { vendorId: appleVendorId } : {}),
+      vendorName: "Apple",
+      rmaNumber: "APL-RMA-77102",
+      status: "closed",
+      kind: "replacement",
+      reason: "USB-C charging board failure",
+      warrantyCovered: true,
+      originalSerial: "C02OLD001234",
+      replacementSerial: "C02NEW009876",
+      replacementSerialApplied: true,
+      shippedDay: day(ago(28)),
+      receivedBackDay: day(ago(21)),
+      resolution: "Apple swapped logic board / chassis under AppleCare for Enterprise.",
+      openedAt: ago(31),
+      openedByUserId: rmaOpener,
+      approvedAt: ago(30),
+      shippedAt: ago(28),
+      vendorReceivedAt: ago(26),
+      returnShippedAt: ago(23),
+      closedAt: ago(21),
+      closedByUserId: rmaOpener,
+      updatedAt: ago(21),
+    });
+    bump("rmaClaims");
+  }
+
   for (const [index, asset] of assets.filter((row) => row.status === "retired").slice(0, 18).entries()) {
     const method = index % 6 === 0 ? "resold" : index % 9 === 0 ? "donated" : "recycled";
     const disposedAt = ago(int(5, 250));

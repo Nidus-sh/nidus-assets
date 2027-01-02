@@ -27,6 +27,7 @@ import { itamError } from "./lib/errors";
 import { requireFeature } from "./lib/features";
 import { storedFileUrl } from "./lib/files";
 import { assertUnscoped, denialFor, inScope } from "./lib/locationScope";
+import { resolveVendorRef } from "./lib/vendorMatch";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -72,6 +73,7 @@ function summary(contract: Doc<"contracts">, covered: number, day: string) {
     id: contract._id,
     name: contract.name,
     vendor: contract.vendor ?? null,
+    vendorId: contract.vendorId ?? null,
     kind: contract.kind,
     reference: contract.reference ?? null,
     startDay: contract.startDay ?? null,
@@ -195,6 +197,7 @@ export const forAsset = query({
 const contractFields = {
   name: v.string(),
   vendor: v.optional(v.string()),
+  vendorId: v.optional(v.union(v.id("vendors"), v.null())),
   kind: contractKind,
   reference: v.optional(v.string()),
   startDay: v.optional(v.string()),
@@ -213,6 +216,7 @@ const contractFields = {
 type ContractInput = {
   name: string;
   vendor?: string;
+  vendorId?: Id<"vendors"> | null;
   kind: Doc<"contracts">["kind"];
   reference?: string;
   startDay?: string;
@@ -257,9 +261,14 @@ async function cleanContract(ctx: Reader, tenantId: Id<"tenants">, input: Contra
     const owner = await ctx.db.get(input.ownerUserId);
     if (!owner || owner.tenantId !== tenantId) throw itamError("NOT_FOUND", "That owner is not in this company.");
   }
+  const resolvedVendor = await resolveVendorRef(ctx, tenantId, {
+    vendorId: input.vendorId === null ? undefined : input.vendorId,
+    vendor: input.vendor,
+  });
   return {
     name,
-    vendor: cleanText(input.vendor, LICENSE_NAME_MAX),
+    vendor: cleanText(resolvedVendor.vendor, LICENSE_NAME_MAX),
+    vendorId: resolvedVendor.vendorId,
     kind: input.kind,
     reference: cleanText(input.reference, 120),
     startDay: input.startDay || undefined,

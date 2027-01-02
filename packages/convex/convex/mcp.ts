@@ -56,6 +56,8 @@ import { allowedMcpTools, mcpToolByName } from "./lib/mcpSpec";
 import { mcpWidgetToolMeta } from "./lib/mcpWidgets";
 import { projectInScope, projectSearchText } from "./lib/projects";
 import { applyStockMovement } from "./stock";
+import { buildStockForecastSnapshot } from "./stockForecast";
+import { summarizeAuditProgress } from "@itam/shared";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -931,6 +933,126 @@ export const callRead = internalQuery({
       }
       matched.sort((a, b) => b.score - a.score);
       return { totalMatches: matched.length, loaners: matched.slice(0, limit).map((m) => m.item) };
+    }
+
+    if (toolName === "list_vendors") {
+      const q = str(args.query);
+      const limit = clampLimit(args.limit);
+      const rows = await ctx.db
+        .query("vendors")
+        .withIndex("by_company_and_archived", (qr) => qr.eq("tenantId", tenantId).eq("isArchived", false))
+        .take(500);
+      const matched = rows
+        .map((vRow) => ({
+          vRow,
+          score: matchAskField([vRow.name, ...(vRow.aliases ?? []), vRow.kind, vRow.contactName ?? ""], q, "vendors"),
+        }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score || a.vRow.name.localeCompare(b.vRow.name));
+      return {
+        totalMatches: matched.length,
+        vendors: matched.slice(0, limit).map(({ vRow }) => ({
+          id: vRow._id,
+          name: vRow.name,
+          kind: vRow.kind,
+          aliases: vRow.aliases ?? [],
+          supportEmail: vRow.supportEmail ?? null,
+          supportPhone: vRow.supportPhone ?? null,
+          rmaPortalUrl: vRow.rmaPortalUrl ?? null,
+        })),
+      };
+    }
+
+    if (toolName === "list_audit_campaigns") {
+      if (!scope.all) throw itamError("FORBIDDEN", "Self-audit campaign lookup requires company-wide access.");
+      const statusFilter = str(args.status);
+      const limit = clampLimit(args.limit);
+      const rows = await ctx.db
+        .query("auditCampaigns")
+        .withIndex("by_company_created", (qr) => qr.eq("tenantId", tenantId))
+        .order("desc")
+        .take(100);
+      const filtered = rows.filter((c) => !statusFilter || c.status === statusFilter);
+      const campaigns = [];
+      for (const c of filtered.slice(0, limit)) {
+        const items = await ctx.db
+          .query("auditAttestations")
+          .withIndex("by_campaign", (qr) => qr.eq("campaignId", c._id))
+          .take(500);
+        campaigns.push({
+          id: c._id,
+          name: c.name,
+          status: c.status,
+          dueDay: c.dueDay,
+          scopeLabel: c.scopeLabel,
+          ...summarizeAuditProgress(items),
+        });
+      }
+      return { totalMatches: filtered.length, campaigns };
+    }
+
+    if (toolName === "list_ai_tools") {
+      if (!scope.all) throw itamError("FORBIDDEN", "AI Governance Register requires company-wide access.");
+      const q = str(args.query);
+      const approval = str(args.approvalStatus);
+      const risk = str(args.riskLevel);
+      const limit = clampLimit(args.limit);
+      const rows = await ctx.db
+        .query("aiToolsRegistry")
+        .withIndex("by_company_and_archived", (qr) => qr.eq("tenantId", tenantId).eq("isArchived", false))
+        .take(300);
+      const matched = rows
+        .filter((t) => (!approval || t.approvalStatus === approval) && (!risk || t.riskLevel === risk))
+        .map((t) => ({
+          t,
+          score: matchAskField([t.name, t.vendor ?? "", t.category, t.notes ?? ""], q, "ai_tools"),
+        }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score || b.t.userCount - a.t.userCount);
+      return {
+        totalMatches: matched.length,
+        aiTools: matched.slice(0, limit).map(({ t }) => ({
+          id: t._id,
+          name: t.name,
+          vendor: t.vendor ?? null,
+          category: t.category,
+          approvalStatus: t.approvalStatus,
+          riskLevel: t.riskLevel,
+          dataClassification: t.dataClassification,
+          dpaVerified: t.dpaVerified,
+          zeroRetentionVerified: t.zeroRetentionVerified,
+          userCount: t.userCount,
+        })),
+      };
+    }
+
+    if (toolName === "stock_forecast_summary") {
+      if (!scope.all) throw itamError("FORBIDDEN", "Stock demand forecasting requires company-wide access.");
+      const q = str(args.query);
+      const riskFilter = str(args.risk);
+      const limit = clampLimit(args.limit);
+      const snapshot = await buildStockForecastSnapshot(ctx, tenantId, Date.now());
+      const filtered = snapshot.items.filter(
+        (item) =>
+          (!riskFilter || item.risk === riskFilter) &&
+          (!q || matchAskField([item.sku, item.name, item.categoryName ?? "", item.lastVendorName ?? ""], q, "stock") > 0),
+      );
+      return {
+        totalMatches: filtered.length,
+        counts: snapshot.counts,
+        items: filtered.slice(0, limit).map((item) => ({
+          id: item.stockItemId,
+          sku: item.sku,
+          name: item.name,
+          onHand: item.onHand,
+          dailyBurnRate: item.dailyBurnRate,
+          daysOfCover: item.daysOfCover,
+          projectedStockoutDay: item.projectedStockoutDay,
+          suggestedReorderPoint: item.suggestedReorderPoint,
+          suggestedOrderQty: item.suggestedOrderQty,
+          risk: item.risk,
+        })),
+      };
     }
 
     throw itamError("NOT_FOUND", `Unhandled read tool: ${toolName}`);

@@ -28,6 +28,7 @@ import {
   FileText,
   FolderKanban,
   HelpCircle,
+  ImagePlus,
   KeyRound,
   Laptop,
   Package,
@@ -53,13 +54,21 @@ import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Spinner } from "~/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
+import { compressImage, isImageFile, PHOTO_ACCEPT } from "~/lib/image-compress";
 import { cn } from "~/lib/utils";
 
 export type AskAnswer = FunctionReturnType<typeof api.ask.ask>;
 export type AskStatus = FunctionReturnType<typeof api.askData.status>;
 
+export type GusAttachedPhoto = {
+  base64: string;
+  contentType: "image/jpeg" | "image/png" | "image/webp";
+  previewUrl: string;
+  fileName: string;
+};
+
 export type ChatMessage =
-  | { id: string; role: "user"; text: string }
+  | { id: string; role: "user"; text: string; photoPreviewUrl?: string; photoName?: string }
   | { id: string; role: "assistant"; answer: AskAnswer; decisionNote?: string }
   | { id: string; role: "assistant"; error: string };
 
@@ -71,7 +80,7 @@ type AskNidusContextValue = {
   toggle: () => void;
   messages: ChatMessage[];
   busy: boolean;
-  send: (question: string) => Promise<void>;
+  send: (question: string, photo?: GusAttachedPhoto) => Promise<void>;
   recordPlanDecision: (messageId: string, note: string) => void;
   clear: () => void;
 };
@@ -187,8 +196,8 @@ export function AskNidusProvider({
   }, [allowed, status, open]);
 
   const send = useCallback(
-    async (raw: string) => {
-      const question = raw.trim();
+    async (raw: string, photo?: GusAttachedPhoto) => {
+      const question = raw.trim() || (photo ? "Read this photo and help me look it up in Nidus." : "");
       if (!question || busyRef.current || !status?.enabled) return;
 
       const history: Array<{ role: "user" | "assistant"; text: string }> = [];
@@ -200,7 +209,12 @@ export function AskNidusProvider({
         }
       }
 
-      const userMsg: ChatMessage = { id: `u-${Date.now()}-${Math.random()}`, role: "user", text: question };
+      const userMsg: ChatMessage = {
+        id: `u-${Date.now()}-${Math.random()}`,
+        role: "user",
+        text: question,
+        ...(photo ? { photoPreviewUrl: photo.previewUrl, photoName: photo.fileName } : {}),
+      };
       setMessages((prev) => [...prev, userMsg]);
       setBusy(true);
 
@@ -209,6 +223,7 @@ export function AskNidusProvider({
           question,
           version: status.version,
           ...(history.length ? { history } : {}),
+          ...(photo ? { imageBase64: photo.base64, imageContentType: photo.contentType } : {}),
         });
         setMessages((prev) => [...prev, { id: `a-${Date.now()}-${Math.random()}`, role: "assistant", answer }]);
       } catch (e) {
@@ -493,7 +508,7 @@ function AskNidusPanel() {
         }
         busy={busy}
         autoFocus
-        onSend={(q) => void ctx.send(q)}
+        onSend={(q, photo) => void ctx.send(q, photo)}
       />
     </section>
   );
@@ -577,8 +592,15 @@ export function AskChatThread({
             if (msg.role === "user") {
               return (
                 <div key={msg.id} className="flex justify-end">
-                  <div className="max-w-[82%] break-words rounded-2xl rounded-br-md border border-border/70 bg-secondary px-3.5 py-2 text-[13.5px] leading-relaxed text-secondary-foreground">
-                    {msg.text}
+                  <div className="max-w-[82%] space-y-2 break-words rounded-2xl rounded-br-md border border-border/70 bg-secondary px-3.5 py-2 text-[13.5px] leading-relaxed text-secondary-foreground">
+                    {msg.photoPreviewUrl ? (
+                      <img
+                        src={msg.photoPreviewUrl}
+                        alt={msg.photoName ?? "Attached photo"}
+                        className="max-h-40 rounded-lg border border-border/60 object-cover"
+                      />
+                    ) : null}
+                    <p>{msg.text}</p>
                   </div>
                 </div>
               );
@@ -1169,6 +1191,33 @@ function AnswerCard({
   );
 }
 
+async function blobToGusPhoto(file: File): Promise<GusAttachedPhoto> {
+  if (!isImageFile(file)) {
+    throw new Error("Please select an image file (JPEG, PNG, WebP, or HEIC).");
+  }
+  const compressed = await compressImage(file, "photo");
+  const rawType = (compressed.type || file.type || "image/jpeg").toLowerCase();
+  const contentType: "image/jpeg" | "image/png" | "image/webp" =
+    rawType === "image/png" ? "image/png" : rawType === "image/webp" ? "image/webp" : "image/jpeg";
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error("Could not read that photo."));
+    reader.readAsDataURL(compressed);
+  });
+  const commaIdx = dataUrl.indexOf(",");
+  const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  if (base64.length > 5_400_000) {
+    throw new Error("Photo is too large after compression. Try a smaller image.");
+  }
+  return {
+    base64,
+    contentType,
+    previewUrl: dataUrl,
+    fileName: file.name || "photo.jpg",
+  };
+}
+
 export function AskComposer({
   compact = false,
   provider,
@@ -1184,10 +1233,13 @@ export function AskComposer({
   placeholder: string;
   busy: boolean;
   autoFocus?: boolean;
-  onSend: (question: string) => void;
+  onSend: (question: string, photo?: GusAttachedPhoto) => void;
 }) {
   const [text, setText] = useState("");
+  const [photo, setPhoto] = useState<GusAttachedPhoto | null>(null);
+  const [readingPhoto, setReadingPhoto] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (autoFocus) inputRef.current?.focus();
@@ -1195,10 +1247,26 @@ export function AskComposer({
 
   function handleSubmit() {
     const q = text.trim();
-    if (!q || busy) return;
+    if ((!q && !photo) || busy || readingPhoto) return;
+    const attached = photo ?? undefined;
     setText("");
+    setPhoto(null);
     if (inputRef.current) inputRef.current.style.height = "auto";
-    onSend(q);
+    onSend(q || "Read this photo and help me look it up in Nidus.", attached);
+  }
+
+  async function onPickFile(file: File | undefined) {
+    if (!file) return;
+    setReadingPhoto(true);
+    try {
+      const prepared = await blobToGusPhoto(file);
+      setPhoto(prepared);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not attach photo.");
+    } finally {
+      setReadingPhoto(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
   }
 
   return (
@@ -1209,7 +1277,50 @@ export function AskComposer({
         handleSubmit();
       }}
     >
-      <div className="flex items-end gap-2 rounded-2xl border border-border/80 bg-card/70 py-1.5 pr-1.5 pl-3.5 shadow-2xs transition-shadow focus-within:border-brand/60 focus-within:ring-2 focus-within:ring-brand/15">
+      <input
+        ref={fileRef}
+        type="file"
+        accept={PHOTO_ACCEPT}
+        className="hidden"
+        onChange={(e) => void onPickFile(e.target.files?.[0])}
+      />
+      {photo ? (
+        <div className="mb-2 flex items-center gap-2 rounded-xl border border-border/70 bg-muted/40 px-2.5 py-1.5">
+          <img
+            src={photo.previewUrl}
+            alt={photo.fileName}
+            className="size-9 rounded-md object-cover border border-border/60"
+          />
+          <span className="min-w-0 flex-1 truncate text-xs text-foreground">{photo.fileName}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-6 text-muted-foreground hover:text-foreground"
+            aria-label="Remove photo"
+            onClick={() => setPhoto(null)}
+          >
+            <X className="size-3.5" />
+          </Button>
+        </div>
+      ) : null}
+      <div className="flex items-end gap-1.5 rounded-2xl border border-border/80 bg-card/70 py-1.5 pr-1.5 pl-2 shadow-2xs transition-shadow focus-within:border-brand/60 focus-within:ring-2 focus-within:ring-brand/15">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+              aria-label="Attach equipment or label photo"
+              disabled={busy || readingPhoto}
+              onClick={() => fileRef.current?.click()}
+            >
+              {readingPhoto ? <Spinner className="size-3.5" /> : <ImagePlus className="size-4" />}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Attach photo (label, damaged device, sticker)</TooltipContent>
+        </Tooltip>
         <textarea
           ref={inputRef}
           aria-label="Message GUS"
@@ -1236,15 +1347,15 @@ export function AskComposer({
           size="icon"
           className="size-8 shrink-0 rounded-full"
           aria-label="Send message"
-          disabled={busy || !text.trim()}
+          disabled={busy || readingPhoto || (!text.trim() && !photo)}
         >
           {busy ? <Spinner className="size-3.5" /> : <ArrowUp className="size-4" />}
         </Button>
       </div>
       <p className="mt-1.5 px-1 text-[11px] text-muted-foreground/85">
         {actionsEnabled
-          ? `${provider} · Every edit requires your approval`
-          : `${provider} · Read-only`}
+          ? `${provider} · Every edit requires your approval · Photos supported`
+          : `${provider} · Read-only · Photos supported`}
       </p>
     </form>
   );

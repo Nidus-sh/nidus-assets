@@ -185,10 +185,10 @@ export function WideShell({ badge, children }: { badge?: string; children: React
         {
           id: "repairs",
           listRoute: "repairs",
-          title: "Repairs",
+          title: "Repairs & RMAs",
           icon: "repair",
           href: routes.repairs,
-          match: (p) => p.includes("/repair"),
+          match: (p) => p.includes("/repair") || p.includes("/rma"),
           visible: has("maintenance") && can("assets.read"),
         },
         {
@@ -207,6 +207,23 @@ export function WideShell({ badge, children }: { badge?: string; children: React
           href: routes.counts,
           match: (p) => p.endsWith("/counts"),
           visible: can("inventory.write") || can("assets.write"),
+        },
+        {
+          id: "audits",
+          listRoute: "audits",
+          title: "Self-Audits",
+          icon: "verified",
+          href: routes.audits,
+          match: (p) => p.endsWith("/audits") || p.includes("/audit/"),
+          visible: can("assets.read"),
+        },
+        {
+          id: "aiGovernance",
+          title: "AI Governance",
+          icon: "shield",
+          href: routes.aiGovernance,
+          match: (p) => p.endsWith("/ai-governance"),
+          visible: can("assets.read") || can("discovery.read"),
         },
         {
           id: "discovery",
@@ -271,6 +288,15 @@ export function WideShell({ badge, children }: { badge?: string; children: React
     {
       title: "Catalog",
       items: [
+        {
+          id: "vendors",
+          listRoute: "vendors",
+          title: "Vendors",
+          icon: "company",
+          href: routes.vendors,
+          match: (p) => p.includes("/vendor"),
+          visible: can("assets.read") || can("inventory.read"),
+        },
         {
           id: "locations",
           listRoute: "locations",

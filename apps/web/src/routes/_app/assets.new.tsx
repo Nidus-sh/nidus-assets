@@ -45,6 +45,7 @@ import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { FilePicker } from "~/components/file-picker";
 import { Input } from "~/components/ui/input";
+import { VendorInput } from "~/components/vendor-picker";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Textarea } from "~/components/ui/textarea";
 import {
@@ -1114,7 +1115,7 @@ function NewAssetPage() {
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="new-vendor">Vendor</FieldLabel>
-                    <Input id="new-vendor" value={vendor} onChange={(event) => setVendor(event.target.value)} autoComplete="organization" />
+                    <VendorInput id="new-vendor" value={vendor} onChange={(val) => setVendor(val)} />
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="new-cost-center">Cost center</FieldLabel>

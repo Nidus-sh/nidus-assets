@@ -20,6 +20,9 @@ export type AiFeature =
   | "monthlyExecutiveSummary"
   | "invoicePoMatching"
   | "projectPlanning"
+  | "fleetHygiene"
+  | "stockForecasting"
+  | "aiGovernance"
   | "test";
 
 export type AiResolution =
@@ -90,6 +93,24 @@ export function resolveAi(row: Doc<"aiSettings"> | null, feature: AiFeature = "i
       reason: "AI project planning is off. An admin can turn it on with a provider API key in Administration → AI.",
     };
   }
+  if (feature === "fleetHygiene" && !row?.fleetHygiene) {
+    return {
+      enabled: false,
+      reason: "AI fleet hygiene review is off. An admin can turn it on with a provider API key in Administration → AI.",
+    };
+  }
+  if (feature === "stockForecasting" && !row?.stockForecasting) {
+    return {
+      enabled: false,
+      reason: "AI stock demand forecasting is off. An admin can turn it on with a provider API key in Administration → AI.",
+    };
+  }
+  if (feature === "aiGovernance" && !row?.aiGovernance) {
+    return {
+      enabled: false,
+      reason: "AI governance risk analysis is off. An admin can turn it on with a provider API key in Administration → AI.",
+    };
+  }
   if (feature === "invoice" && !row?.invoiceReading) {
     return { enabled: false, reason: "Invoice reading is off. An admin can turn it on with a provider API key in Administration → AI." };
   }
@@ -105,7 +126,10 @@ export function resolveAi(row: Doc<"aiSettings"> | null, feature: AiFeature = "i
     !row?.ticketSummaries &&
     !row?.monthlyExecutiveSummary &&
     !row?.invoicePoMatching &&
-    !row?.projectPlanning
+    !row?.projectPlanning &&
+    !row?.fleetHygiene &&
+    !row?.stockForecasting &&
+    !row?.aiGovernance
   ) {
     return { enabled: false, reason: "Turn on an AI feature with a provider API key in Administration → AI." };
   }

@@ -106,11 +106,16 @@ function Apps() {
           ) : null}
         </Section>
         {canLink ? (
-          <Section title="Overlap and savings">
+          <Section title="Overlap, savings & AI governance">
             <NavRow
               title="Review overlapping SaaS & savings"
               subtitle="Compare licenses, seats, sign-ins, renewals, and recorded costs"
               onPress={() => router.push(routes.saasSavings())}
+            />
+            <NavRow
+              title="Shadow AI & AI Governance"
+              subtitle="Track discovered AI tools, OAuth risk, and compliance status"
+              onPress={() => router.push(routes.aiGovernance)}
             />
           </Section>
         ) : null}

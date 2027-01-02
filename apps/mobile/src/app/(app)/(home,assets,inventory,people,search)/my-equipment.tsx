@@ -1,12 +1,15 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import {
+  AUDIT_RESPONSE_LABELS,
+  AUDIT_SUBMIT_CHOICES,
   EQUIPMENT_REQUEST_KINDS,
   EQUIPMENT_REQUEST_KIND_LABELS,
   EQUIPMENT_REQUEST_STATUS_LABELS,
   EQUIPMENT_REQUEST_URGENCIES,
   EQUIPMENT_REQUEST_URGENCY_LABELS,
   PROBLEM_REPORT_CHANNEL_LABELS,
+  type AuditResponseStatus,
   type EquipmentRequestKind,
   type EquipmentRequestUrgency,
   type ProblemReportChannel,
@@ -34,10 +37,12 @@ export default function MyEquipmentScreen() {
   const theme = useTheme();
   const { busy, run } = useRun();
   const state = useLive(api.selfService.myEquipment, {});
+  const pendingAudits = useLive(api.auditCampaigns.myPending, {});
 
   const submitRequest = useMutation(api.selfService.submitRequest);
   const cancelRequest = useMutation(api.selfService.cancelRequest);
   const declineReceipt = useMutation(api.receipts.decline);
+  const submitOwnAudit = useMutation(api.auditCampaigns.submitOwn);
   const reportProblem = useAction(api.selfService.reportProblem);
 
   const [requestOpen, setRequestOpen] = useState(false);
@@ -123,6 +128,45 @@ export default function MyEquipmentScreen() {
     <>
       <Stack.Screen options={{ title: "My equipment" }} />
       <FormScreen>
+        {pendingAudits.data && pendingAudits.data.items.length > 0 ? (
+          <Section title="Equipment check-in requested">
+            {pendingAudits.data.items.map((item) => (
+              <NavRow
+                key={item.id}
+                icon="verified"
+                iconColor={theme.warning}
+                title={item.assetName}
+                subtitle={`${item.assetTag} · ${item.campaignName}${item.dueDay ? ` · due ${item.dueDay}` : ""}`}
+                value="Respond"
+                onPress={() =>
+                  Alert.alert(
+                    `${item.assetTag} · ${item.assetName}`,
+                    `Confirm the status of this device for “${item.campaignName}”.`,
+                    [
+                      ...AUDIT_SUBMIT_CHOICES.map((choice) => ({
+                        text: AUDIT_RESPONSE_LABELS[choice],
+                        style: (choice === "missing" || choice === "different_holder" ? "destructive" : "default") as
+                          | "default"
+                          | "destructive",
+                        onPress: () =>
+                          void run(
+                            () =>
+                              submitOwnAudit({
+                                attestationId: item.id,
+                                status: choice as Exclude<AuditResponseStatus, "pending">,
+                              }),
+                            "Couldn't submit check-in",
+                          ),
+                      })),
+                      { text: "Cancel", style: "cancel" },
+                    ],
+                  )
+                }
+              />
+            ))}
+          </Section>
+        ) : null}
+
         {data.handoffs.receipts.length > 0 ? (
           <Section title="Pending handoff receipts">
             {data.handoffs.receipts.map((receipt) => (

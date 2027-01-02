@@ -46,7 +46,10 @@ function buildCapabilities(
   const writeCapabilities: string[] = [];
 
   if (permissions.includes("assets.read")) {
-    capabilities.push("assets", "purchases", "warranties");
+    capabilities.push("assets", "vendors", "purchases", "warranties");
+    if (allLocations) {
+      capabilities.push("self-audits", "AI governance");
+    }
     examples.push("Which warranties expire in the next 90 days?", "How many laptops are at each location?");
     if (allLocations && permissions.includes("reports.read") && hasFeat("reports")) {
       capabilities.push("hardware refresh");
@@ -73,13 +76,20 @@ function buildCapabilities(
     examples.push("Which projects are currently active?");
   }
   if (permissions.includes("inventory.read") && hasFeat("inventory")) {
-    capabilities.push("stock");
+    capabilities.push("stock", "stock forecast");
     examples.push("Which stock items need reordering?");
+  }
+  if (permissions.includes("discovery.read") && hasFeat("discovery")) {
+    capabilities.push("discovery queue");
+  }
+  if (permissions.includes("support.read") && hasFeat("support")) {
+    capabilities.push("support tickets");
   }
 
   if (actionsEnabled) {
     if (permissions.includes("assets.write")) writeCapabilities.push("create and edit assets");
-    if (permissions.includes("assets.assign")) writeCapabilities.push("assign and return assets");
+    if (permissions.includes("assets.assign")) writeCapabilities.push("assign, schedule, and return assets");
+    if (permissions.includes("assets.assign") && hasFeat("loaners")) writeCapabilities.push("reserve loaners");
     if (permissions.includes("inventory.write") && hasFeat("inventory")) writeCapabilities.push("move stock");
     if (permissions.includes("assets.write") && hasFeat("maintenance")) writeCapabilities.push("open and close repairs");
     if (permissions.includes("projects.write") && hasFeat("projects")) writeCapabilities.push("manage projects and tasks");

@@ -1,10 +1,21 @@
 import { api } from "@itam/convex/api";
-import { DISPOSAL_METHOD_LABELS, MAINTENANCE_KIND_LABELS, WIPE_METHOD_LABELS, type DisposalMethod, type MaintenanceKind, type WipeMethod } from "@itam/shared";
+import {
+  DISPOSAL_METHOD_LABELS,
+  MAINTENANCE_KIND_LABELS,
+  RMA_KIND_LABELS,
+  RMA_STATUS_LABELS,
+  WIPE_METHOD_LABELS,
+  type DisposalMethod,
+  type MaintenanceKind,
+  type RmaKind,
+  type RmaStatus,
+  type WipeMethod,
+} from "@itam/shared";
 import { Stack } from "expo-router";
 import { Alert, Linking } from "react-native";
 import { HeaderButton } from "~/components/header";
 import { toolbarIcons } from "~/components/toolbar";
-import { EmptyState, FormScreen, InfoRow, Loading, Message, NavRow, Section } from "~/components/ui";
+import { ActionRow, EmptyState, FormScreen, InfoRow, Loading, Message, NavRow, Section } from "~/components/ui";
 import { useLive } from "~/lib/data";
 import { formatDate, formatDay, formatMoney, whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
@@ -21,15 +32,16 @@ export default function RepairsScreen() {
   const inColumn = Boolean(useListColumn());
   const enabled = has("maintenance");
   const overview = useLive(api.maintenance.overview, enabled && can("assets.read") ? {} : "skip");
+  const rmaOverview = useLive(api.rmas.overview, enabled && can("assets.read") ? { includeClosed: true } : "skip");
 
   if (!enabled) {
     return (
       <>
-        <ScreenOptions options={{ title: "Repairs" }} />
+        <ScreenOptions options={{ title: "Repairs & RMAs" }} />
         <Message
           icon="repair"
-          title="Maintenance is off"
-          message="An admin can turn Maintenance and repairs on in Administration → Features."
+          title="Repairs, RMAs and disposal is off"
+          message="An admin can turn Repairs, RMAs and disposal on in Administration → Features."
         />
       </>
     );
@@ -37,16 +49,32 @@ export default function RepairsScreen() {
 
   const canWrite = can("assets.write");
   const openLogRepair = () => router.push(routes.repairForm());
+  const openStartRma = () => router.push(routes.rmaForm());
+  const openAddMenu = () =>
+    Alert.alert("Repairs & RMAs", undefined, [
+      { text: "Start RMA", onPress: openStartRma },
+      { text: "Log repair or service", onPress: openLogRepair },
+      { text: "Cancel", style: "cancel" },
+    ]);
+
+  const allRmas = [...(rmaOverview.data?.open ?? []), ...(rmaOverview.data?.recentClosed ?? [])];
 
   return (
     <>
       <ScreenOptions
-        options={{ title: "Repairs" }}
-        columnRight={canWrite ? () => <HeaderButton icon="add" label="Log repair" onPress={openLogRepair} /> : undefined}
+        options={{ title: "Repairs & RMAs" }}
+        columnRight={canWrite ? () => <HeaderButton icon="add" label="Add" onPress={openAddMenu} /> : undefined}
       />
       {!inColumn && canWrite ? (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button icon={toolbarIcons.add()} accessibilityLabel="Log repair" onPress={openLogRepair} />
+          <Stack.Toolbar.Menu icon={toolbarIcons.add()} accessibilityLabel="Add repair or RMA">
+            <Stack.Toolbar.MenuAction icon="shippingbox" onPress={openStartRma}>
+              Start RMA
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction icon="wrench.and.screwdriver" onPress={openLogRepair}>
+              Log repair or service
+            </Stack.Toolbar.MenuAction>
+          </Stack.Toolbar.Menu>
         </Stack.Toolbar>
       ) : null}
 
@@ -57,11 +85,40 @@ export default function RepairsScreen() {
       ) : (
         <FormScreen>
           <Section>
+            <InfoRow label="Open RMAs" value={whole(rmaOverview.data?.open.length ?? 0)} />
+            {(rmaOverview.data?.overdueCount ?? 0) > 0 ? (
+              <InfoRow label="Overdue RMAs" value={whole(rmaOverview.data!.overdueCount)} />
+            ) : null}
             <InfoRow label="Open repairs" value={whole(overview.data.records.length)} />
             <InfoRow label="Recorded disposals" value={whole(overview.data.disposals.length)} />
             {overview.data.missingWipeEvidence > 0 ? (
               <InfoRow label="Missing wipe evidence" value={whole(overview.data.missingWipeEvidence)} />
             ) : null}
+          </Section>
+
+          <Section title={`Hardware RMAs (${allRmas.length})`}>
+            {allRmas.length === 0 ? (
+              <EmptyState icon="truck" title="No RMAs yet" message="Track vendor returns, advance replacements, and replacement serials." />
+            ) : null}
+            {allRmas.map((rma) => (
+              <NavRow
+                key={rma.id}
+                icon={rma.overdue ? "warning" : "truck"}
+                iconColor={rma.overdue ? theme.danger : undefined}
+                title={`${rma.assetTag} · ${rma.reason}`}
+                subtitle={[
+                  rma.vendorName,
+                  rma.rmaNumber,
+                  RMA_KIND_LABELS[rma.kind as RmaKind],
+                  rma.expectedReturnDay ? `Due ${formatDay(rma.expectedReturnDay)}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                value={rma.overdue ? "Overdue" : RMA_STATUS_LABELS[rma.status as RmaStatus]}
+                onPress={() => router.push(routes.rma(rma.id))}
+              />
+            ))}
+            {canWrite ? <ActionRow icon="add" label="Start RMA" onPress={openStartRma} /> : null}
           </Section>
 
           <Section title={`Open work (${overview.data.records.length})`}>

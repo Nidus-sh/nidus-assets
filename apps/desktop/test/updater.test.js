@@ -94,6 +94,33 @@ test("verifySignedManifest accepts valid Ed25519 signatures and rejects tampered
   assert.equal(loadedKey.asymmetricKeyType, "ed25519");
 });
 
+test("isWindowsStoreBuild detects Electron windowsStore flag, Store package stamp, and WindowsApps path", () => {
+  assert.equal(updater.isWindowsStoreBuild({ windowsStore: true, platform: "win32", execPath: "C:\\App\\nidus.exe" }, {}), true);
+  assert.equal(
+    updater.isWindowsStoreBuild({ platform: "win32", execPath: "C:\\App\\nidus.exe" }, { nidusDistribution: "microsoft-store" }),
+    true,
+  );
+  assert.equal(
+    updater.isWindowsStoreBuild(
+      { platform: "win32", execPath: "C:\\Program Files\\WindowsApps\\NidusAssets.NidusforIT_2.1.0.0_x64\\app\\nidus-desktop.exe" },
+      {},
+    ),
+    true,
+  );
+  assert.equal(
+    updater.isWindowsStoreBuild({ platform: "win32", execPath: "C:\\Users\\alice\\AppData\\Local\\Programs\\Nidus for IT\\nidus-desktop.exe" }, {}),
+    false,
+  );
+  assert.equal(
+    updater.isWindowsStoreBuild({ platform: "darwin", execPath: "/Applications/Nidus for IT.app/Contents/MacOS/Nidus for IT" }, {}),
+    false,
+  );
+  assert.equal(
+    updater.isWindowsStoreBuild({ platform: "linux", execPath: "/app/bin/nidus-desktop" }, {}),
+    false,
+  );
+});
+
 test("install returns Microsoft Store message when process.windowsStore is true", async () => {
   let fetched = false;
   const descriptor = Object.getOwnPropertyDescriptor(process, "windowsStore");

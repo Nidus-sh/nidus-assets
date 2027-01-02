@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 import AdminScreen from "~/app/(app)/(home,assets,inventory,people,search)/admin/index";
 import ApprovalsScreen from "~/app/(app)/(home,assets,inventory,people,search)/approvals";
 import AssetsScreen from "~/app/(app)/(home,assets,inventory,people,search)/assets";
+import AuditsScreen from "~/app/(app)/(home,assets,inventory,people,search)/audits";
 import CategoriesScreen from "~/app/(app)/(home,assets,inventory,people,search)/categories";
 import ContractsScreen from "~/app/(app)/(home,assets,inventory,people,search)/contracts";
 import DiscoveryScreen from "~/app/(app)/(home,assets,inventory,people,search)/discovery";
@@ -22,6 +23,7 @@ import RepairsScreen from "~/app/(app)/(home,assets,inventory,people,search)/rep
 import SearchScreen from "~/app/(app)/(home,assets,inventory,people,search)/search";
 import SupportScreen from "~/app/(app)/(home,assets,inventory,people,search)/support";
 import VehiclesScreen from "~/app/(app)/(home,assets,inventory,people,search)/vehicles";
+import VendorsScreen from "~/app/(app)/(home,assets,inventory,people,search)/vendors";
 import { useTheme } from "~/lib/theme";
 import { ListColumnProvider, type WideSection } from "~/lib/wide";
 
@@ -30,6 +32,7 @@ const LISTS: Record<string, ComponentType> = {
   search: SearchScreen,
   inbox: InboxScreen,
   assets: AssetsScreen,
+  audits: AuditsScreen,
   inventory: InventoryScreen,
   people: PeopleScreen,
   receipts: ReceiptsScreen,
@@ -42,6 +45,7 @@ const LISTS: Record<string, ComponentType> = {
   projects: ProjectsScreen,
   mileage: MileageScreen,
   vehicles: VehiclesScreen,
+  vendors: VendorsScreen,
   locations: LocationsScreen,
   categories: CategoriesScreen,
   licenses: LicensesScreen,
@@ -73,6 +77,7 @@ const FULL_WIDTH_ROOTS = new Set([
   "my-equipment",
   "ask",
   "counts",
+  "ai-governance",
   "time",
   "reports",
   "exports",
@@ -96,12 +101,15 @@ const SIDEBAR_ROOT_PATHS = new Set([
   "/repairs",
   "/lifecycle",
   "/counts",
+  "/audits",
+  "/ai-governance",
   "/discovery",
   "/support",
   "/projects",
   "/mileage",
   "/vehicles",
   "/time",
+  "/vendors",
   "/locations",
   "/categories",
   "/licenses",
@@ -119,6 +127,7 @@ export const SIDEBAR_ROOT_TITLES: Record<string, string> = {
   "my-equipment": "My equipment",
   ask: "GUS",
   counts: "Count stock",
+  "ai-governance": "AI Governance",
   time: "Time",
   reports: "Reports",
   exports: "Exports",

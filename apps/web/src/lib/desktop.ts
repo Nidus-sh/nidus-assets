@@ -79,6 +79,8 @@ export type DesktopBridge = {
   platform: string;
   arch?: string;
   version: string | null;
+  /** True when running from the Microsoft Store (updates are managed by the Store). */
+  windowsStore?: boolean;
   /** Mac only: Apple Intelligence on this computer. */
   invoiceReader?: {
     status(): Promise<{ available: boolean; reason?: string }>;
@@ -131,6 +133,11 @@ export function desktopArch(arch: string | undefined): "x64" | "arm64" | undefin
   if (arch === "arm64") return "arm64";
   if (arch === "x64") return "x64";
   return undefined;
+}
+
+/** Whether the desktop app should check for and prompt in-app self-updates (never on Microsoft Store builds). */
+export function canPromptDesktopUpdate(bridge: DesktopBridge | null): boolean {
+  return Boolean(bridge && !bridge.windowsStore && bridge.updates && desktopPlatform(bridge.platform));
 }
 
 /** Whether `candidate` (1.14.2) is newer than `current`; missing parts count as 0. */

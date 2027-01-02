@@ -1,20 +1,26 @@
 import {
   DEFAULT_LABEL_SIZE_ID,
+  EXTENDED_LABEL_SIZE_IDS,
+  EXTENDED_LABEL_SIZES,
   LABEL_COPIES_MAX,
-  LABEL_SIZE_IDS,
-  LABEL_SIZES,
-  buildLabelSheet,
+  buildCustomLabelSheet,
+  buildZplLabels,
+  extendedLabelCounts,
+  isDefaultMinimalTemplate,
+  isExtendedLabelSizeId,
   isLabelSizeId,
   labelPageInches,
   labelsPerPage,
   isPairedLabelSize,
-  labelSheetCounts,
   type DymoPrinter,
   type DymoTwinTurboRoll,
-  type LabelContent,
+  type ExtendedLabelSizeId,
   type LabelSizeId,
+  type RichLabelContent,
 } from "@itam/shared";
-import { PrinterIcon, RefreshCw } from "lucide-react";
+import { api } from "@itam/convex/api";
+import { useQuery } from "convex/react";
+import { Download, PrinterIcon, RefreshCw } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { OptionSelect } from "~/components/option-select";
@@ -34,17 +40,17 @@ import { findDymoService, listDymoPrinters, printWithDymo, type DymoService } fr
 
 const SIZE_KEY = "itam.labelSize.v1";
 
-const SIZE_OPTIONS = LABEL_SIZE_IDS.map((id) => ({
+const SIZE_OPTIONS = EXTENDED_LABEL_SIZE_IDS.map((id) => ({
   value: id,
-  label: `${LABEL_SIZES[id].name} — ${LABEL_SIZES[id].nominal}`,
+  label: `${EXTENDED_LABEL_SIZES[id].name} — ${EXTENDED_LABEL_SIZES[id].nominal}`,
 }));
 
-function readStoredSize(): LabelSizeId {
+function readStoredSize(fallback: ExtendedLabelSizeId = DEFAULT_LABEL_SIZE_ID): ExtendedLabelSizeId {
   try {
     const stored = window.localStorage.getItem(SIZE_KEY);
-    return isLabelSizeId(stored) ? stored : DEFAULT_LABEL_SIZE_ID;
+    return isExtendedLabelSizeId(stored) ? stored : fallback;
   } catch {
-    return DEFAULT_LABEL_SIZE_ID;
+    return fallback;
   }
 }
 
@@ -95,31 +101,38 @@ export function LabelPreview({
   label,
   sizeId,
   copies,
+  template,
+  companyName,
 }: {
-  label: LabelContent;
-  sizeId: LabelSizeId;
+  label: RichLabelContent;
+  sizeId: ExtendedLabelSizeId;
   copies: number;
+  template?: Parameters<typeof buildCustomLabelSheet>[0]["template"];
+  companyName?: string;
 }) {
-  const across = labelsPerPage(sizeId);
-  const paired = isPairedLabelSize(sizeId);
+  const dymoSize = isLabelSizeId(sizeId);
+  const across = dymoSize ? labelsPerPage(sizeId) : 1;
+  const paired = dymoSize ? isPairedLabelSize(sizeId) : false;
+  const size = EXTENDED_LABEL_SIZES[sizeId];
   const html = useMemo(() => {
-    const sheet = buildLabelSheet({
+    const sheet = buildCustomLabelSheet({
       labels: [label],
-      sizeId,
+      sizeId: size.sheet ? "zebra_225x125" : sizeId,
       copies: paired ? 1 : Math.min(across, Math.max(1, copies || 1)),
+      template,
+      companyName,
       title: "Label preview",
     });
     return sheet.ok ? sheet.html : null;
-  }, [label, sizeId, copies, across, paired]);
+  }, [label, sizeId, size.sheet, copies, across, paired, template, companyName]);
   if (!html) return null;
-  const page = labelPageInches(sizeId);
+  const page = dymoSize ? labelPageInches(sizeId) : size.sheet ? { widthIn: 2.25, heightIn: 1.25 } : { widthIn: size.widthIn, heightIn: size.heightIn };
   const pageW = page.widthIn * PREVIEW_PX_PER_IN;
   const pageH = page.heightIn * PREVIEW_PX_PER_IN;
   const rotated = across > 1;
   const shownW = rotated ? pageH : pageW;
   const shownH = rotated ? pageW : pageH;
   const scale = Math.min(PREVIEW_MAX_PX / shownW, 3);
-  const size = LABEL_SIZES[sizeId];
   return (
     <figure className="flex flex-col items-center gap-2" data-testid="label-preview" data-size={sizeId}>
       <div
@@ -143,12 +156,14 @@ export function LabelPreview({
         />
       </div>
       <figcaption className="text-center text-xs text-muted-foreground">
-        {size.id} · {size.nominal}
-        {paired
-          ? " · QR label + name label, shown as peeled"
-          : rotated
-            ? ` · ${across} labels across the roll, shown as peeled`
-            : ""}
+        {size.name} · {size.nominal}
+        {size.sheet
+          ? ` · ${size.sheet.cols * size.sheet.rows} labels per Letter sheet`
+          : paired
+            ? " · QR label + name label, shown as peeled"
+            : rotated
+              ? ` · ${across} labels across the roll, shown as peeled`
+              : ""}
       </figcaption>
     </figure>
   );
@@ -251,12 +266,13 @@ export function PrintLabelButton({
   label = "Print label",
   disabled,
 }: {
-  labels: LabelContent[];
+  labels: RichLabelContent[];
   label?: string;
   disabled?: boolean;
 }) {
+  const companyTemplate = useQuery(api.labelSettings.get, {});
   const [open, setOpen] = useState(false);
-  const [sizeId, setSizeId] = useState<LabelSizeId>(DEFAULT_LABEL_SIZE_ID);
+  const [sizeId, setSizeId] = useState<ExtendedLabelSizeId>(DEFAULT_LABEL_SIZE_ID);
   const [copies, setCopies] = useState("1");
   const [direct, setDirect] = useState<DirectState>({ status: "off" });
   const [choice, setChoice] = useState<PrinterChoice>({ printer: BROWSER_PRINT, roll: "Auto" });
@@ -267,8 +283,11 @@ export function PrintLabelButton({
   const rollFieldId = useId();
 
   useEffect(() => {
-    setSizeId(readStoredSize());
-  }, []);
+    setSizeId(readStoredSize(companyTemplate?.defaultSizeId ?? DEFAULT_LABEL_SIZE_ID));
+  }, [companyTemplate?.defaultSizeId]);
+
+  const dymoSize = isLabelSizeId(sizeId);
+  const supportsDirectDymo = dymoSize && isDefaultMinimalTemplate(companyTemplate);
 
   function findPrinters(refresh = false) {
     setDirect({ status: "finding" });
@@ -288,11 +307,13 @@ export function PrintLabelButton({
   const printers = direct.status === "ready" ? direct.printers : null;
   // Switch to the printer remembered for this size whenever the size or the printer list changes.
   useEffect(() => {
-    if (printers) setChoice(choiceFor(sizeId, printers));
+    if (printers && isLabelSizeId(sizeId)) setChoice(choiceFor(sizeId, printers));
   }, [sizeId, printers]);
 
   const selectedPrinter =
-    printers && choice.printer !== BROWSER_PRINT ? printers.find((p) => p.name === choice.printer) ?? null : null;
+    supportsDirectDymo && printers && choice.printer !== BROWSER_PRINT
+      ? printers.find((p) => p.name === choice.printer) ?? null
+      : null;
 
   function rememberSize() {
     try {
@@ -303,6 +324,7 @@ export function PrintLabelButton({
   }
 
   async function printDirect(service: DymoService, printer: DymoPrinter) {
+    if (!isLabelSizeId(sizeId)) return;
     setPrinting(true);
     try {
       const result = await printWithDymo(service, {
@@ -328,15 +350,40 @@ export function PrintLabelButton({
     }
   }
 
-  function print() {
-    if (direct.status === "ready" && selectedPrinter) {
-      void printDirect(direct.service, selectedPrinter);
-      return;
-    }
-    const sheet = buildLabelSheet({
+  function downloadZpl() {
+    const out = buildZplLabels({
       labels,
       sizeId,
       copies: Number(copies),
+      template: companyTemplate,
+      companyName: companyTemplate?.companyName,
+    });
+    if (!out.ok) {
+      toast.error(out.error);
+      return;
+    }
+    const blob = new Blob([out.zpl], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = labels.length === 1 ? `${labels[0]!.payload}.zpl` : `nidus-labels-${labels.length}.zpl`;
+    a.click();
+    URL.revokeObjectURL(url);
+    rememberSize();
+    toast.success(`Downloaded ZPL file for ${out.count} ${out.count === 1 ? "label" : "labels"}.`);
+  }
+
+  function print() {
+    if (supportsDirectDymo && direct.status === "ready" && selectedPrinter) {
+      void printDirect(direct.service, selectedPrinter);
+      return;
+    }
+    const sheet = buildCustomLabelSheet({
+      labels,
+      sizeId,
+      copies: Number(copies),
+      template: companyTemplate,
+      companyName: companyTemplate?.companyName,
       title: labels.length === 1 ? labels[0].payload : `${labels.length} labels`,
     });
     if (!sheet.ok) {
@@ -347,16 +394,16 @@ export function PrintLabelButton({
       toast.warning(`Skipped ${sheet.rejected.length} label(s) with unsupported characters.`);
     }
     rememberSize();
-    if (printers) rememberPrinterChoice(sizeId, { printer: BROWSER_PRINT, roll: choice.roll });
+    if (printers && isLabelSizeId(sizeId)) rememberPrinterChoice(sizeId, { printer: BROWSER_PRINT, roll: choice.roll });
     printHtml(sheet.html);
     setOpen(false);
   }
 
-  const size = LABEL_SIZES[sizeId];
-  const across = labelsPerPage(sizeId);
-  const paired = isPairedLabelSize(sizeId);
-  const page = labelPageInches(sizeId);
-  const counts = labelSheetCounts(sizeId, labels.length, Number(copies));
+  const size = EXTENDED_LABEL_SIZES[sizeId];
+  const across = dymoSize ? labelsPerPage(sizeId) : 1;
+  const paired = dymoSize ? isPairedLabelSize(sizeId) : false;
+  const page = dymoSize ? labelPageInches(sizeId) : { widthIn: size.widthIn, heightIn: size.heightIn };
+  const counts = extendedLabelCounts(sizeId, labels.length, Number(copies));
   const printerOptions = printers
     ? [
         ...printers.map((p) => ({ value: p.name, label: p.isConnected ? p.name : `${p.name} (not connected)` })),
@@ -387,14 +434,22 @@ export function PrintLabelButton({
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
-          {labels[0] ? <LabelPreview label={labels[0]} sizeId={sizeId} copies={Number(copies)} /> : null}
+          {labels[0] ? (
+            <LabelPreview
+              label={labels[0]}
+              sizeId={sizeId}
+              copies={Number(copies)}
+              template={companyTemplate}
+              companyName={companyTemplate?.companyName}
+            />
+          ) : null}
           <Field>
-            <FieldLabel htmlFor={sizeFieldId}>Label size</FieldLabel>
+            <FieldLabel htmlFor={sizeFieldId}>Label size & printer stock</FieldLabel>
             <OptionSelect
               id={sizeFieldId}
               value={sizeId}
               onValueChange={(value) => {
-                if (isLabelSizeId(value)) setSizeId(value);
+                if (isExtendedLabelSizeId(value)) setSizeId(value);
               }}
               options={SIZE_OPTIONS}
             />
@@ -478,6 +533,12 @@ export function PrintLabelButton({
           </Field>
         </div>
         <DialogFooter>
+          {size.supportsZpl || size.brand === "zebra" ? (
+            <Button type="button" variant="outline" onClick={downloadZpl}>
+              <Download />
+              Download ZPL
+            </Button>
+          ) : null}
           <Button type="button" onClick={print} disabled={printing || direct.status === "finding"}>
             <PrinterIcon />
             {printing ? "Printing…" : "Print"}
