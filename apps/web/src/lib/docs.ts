@@ -411,6 +411,18 @@ export const DOC_PAGES: readonly DocPage[] = [
         ],
       },
       {
+        id: "bulk-saved-views",
+        heading: "Filters, saved views, and bulk actions",
+        blocks: [
+          p(
+            "Filter the **Assets** list by status, ownership, condition, category, location (including sub-locations), vendor (matching aliases), warranty status, and assignment. Save any combination as a personal **Saved view**, or share it with the whole company if you are an admin or company-wide editor.",
+          ),
+          p(
+            "Select up to 100 assets at once to edit status, condition, location, category, cost center, or vendor in bulk, print a multi-label batch, launch a targeted self-audit campaign, or bulk archive. Assigned, loaned, or in-repair assets are safely skipped when an action would break custody or maintenance rules.",
+          ),
+        ],
+      },
+      {
         id: "archive",
         heading: "Archive and delete",
         blocks: [
@@ -649,6 +661,18 @@ export const DOC_PAGES: readonly DocPage[] = [
           note("Everyone who can view stock gets one low-stock summary in their inbox each day."),
         ],
       },
+      {
+        id: "demand-forecast",
+        heading: "Demand forecasting and replenishment POs",
+        blocks: [
+          p(
+            "Open **Inventory → Demand forecast** (web or mobile) to review deterministic 30-, 90-, and 180-day burn velocity, historical PO lead times, incoming PO quantities, upcoming onboarding kit demand, days of cover, and projected stockout dates.",
+          ),
+          p(
+            "Apply suggested reorder points with one click or select SKUs to draft a replenishment purchase order pre-filled with suggested quantities and vendors. An admin can optionally enable **Stock demand forecasting (AI)** under **Administration → AI** for plain-English burn-spike and dead-stock insights (zero PII is shared).",
+          ),
+        ],
+      },
     ],
   },
   {
@@ -679,24 +703,16 @@ export const DOC_PAGES: readonly DocPage[] = [
       },
       {
         id: "print",
-        heading: "Printing DYMO labels",
+        heading: "Printing labels (DYMO, Zebra, Brother, and Avery)",
         blocks: [
           p(
-            "Choose **Print label** on an asset, stock item, or location. Pick the label size and the number of copies. Labels show the QR code and the name only.",
+            "Choose **Print label** on an asset, stock item, or location—or select multiple assets for batch printing. Nidus supports DYMO LabelWriter rolls (`30334`, `30336`, `30252`, `30347`, `30333`), Zebra thermal stocks (`2×1`, `2.25×1.25`, `4×2` with **Download ZPL** for direct ZPL-II printing), Brother QL (`DK-1201`, `DK-1209`), and Avery Letter sheets (`5160` 30-up and `5163` 10-up).",
           ),
-          {
-            kind: "table",
-            head: ["DYMO stock", "Size"],
-            rows: [
-              ["30334 (default)", "2-1/4\" × 1-1/4\""],
-              ["30336", "1\" × 2-1/8\""],
-              ["30252", "1-1/8\" × 3-1/2\""],
-              ["30347", "1\" × 1-1/2\""],
-              ["30333", "1/2\" × 1\", two labels per item: QR, then name"],
-            ],
-          },
           p(
-            "If **DYMO Connect** is running on your computer, Nidus can print straight to the LabelWriter. Otherwise the browser's print dialog opens. In that dialog, pick the DYMO printer and matching paper size, set margins to **None** and scale to **100%**, and turn off fit to page.",
+            "Admins can customize the default stock, barcode format (**QR code**, **Code 128**, or **both**), printed fields (company name, tag, name, model, serial), and return-if-found footer under **Administration → Templates**.",
+          ),
+          p(
+            "If **DYMO Connect** is running on your computer, Nidus can print straight to a LabelWriter. Otherwise the browser print dialog opens (set margins to **None** and scale to **100%**), or download `.zpl` for Zebra printers.",
           ),
         ],
       },
@@ -728,6 +744,18 @@ export const DOC_PAGES: readonly DocPage[] = [
         blocks: [
           p(
             "Differences between expected and counted, unknown codes, and transfer mismatches appear as discrepancies. For a stock difference, **Adjust** sets on-hand to the counted number (it is refused if on-hand changed since the count). **Dismiss** closes it with no change. You can add photos to count lines after syncing.",
+          ),
+        ],
+      },
+      {
+        id: "self-audits",
+        heading: "Employee self-audit campaigns",
+        blocks: [
+          p(
+            "Open **Self-audits** to ask assigned holders to verify they still have their equipment—for a whole company, a location, a category, or a selected list of assets. Employees can confirm or flag missing, damaged, returned, or transferred items either from **My equipment** or from a one-time no-login email link.",
+          ),
+          p(
+            "Confirmations stamp each asset's last-audited timestamp. Flagged items automatically open a `self_audit` discrepancy and notify IT asset editors, and overdue campaigns trigger the `audit_overdue` alert rule.",
           ),
         ],
       },
@@ -785,6 +813,45 @@ export const DOC_PAGES: readonly DocPage[] = [
           ),
           p(
             "Make your own with **New template**, or open a category and choose **Save as template**. Built-in templates can be copied and edited with **Copy and edit**. **Download** saves a template as a file, and **Import file** adds one, so you can reuse a setup in another company.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "vendors",
+    group: "everyday",
+    title: "Vendors",
+    summary:
+      "Keep manufacturers, resellers, software providers, repair depots, and recyclers in one directory with contacts, RMA policies, aliases, and spend roll-ups.",
+    sections: [
+      {
+        id: "directory",
+        heading: "Vendor directory",
+        blocks: [
+          p(
+            "**Vendors** keeps every hardware maker, reseller, software vendor, repair depot, carrier, and recycler in one place. Store account numbers, payment terms, rep and support contacts, support portals, and RMA portal instructions.",
+          ),
+          p(
+            "Anyone with asset or stock read access can view vendors. People who can edit assets or stock across all locations can add, edit, archive, and import vendors.",
+          ),
+        ],
+      },
+      {
+        id: "aliases-and-import",
+        heading: "Importing existing names and aliases",
+        blocks: [
+          p(
+            "Already have vendor names typed across assets, purchase orders, invoices, contracts, licenses, repairs, or disposals? Choose **Import from records** on **Vendors** to turn those names into vendor records in one step, or attach variants (such as **Dell depot** or **Dell Inc.**) as **Alternate names (aliases)** on an existing vendor so older records roll up cleanly.",
+          ),
+        ],
+      },
+      {
+        id: "spend-and-records",
+        heading: "Spend summary and linked records",
+        blocks: [
+          p(
+            "Open any vendor to see its linked assets, RMAs, purchase orders, invoices, contracts, software licenses, repairs, and disposals. Spend totals stay separated by currency without converting currencies, and each tab follows your enabled modules and location scope.",
           ),
         ],
       },
@@ -939,6 +1006,18 @@ export const DOC_PAGES: readonly DocPage[] = [
           ),
           p(
             "With **Software licenses** turned on, choose **Overlap & savings** to compare linked apps, assigned seats, sign-in evidence, renewal dates, and license costs (see [Overlapping SaaS and savings](/doc/licenses#saas-savings)).",
+          ),
+        ],
+      },
+      {
+        id: "ai-governance",
+        heading: "Shadow AI discovery and AI Governance Register",
+        blocks: [
+          p(
+            "Open **AI Governance** to scan synced Microsoft Entra SaaS apps for known GenAI, coding, meeting, and automation tools or register AI tools manually. Nidus scores OAuth permission risks deterministically (flagging tenant-wide `Mail`, `Files`, and `Directory` scopes without a verified DPA) and tracks approval status, allowed data classification, DPA, and zero-data-retention status.",
+          ),
+          p(
+            "Export the full register to CSV for SOC 2, ISO 27001, or EU AI Act audits. An admin can optionally enable **Shadow AI & OAuth scope risk review (AI)** under **Administration → AI** for plain-English risk summaries and overlap notes (no employee names or emails are sent).",
           ),
         ],
       },
@@ -1209,16 +1288,28 @@ export const DOC_PAGES: readonly DocPage[] = [
   {
     slug: "repairs-disposal",
     group: "data",
-    title: "Repairs and disposal",
+    title: "Repairs, RMAs, and disposal",
     summary:
-      "Keep each asset's repair and maintenance history, and record how it left the company with data-wipe and e-waste certificates.",
+      "Track hardware RMAs from request through replacement serial swap, keep each asset's repair history, and record disposals with wipe certificates.",
     sections: [
+      {
+        id: "rmas",
+        heading: "Hardware RMAs",
+        blocks: [
+          p(
+            "An admin turns on **Repairs, RMAs and disposal** in **Administration → Features**. Choose **Start RMA** on **Repairs & RMAs**, on an asset's **Repairs** tab, or on a [vendor's](/doc/vendors) page to track a warranty repair, advance replacement, depot repair, refund, or credit.",
+          ),
+          p(
+            "Each RMA moves through **Requested → Approved → Shipped to vendor → At vendor → Return shipped → Closed** with outbound and return carrier tracking, expected return dates (overdue RMAs are flagged automatically), covering contract links, and vendor RMA portal instructions. When a vendor swaps the unit, enter the replacement serial on close and tick **Update the asset's primary serial number**—Nidus makes the replacement serial primary and keeps the original serial searchable in history.",
+          ),
+        ],
+      },
       {
         id: "repairs",
         heading: "Repairs and maintenance",
         blocks: [
           p(
-            "An admin turns on **Repairs and disposal** in **Administration → Features**. On an asset's **Repairs** tab, people who can edit assets choose **Log repair or service** with the vendor and case number. If nobody holds the asset, you can mark it **In repair** until the record is closed; closing it puts back the status it had. **Repairs** in the menu lists everything still open.",
+            "On an asset's **Repairs** tab or on **Repairs & RMAs**, people who can edit assets choose **Log repair or service** with the vendor and case number. If nobody holds the asset, you can mark it **In repair** until the record is closed; closing it puts back the status it had.",
           ),
         ],
       },
@@ -1232,7 +1323,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "For a buyout or resale (**Resold**), pick a company person (including the last holder, even if they left) or enter an outside buyer, record the sale price and date, and tick the wipe confirmation box when the device was wiped. With **Staff receipts** on, you can create a signed [sale receipt](/doc/receipts) right away or later from the disposal record. You can also enter a personal email override for a departing employee, or have the buyer sign on your device.",
           ),
-          p("The **Repairs** page lists disposals, buyers, proceeds, sale receipts, and counts disposals that claim a wipe but have no certificate number or file, so audit gaps stand out."),
+          p("The **Repairs & RMAs** page lists open RMAs, open repairs, disposals, buyers, proceeds, sale receipts, and counts disposals that claim a wipe but have no certificate number or file, so audit gaps stand out."),
         ],
       },
     ],
@@ -1372,6 +1463,18 @@ export const DOC_PAGES: readonly DocPage[] = [
             "**Currencies, fiscal periods, and comparability:** every monetary total is reported separately by currency without conversion, calendar months are distinguished from fiscal-year budget periods (including partial months), empty months and missing costs are disclosed explicitly, and month-over-month deltas appear only when both periods are complete, active, in the same fiscal year, and free of missing-cost gaps.",
             "**Section-linked claims and owner review:** every AI highlight links directly to its report section (Spending, Inventory changes, Budget variances, or Upcoming risks). Only the report owner or an admin can edit the draft and click **Mark reviewed & ready to share** before exporting as Markdown or PDF; exports carry a draft notice until reviewed.",
             "**Provider failure resilience:** if the AI provider fails or is retried later, deterministic report totals and any manual edits already saved by the report owner stay intact and are never overwritten.",
+          ),
+        ],
+      },
+      {
+        id: "fleet-hygiene",
+        heading: "Fleet hygiene and ghost-asset detective",
+        blocks: [
+          p(
+            "Open **Reports → Fleet hygiene** (web or mobile) to run a deterministic reconciliation across active assets, MDM discovery, custody assignments, open repairs, pending acknowledgments, serial numbers, and vendors. Nidus computes a 0–100 hygiene score and surfaces suspected ghost assets, MDM-vs-custody mismatches, duplicate serials, stale repairs, unlinked vendors, and missing financial data.",
+          ),
+          p(
+            "From the findings list, link unlinked vendor variants in one click, launch a targeted self-audit campaign for suspected ghost assets, and track resolved or dismissed items. An admin can optionally turn on **Fleet hygiene & ghost-asset prioritization (AI)** under **Administration → AI** to prioritize remediation steps and suggest vendor/model normalizations without sending employee names, emails, or serial numbers.",
           ),
         ],
       },

@@ -95,6 +95,9 @@ function ReportsPage() {
             {!scoped ? (
               <>
                 <Button variant="outline" asChild>
+                  <Link to="/reports/hygiene">Fleet hygiene</Link>
+                </Button>
+                <Button variant="outline" asChild>
                   <Link to="/reports/monthly">Monthly summary</Link>
                 </Button>
                 <Button variant="outline" asChild>

@@ -68,6 +68,7 @@ export default function InventoryScreen() {
             {can("inventory.write") || can("assets.assign") ? (
               <NavRow icon="boxFill" title="Kits" subtitle="Reusable equipment & stock bundles" onPress={() => router.push("/kits")} />
             ) : null}
+            <NavRow icon="chart" title="Demand forecast" subtitle="Burn velocity, stockout ETAs & replenishment POs" onPress={() => router.push(routes.stockForecast)} />
             <Switch label="Low stock only" value={lowOnly} onValueChange={setLowOnly} />
           </Section>
           <Section>

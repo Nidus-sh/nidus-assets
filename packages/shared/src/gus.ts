@@ -40,6 +40,13 @@ export const GUS_READ_TOOL_NAMES = [
   "search_contracts",
   "list_loaners",
   "list_refresh_forecast",
+  "list_vendors",
+  "search_purchase_orders",
+  "list_discovery_queue",
+  "search_tickets",
+  "list_audit_campaigns",
+  "list_ai_tools",
+  "stock_forecast_summary",
 ] as const;
 
 export const GUS_WRITE_TOOL_NAMES = [
@@ -59,6 +66,8 @@ export const GUS_WRITE_TOOL_NAMES = [
   "update_contract",
   "create_license",
   "update_license",
+  "schedule_checkout",
+  "reserve_loaner",
 ] as const;
 
 export const GUS_CLARIFY_TOOL_NAME = "ask_clarification" as const;
@@ -386,6 +395,118 @@ export const GUS_TOOLS: readonly GusToolDef[] = [
       properties: {
         dueAfter: { type: "string", description: "Inclusive YYYY-MM-DD lower bound." },
         dueBefore: { type: "string", description: "Inclusive YYYY-MM-DD upper bound." },
+        query: { type: "string" },
+        limit: { type: "integer" },
+      },
+    },
+  },
+  {
+    name: "list_vendors",
+    kind: "read",
+    title: "Search vendors",
+    description: "Search company vendors (hardware OEMs, resellers, software, repair depots) with support and RMA contacts.",
+    permissions: ["assets.read"],
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Fuzzy match on vendor name, alias, or kind." },
+        limit: { type: "integer" },
+      },
+    },
+  },
+  {
+    name: "search_purchase_orders",
+    kind: "read",
+    title: "Search purchase orders",
+    description: "Search hardware and stock purchase orders by PO number, vendor, cost center, or status.",
+    permissions: ["assets.write"],
+    feature: "invoices",
+    requiresAllLocations: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "PO number, vendor, or cost center." },
+        status: { type: "string", enum: ["ordered", "partial", "received", "cancelled"] },
+        limit: { type: "integer" },
+      },
+    },
+  },
+  {
+    name: "list_discovery_queue",
+    kind: "read",
+    title: "List discovery candidates",
+    description: "List pending, conflicting, or recently discovered MDM/LAN devices waiting for IT review.",
+    permissions: ["discovery.read"],
+    feature: "discovery",
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["pending", "conflict", "approved", "ignored"] },
+        query: { type: "string", description: "Device name, serial, model, IP, or source." },
+        limit: { type: "integer" },
+      },
+    },
+  },
+  {
+    name: "search_tickets",
+    kind: "read",
+    title: "Search support tickets",
+    description: "Search synced support tickets (Freshdesk, HaloPSA, ConnectWise, Autotask, Zendesk, JSM) by subject, provider, or classification.",
+    permissions: ["support.read"],
+    feature: "support",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string" },
+        classification: { type: "string", enum: ["unclassified", "hardware", "software", "access", "request", "duplicate", "not_asset"] },
+        limit: { type: "integer" },
+      },
+    },
+  },
+  {
+    name: "list_audit_campaigns",
+    kind: "read",
+    title: "List self-audit campaigns",
+    description: "List employee self-audit / asset attestation campaigns with completion rates, due dates, and open issues.",
+    permissions: ["assets.read"],
+    requiresAllLocations: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["open", "closed", "cancelled"] },
+        limit: { type: "integer" },
+      },
+    },
+  },
+  {
+    name: "list_ai_tools",
+    kind: "read",
+    title: "List AI Governance Register",
+    description: "List discovered and registered AI tools with approval status, risk level, DPA verification, and user counts.",
+    permissions: ["assets.read"],
+    requiresAllLocations: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        approvalStatus: { type: "string", enum: ["under_review", "approved", "restricted", "prohibited"] },
+        riskLevel: { type: "string", enum: ["low", "medium", "high", "critical"] },
+        query: { type: "string" },
+        limit: { type: "integer" },
+      },
+    },
+  },
+  {
+    name: "stock_forecast_summary",
+    kind: "read",
+    title: "Stock demand forecast",
+    description: "Get deterministic stock burn velocity, days of cover, upcoming stockouts, and suggested reorder quantities.",
+    permissions: ["inventory.read"],
+    feature: "inventory",
+    requiresAllLocations: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        risk: { type: "string", enum: ["stockout_now", "critical", "soon", "dead_stock", "healthy"] },
         query: { type: "string" },
         limit: { type: "integer" },
       },
@@ -763,6 +884,45 @@ export const GUS_TOOLS: readonly GusToolDef[] = [
         renewalDay: { type: "string", description: "YYYY-MM-DD" },
         autoRenews: { type: "boolean" },
         notes: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "schedule_checkout",
+    kind: "write",
+    title: "Schedule future checkout",
+    description: "Propose scheduling an unheld in-stock asset for automatic handover on a future YYYY-MM-DD date (requires user approval).",
+    permissions: ["assets.assign"],
+    inputSchema: {
+      type: "object",
+      required: ["scheduledDay"],
+      properties: {
+        assetTag: { type: "string" },
+        assetId: { type: "string" },
+        assignee: { type: "string", description: "Person's name or email." },
+        assigneeLocation: { type: "string", description: "Shared location name if assigning to a room/place." },
+        scheduledDay: { type: "string", description: "Future YYYY-MM-DD handover date." },
+        notes: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "reserve_loaner",
+    kind: "write",
+    title: "Reserve loaner device",
+    description: "Propose reserving a loaner-pool asset for a date/time window (requires user approval).",
+    permissions: ["assets.assign"],
+    feature: "loaners",
+    inputSchema: {
+      type: "object",
+      required: ["startDay", "endDay"],
+      properties: {
+        assetTag: { type: "string" },
+        assetId: { type: "string" },
+        borrower: { type: "string", description: "Borrower name or email (defaults to signed-in user)." },
+        startDay: { type: "string", description: "Start date YYYY-MM-DD." },
+        endDay: { type: "string", description: "Return date YYYY-MM-DD." },
+        purpose: { type: "string" },
       },
     },
   },

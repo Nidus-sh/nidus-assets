@@ -11,6 +11,7 @@ import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
+import { VendorInput } from "~/components/vendor-picker";
 
 export type ContractDraft = {
   name: string;
@@ -111,7 +112,7 @@ export function ContractForm({
         </Field>
         <Field>
           <FieldLabel htmlFor="contract-vendor">Vendor</FieldLabel>
-          <Input id="contract-vendor" value={draft.vendor} onChange={(event) => set("vendor", event.target.value)} />
+          <VendorInput id="contract-vendor" value={draft.vendor} onChange={(val) => set("vendor", val)} />
         </Field>
         <Field>
           <FieldLabel htmlFor="contract-kind">Type</FieldLabel>

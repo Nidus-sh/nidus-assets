@@ -55,6 +55,7 @@ export const ALERT_RULE_KEYS = [
   "low_stock",
   "renewals_due",
   "loans_overdue",
+  "audit_overdue",
 ] as const;
 export type AlertRuleKey = (typeof ALERT_RULE_KEYS)[number];
 
@@ -160,6 +161,16 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
     slack: false,
     push: false,
   },
+  {
+    key: "audit_overdue",
+    label: "Self-audits overdue",
+    description: "Daily summary when an open employee self-audit campaign has passed its due date with pending responses.",
+    severity: "info",
+    email: true,
+    teams: false,
+    slack: false,
+    push: false,
+  },
 ];
 
 /**
@@ -217,6 +228,7 @@ export const ALERT_RULE_AUDIENCE: Partial<Record<AlertRuleKey, Permission>> = {
   low_stock: "inventory.read",
   renewals_due: "assets.write",
   loans_overdue: "assets.assign",
+  audit_overdue: "assets.write",
 };
 
 /** Rules a person can mute for themselves. */

@@ -25,6 +25,7 @@ export type AssetDeleteCounts = {
   licenseSeats: number;
   contractLinks: number;
   maintenance: number;
+  rmas: number;
   disposals: number;
   loans: number;
   loanerEntries: number;
@@ -84,6 +85,7 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
     licenseSeats: 0,
     contractLinks: 0,
     maintenance: 0,
+    rmas: 0,
     disposals: 0,
     loans: 0,
     loanerEntries: 0,
@@ -158,6 +160,9 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
   );
   const maintenance = await capped(
     ctx.db.query("maintenanceRecords").withIndex("by_asset", (q) => q.eq("assetId", asset._id)).take(ASSET_DELETE_ROW_CAP + 1),
+  );
+  const rmas = await capped(
+    ctx.db.query("rmaClaims").withIndex("by_asset", (q) => q.eq("assetId", asset._id)).take(ASSET_DELETE_ROW_CAP + 1),
   );
   const disposals = await capped(
     ctx.db.query("assetDisposals").withIndex("by_asset", (q) => q.eq("assetId", asset._id)).take(ASSET_DELETE_ROW_CAP + 1),
@@ -246,6 +251,10 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
   for (const record of mine(maintenance)) {
     await ctx.db.delete(record._id);
     counts.maintenance += 1;
+  }
+  for (const rma of mine(rmas)) {
+    await ctx.db.delete(rma._id);
+    counts.rmas += 1;
   }
   for (const disposal of mine(disposals)) {
     if (disposal.certificateFileKey) {

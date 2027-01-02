@@ -208,7 +208,7 @@ test("sidebar sections omit Administration and Inbox while search flags expose b
   assert.ok(!sections.some((section) => section.items.some((item) => item.to === "/inbox")));
   assert.deepEqual(
     sections.find((section) => section.key === "catalog")?.items.map((item) => item.to),
-    ["/assets", "/invoices", "/categories", "/locations", "/inventory"],
+    ["/assets", "/invoices", "/vendors", "/categories", "/locations", "/inventory"],
   );
 
   const forSearch = navSections(all, { includeAdmin: true, includeInbox: true });

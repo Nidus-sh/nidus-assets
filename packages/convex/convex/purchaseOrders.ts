@@ -21,6 +21,7 @@ import { mutation } from "./lib/costMutations";
 import { itamError } from "./lib/errors";
 import { requireFeature } from "./lib/features";
 import { assertUnscoped, denialFor } from "./lib/locationScope";
+import { resolveVendorRef } from "./lib/vendorMatch";
 import { applyStockMovement } from "./stock";
 import { customFieldValue, purchaseLine, purchaseStatus } from "./validators";
 
@@ -32,6 +33,7 @@ const summary = v.object({
   id: orderId,
   number: v.string(),
   vendor: v.string(),
+  vendorId: v.optional(v.id("vendors")),
   expectedDay: v.string(),
   costCenter: v.string(),
   currency: v.string(),
@@ -58,8 +60,8 @@ async function load(ctx: Reader, access: Buyer, id: Id<"purchaseOrders">) {
   return row;
 }
 function describe(row: Order) {
-  const { _id: id, number, vendor, costCenter, expectedDay, currency, totalMinor, status, revision, invoiceId } = row;
-  return { id, number, vendor, costCenter, expectedDay, currency, totalMinor, status, revision, invoiceId };
+  const { _id: id, number, vendor, vendorId, costCenter, expectedDay, currency, totalMinor, status, revision, invoiceId } = row;
+  return { id, number, vendor, ...(vendorId ? { vendorId } : {}), costCenter, expectedDay, currency, totalMinor, status, revision, invoiceId };
 }
 function byNumber(ctx: Reader, tenantId: Id<"tenants">, number: string) {
   return ctx.db
@@ -184,6 +186,7 @@ export const create = mutation({
   args: {
     number: v.string(),
     vendor: v.string(),
+    vendorId: v.optional(v.id("vendors")),
     expectedDay: v.string(),
     costCenter: v.string(),
     currency: v.string(),
@@ -199,7 +202,8 @@ export const create = mutation({
     const access = await buyer(ctx);
     const tenantId = access.company._id;
     const number = orderNumber(args.number);
-    const vendor = args.vendor.trim();
+    const resolvedVendor = await resolveVendorRef(ctx, tenantId, { vendorId: args.vendorId, vendor: args.vendor });
+    const vendor = resolvedVendor.vendor ?? "";
     const costCenter = normalizeCostCenter(args.costCenter);
     const currency = args.currency.trim().toUpperCase();
     if (!number || number.length > 64 || !vendor || vendor.length > 120 || !costCenter || !isDay(args.expectedDay))
@@ -242,6 +246,7 @@ export const create = mutation({
       tenantId,
       number,
       vendor,
+      ...(resolvedVendor.vendorId ? { vendorId: resolvedVendor.vendorId } : {}),
       costCenter,
       expectedDay: args.expectedDay,
       currency,

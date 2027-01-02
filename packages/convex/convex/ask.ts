@@ -90,6 +90,13 @@ type LoopResult = {
   usage: { input: number; output: number } | null;
 };
 
+type GusImageInput = {
+  base64: string;
+  contentType: "image/jpeg" | "image/png" | "image/webp";
+};
+
+const MAX_GUS_IMAGE_B64 = 5_500_000; // ~4 MB binary photo
+
 function buildSystemPrompt(opts: {
   companyName: string;
   userName: string;
@@ -160,6 +167,7 @@ async function runAnthropicLoop(
   tools: readonly GusToolDef[],
   history: readonly HistoryMsg[],
   question: string,
+  image: GusImageInput | null,
   runTool: ToolRunner,
   shouldStop: () => boolean,
 ): Promise<LoopResult> {
@@ -169,9 +177,18 @@ async function runAnthropicLoop(
     description: t.description,
     input_schema: t.inputSchema as Anthropic.Tool.InputSchema,
   }));
+  const userContent: Anthropic.MessageParam["content"] = image
+    ? [
+        {
+          type: "image",
+          source: { type: "base64", media_type: image.contentType, data: image.base64 },
+        },
+        { type: "text", text: question },
+      ]
+    : question;
   const messages: Anthropic.MessageParam[] = [
     ...history.map((h) => ({ role: h.role, content: h.text })),
-    { role: "user", content: question },
+    { role: "user", content: userContent },
   ];
 
   let inputTokens = 0;
@@ -244,6 +261,7 @@ async function runOpenAILoop(
   tools: readonly GusToolDef[],
   history: readonly HistoryMsg[],
   question: string,
+  image: GusImageInput | null,
   runTool: ToolRunner,
   shouldStop: () => boolean,
 ): Promise<LoopResult> {
@@ -255,9 +273,15 @@ async function runOpenAILoop(
     parameters: t.inputSchema,
     strict: false,
   }));
+  const userContent = image
+    ? [
+        { type: "input_image", image_url: `data:${image.contentType};base64,${image.base64}`, detail: "auto" },
+        { type: "input_text", text: question },
+      ]
+    : question;
   const input: Array<Record<string, unknown>> = [
     ...history.map((h) => ({ role: h.role, content: h.text })),
-    { role: "user", content: question },
+    { role: "user", content: userContent },
   ];
 
   let inputTokens = 0;
@@ -356,6 +380,7 @@ async function runGeminiLoop(
   tools: readonly GusToolDef[],
   history: readonly HistoryMsg[],
   question: string,
+  image: GusImageInput | null,
   runTool: ToolRunner,
   shouldStop: () => boolean,
 ): Promise<LoopResult> {
@@ -365,12 +390,15 @@ async function runGeminiLoop(
     parameters: toGeminiSchema(t.inputSchema),
   }));
 
+  const userParts: Array<Record<string, unknown>> = image
+    ? [{ inlineData: { mimeType: image.contentType, data: image.base64 } }, { text: question }]
+    : [{ text: question }];
   const contents: Array<Record<string, unknown>> = [
     ...history.map((h) => ({
       role: h.role === "assistant" ? "model" : "user",
       parts: [{ text: h.text }],
     })),
-    { role: "user", parts: [{ text: question }] },
+    { role: "user", parts: userParts },
   ];
 
   let inputTokens = 0;
@@ -478,6 +506,8 @@ export const ask = action({
   args: {
     question: v.string(),
     version: v.number(),
+    imageBase64: v.optional(v.string()),
+    imageContentType: v.optional(v.union(v.literal("image/jpeg"), v.literal("image/png"), v.literal("image/webp"))),
     history: v.optional(
       v.array(
         v.object({
@@ -490,10 +520,21 @@ export const ask = action({
     ),
   },
   returns: answerValidator,
-  handler: async (ctx, { question, version, history }): Promise<Infer<typeof answerValidator>> => {
+  handler: async (ctx, { question, version, history, imageBase64, imageContentType }): Promise<Infer<typeof answerValidator>> => {
     question = question.trim();
     if (!question || question.length > GUS_MAX_MESSAGE_CHARS) {
       throw itamError("BAD_REQUEST", `Ask a question of up to ${GUS_MAX_MESSAGE_CHARS} characters.`);
+    }
+    let image: GusImageInput | null = null;
+    if (imageBase64) {
+      if (!imageContentType) {
+        throw itamError("BAD_REQUEST", "Provide imageContentType (JPEG, PNG, or WebP) with an attached photo.");
+      }
+      const cleaned = imageBase64.replace(/\s+/g, "");
+      if (cleaned.length > MAX_GUS_IMAGE_B64 || !/^[A-Za-z0-9+/=]+$/.test(cleaned)) {
+        throw itamError("BAD_REQUEST", "Attached photo must be a valid JPEG, PNG, or WebP under 4 MB.");
+      }
+      image = { base64: cleaned, contentType: imageContentType };
     }
 
     const session = await ctx.runMutation(internal.askData.begin, { version });
@@ -615,7 +656,7 @@ export const ask = action({
       gemini: runGeminiLoop,
     }[ai.provider];
 
-    const loopResult = await runner(ai, system, tools, safeHistory, question, runTool, () => clarification !== null).catch((err) => {
+    const loopResult = await runner(ai, system, tools, safeHistory, question, image, runTool, () => clarification !== null).catch((err) => {
       if (err instanceof GeminiError) throw itamError("BAD_REQUEST", err.message);
       throw itamError(
         "BAD_REQUEST",

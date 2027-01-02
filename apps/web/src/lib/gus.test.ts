@@ -14,6 +14,9 @@ import {
 test("allowedGusTools enforces role permissions, enabled modules, location scope, and the actions toggle", () => {
   const allModules = [
     "inventory",
+    "invoices",
+    "discovery",
+    "support",
     "maintenance",
     "projects",
     "projectTasks",
@@ -28,10 +31,16 @@ test("allowedGusTools enforces role permissions, enabled modules, location scope
   assert.equal(adminReadOnly.some((t) => t.kind === "write"), false);
   assert.equal(adminReadOnly.some((t) => t.name === "ask_clarification"), true);
   assert.equal(adminReadOnly.some((t) => t.name === "search_assets"), true);
+  assert.equal(adminReadOnly.some((t) => t.name === "list_vendors"), true);
+  assert.equal(adminReadOnly.some((t) => t.name === "list_audit_campaigns"), true);
+  assert.equal(adminReadOnly.some((t) => t.name === "list_ai_tools"), true);
+  assert.equal(adminReadOnly.some((t) => t.name === "stock_forecast_summary"), true);
 
-  // Actions enabled for admin: all 16 day-to-day write tools available, zero destructive deletes/admin tools.
+  // Actions enabled for admin: all 18 day-to-day write tools available, zero destructive deletes/admin tools.
   const adminWithActions = allowedGusTools(ROLE_PERMISSIONS.admin, allModules, true, true);
-  assert.equal(adminWithActions.filter((t) => t.kind === "write").length, 16);
+  assert.equal(adminWithActions.filter((t) => t.kind === "write").length, 18);
+  assert.equal(adminWithActions.some((t) => t.name === "schedule_checkout"), true);
+  assert.equal(adminWithActions.some((t) => t.name === "reserve_loaner"), true);
   assert.equal(adminWithActions.some((t) => t.name.includes("delete") || t.name.includes("archive")), false);
 
   // Viewer stays strictly read-only even when company actions toggle is on!

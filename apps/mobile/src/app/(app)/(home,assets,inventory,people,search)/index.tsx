@@ -305,6 +305,12 @@ export default function HomeScreen() {
             {can("inventory.write") || can("assets.write") ? (
               <DashboardRow title="Count stock" icon="number" onPress={() => router.push(routes.counts)} />
             ) : null}
+            {can("assets.read") ? (
+              <DashboardRow title="Self-Audits" icon="verified" onPress={() => router.push(routes.audits)} />
+            ) : null}
+            {can("assets.read") || can("discovery.read") ? (
+              <DashboardRow title="AI Governance" icon="shield" onPress={() => router.push(routes.aiGovernance)} />
+            ) : null}
             {can("discovery.read") ? (
               <DashboardRow title="Review discovered devices" icon="discovery" onPress={() => router.push(routes.discovery())} />
             ) : null}
@@ -547,13 +553,19 @@ export default function HomeScreen() {
             <NavRow icon="hand" title="Loaners" onPress={() => router.push(routes.loaners)} />
           ) : null}
           {has("maintenance") && can("assets.read") ? (
-            <NavRow icon="repair" title="Repairs" onPress={() => router.push(routes.repairs)} />
+            <NavRow icon="repair" title="Repairs & RMAs" onPress={() => router.push(routes.repairs)} />
           ) : null}
           {has("lifecycle") && can("people.read") ? (
             <NavRow icon="checklist" title="Onboarding & offboarding" onPress={() => router.push(routes.lifecycle)} />
           ) : null}
           {can("inventory.write") || can("assets.write") ? (
             <NavRow icon="number" title="Count stock" onPress={() => router.push(routes.counts)} />
+          ) : null}
+          {can("assets.read") ? (
+            <NavRow icon="verified" title="Self-Audits" onPress={() => router.push(routes.audits)} />
+          ) : null}
+          {can("assets.read") || can("discovery.read") ? (
+            <NavRow icon="shield" title="AI Governance" onPress={() => router.push(routes.aiGovernance)} />
           ) : null}
           {can("discovery.read") ? <NavRow icon="discovery" title="Discovery" onPress={() => router.push(routes.discovery())} /> : null}
           {can("support.read") ? <NavRow icon="support" title="Support tickets" onPress={() => router.push(routes.support)} /> : null}
@@ -576,6 +588,7 @@ export default function HomeScreen() {
 
         {can("assets.read") || can("inventory.read") ? (
           <Section title="Catalog">
+            <NavRow icon="company" title="Vendors" onPress={() => router.push(routes.vendors)} />
             <NavRow icon="location" title="Locations" onPress={() => router.push(routes.locations)} />
             <NavRow icon="grid" title="Categories" onPress={() => router.push(routes.categories)} />
             <NavRow icon="category" title="Category templates" onPress={() => router.push(routes.categoryTemplates)} />

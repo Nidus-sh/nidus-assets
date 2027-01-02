@@ -22,7 +22,14 @@ describe("linkTarget", () => {
     });
     expect(linkTarget("/scan")).toEqual({ kind: "route", href: routes.scan });
     expect(linkTarget("/inventory/s9")).toEqual({ kind: "route", href: routes.stock("s9") });
+    expect(linkTarget("/inventory/forecast")).toEqual({ kind: "route", href: routes.stockForecast });
+    expect(linkTarget("/audits")).toEqual({ kind: "route", href: routes.audits });
+    expect(linkTarget("/audits/c-1")).toEqual({ kind: "route", href: routes.audit("c-1") });
+    expect(linkTarget("/ai-governance")).toEqual({ kind: "route", href: routes.aiGovernance });
+    expect(linkTarget("/reports/hygiene")).toEqual({ kind: "route", href: routes.fleetHygiene });
     expect(linkTarget("/locations/l4")).toEqual({ kind: "route", href: routes.location("l4") });
+    expect(linkTarget("/vendors")).toEqual({ kind: "route", href: routes.vendors });
+    expect(linkTarget("/vendors/v-12")).toEqual({ kind: "route", href: routes.vendor("v-12") });
     expect(linkTarget("/categories/templates")).toEqual({ kind: "route", href: routes.categoryTemplates });
     expect(linkTarget("/categories/cat-1")).toEqual({ kind: "route", href: routes.category("cat-1") });
     expect(linkTarget("/purchase-orders")).toEqual({ kind: "route", href: routes.purchaseOrders() });
@@ -50,6 +57,7 @@ describe("linkTarget", () => {
     expect(linkTarget("/licenses")).toEqual({ kind: "route", href: routes.licenses });
     expect(linkTarget("/licenses/lic-1")).toEqual({ kind: "route", href: routes.license("lic-1") });
     expect(linkTarget("/repairs")).toEqual({ kind: "route", href: routes.repairs });
+    expect(linkTarget("/repairs/rmas/rma-9")).toEqual({ kind: "route", href: routes.rma("rma-9") });
     expect(linkTarget("/loaners")).toEqual({ kind: "route", href: routes.loaners });
     expect(linkTarget("/loaners/desk?tag=TAG-2")).toEqual({ kind: "route", href: routes.loanerDesk("TAG-2") });
     expect(linkTarget("/lifecycle")).toEqual({ kind: "route", href: routes.lifecycle });
@@ -124,7 +132,13 @@ describe("linkTarget", () => {
 describe("systemLinkPath", () => {
   it("translates web paths, Universal Links, and custom-scheme deep links into Expo Router paths", () => {
     expect(systemLinkPath("https://acme.nidus.sh/assets/a123")).toBe("/asset/a123");
+    expect(systemLinkPath("https://acme.nidus.sh/vendors/v-12")).toBe("/vendor/v-12");
+    expect(systemLinkPath("https://acme.nidus.sh/repairs/rmas/rma-9")).toBe("/rma/rma-9");
     expect(systemLinkPath("https://acme.nidus.sh/inventory/s9")).toBe("/stock/s9");
+    expect(systemLinkPath("https://acme.nidus.sh/inventory/forecast")).toBe("/stock-forecast");
+    expect(systemLinkPath("https://acme.nidus.sh/audits/c-1")).toBe("/audit/c-1");
+    expect(systemLinkPath("https://acme.nidus.sh/reports/hygiene")).toBe("/fleet-hygiene");
+    expect(systemLinkPath("https://acme.nidus.sh/ai-governance")).toBe("/ai-governance");
     expect(systemLinkPath("https://acme.nidus.sh/people/directory/d8")).toBe("/directory/d8");
     expect(systemLinkPath("https://acme.nidus.sh/import")).toBe("/imports");
     expect(systemLinkPath("https://acme.nidus.sh/receipts/r5/sign")).toBe("/sign-receipt/r5?mode=own");

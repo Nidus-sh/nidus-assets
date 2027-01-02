@@ -36,6 +36,7 @@ import { CategoryPicker } from "~/components/catalog-pickers";
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { VendorInput } from "~/components/vendor-picker";
 import { Textarea } from "~/components/ui/textarea";
 
 type AssetDetail = NonNullable<FunctionReturnType<typeof api.assets.get>>;
@@ -260,7 +261,7 @@ export function AssetEditForm({ asset, onDone }: { asset: AssetDetail; onDone: (
         </Field>
         <Field>
           <FieldLabel htmlFor="edit-vendor">Vendor</FieldLabel>
-          <Input id="edit-vendor" value={vendor} onChange={(event) => setVendor(event.target.value)} autoComplete="organization" />
+          <VendorInput id="edit-vendor" value={vendor} onChange={(val) => setVendor(val)} />
         </Field>
         <Field>
           <FieldLabel htmlFor="edit-cost-center">Cost center</FieldLabel>

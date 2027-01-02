@@ -2,6 +2,7 @@ import type { CompanyFeature, Permission } from "@itam/shared";
 import {
   Bell,
   BadgeCheck,
+  Building2,
   CalendarClock,
   Car,
   Clock,
@@ -37,6 +38,7 @@ import {
   Shield,
   SlidersHorizontal,
   Tags,
+  UserCheck,
   Users,
   Warehouse,
   Webhook,
@@ -69,6 +71,7 @@ export type NavPath =
   | "/scan"
   | "/categories"
   | "/locations"
+  | "/vendors"
   | "/inventory"
   | "/discovery"
   | "/people"
@@ -82,6 +85,8 @@ export type NavPath =
   | "/lifecycle"
   | "/repairs"
   | "/loaners"
+  | "/audits"
+  | "/ai-governance"
   | "/approvals"
   | "/support"
   | "/reports"
@@ -488,11 +493,18 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     to: "/repairs",
-    label: "Repairs",
-    description: "Repairs, maintenance, and disposal records",
+    label: "Repairs & RMAs",
+    description: "Repairs, hardware RMAs, maintenance, and disposal records",
     icon: Wrench,
     permission: "assets.read",
     feature: "maintenance",
+  },
+  {
+    to: "/vendors",
+    label: "Vendors",
+    description: "Hardware, software, service, and repair vendors with spend and RMAs",
+    icon: Building2,
+    anyPermission: ["assets.read", "inventory.read"],
   },
   {
     to: "/categories",
@@ -545,6 +557,20 @@ export const NAV_ITEMS: NavItem[] = [
     icon: ClipboardCheck,
     permission: "people.read",
     feature: "lifecycle",
+  },
+  {
+    to: "/audits",
+    label: "Self-audits",
+    description: "Employee equipment check-in and attestation campaigns",
+    icon: UserCheck,
+    permission: "assets.read",
+  },
+  {
+    to: "/ai-governance",
+    label: "AI Governance",
+    description: "Shadow AI discovery, OAuth scope risks, and DPA compliance register",
+    icon: Sparkles,
+    permission: "assets.read",
   },
   {
     to: "/receipts",
@@ -633,7 +659,7 @@ export const NAV_ITEMS: NavItem[] = [
 ];
 
 /** Company-wide pages a location-scoped person cannot use (#66). */
-const COMPANY_WIDE_PATHS: readonly string[] = ["/reports", "/budgets", "/exports"];
+const COMPANY_WIDE_PATHS: readonly string[] = ["/reports", "/budgets", "/exports", "/ai-governance"];
 
 /**
  * Sidebar items visible for the given permissions, SSO add-on state, and
@@ -744,12 +770,15 @@ const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
   "/licenses": "catalog",
   "/contracts": "catalog",
   "/repairs": "catalog",
+  "/vendors": "catalog",
   "/locations": "catalog",
   "/categories": "catalog",
   "/discovery": "operations",
   "/people": "operations",
   "/receipts": "operations",
   "/lifecycle": "operations",
+  "/audits": "operations",
+  "/ai-governance": "operations",
   "/loaners": "operations",
   "/projects": "work",
   "/mileage": "work",
@@ -782,6 +811,9 @@ const DETAIL_CRUMB_LABELS: Partial<Record<NavPath, string>> = {
   "/projects": "Project details",
   "/licenses": "License details",
   "/contracts": "Contract details",
+  "/repairs": "RMA details",
+  "/vendors": "Vendor details",
+  "/audits": "Campaign details",
   "/lifecycle": "Checklist",
   "/locations": "Location details",
   "/categories": "Category details",
@@ -799,6 +831,10 @@ function detailCrumbLabel(base: NavPath, rest: string): string {
     return segments.length > 1 ? "Template details" : "Templates";
   }
   if (base === "/loaners" && segments[0] === "desk") return "Loaner desk";
+  if (base === "/inventory" && segments[0] === "forecast") return "Demand forecast";
+  if (base === "/reports" && segments[0] === "hygiene") return "Fleet hygiene";
+  if (base === "/reports" && segments[0] === "monthly") return "Monthly summary";
+  if (base === "/repairs" && segments[0] === "rmas") return "RMA details";
   if (base === "/mileage" && segments[0] === "statement") return "Statement";
   if (base === "/receipts" && segments[segments.length - 1] === "sign") return "Sign receipt";
   return DETAIL_CRUMB_LABELS[base] ?? "Details";

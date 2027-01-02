@@ -347,6 +347,29 @@ async function summaryFor(ctx: MutationCtx, tenantId: Id<"tenants">, key: AlertR
       digestKey: `low-stock:${date}`,
     };
   }
+  if (key === "audit_overdue") {
+    const open = await ctx.db
+      .query("auditCampaigns")
+      .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", "open"))
+      .take(100);
+    const overdue: string[] = [];
+    for (const campaign of open) {
+      if (campaign.dueDay >= date) continue;
+      const pendingRow = await ctx.db
+        .query("auditAttestations")
+        .withIndex("by_campaign", (q) => q.eq("campaignId", campaign._id))
+        .filter((q) => q.eq(q.field("status"), "pending"))
+        .first();
+      if (pendingRow) overdue.push(campaign.name);
+    }
+    if (overdue.length === 0) return null;
+    return {
+      title: overdue.length === 1 ? "A self-audit is overdue" : `${overdue.length} self-audits are overdue`,
+      body: `Past due with pending employee responses: ${summarizeLabels(overdue)}.`,
+      href: "/audits",
+      digestKey: `audit-overdue:${date}`,
+    };
+  }
   return null;
 }
 

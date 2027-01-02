@@ -12,6 +12,7 @@ import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { deleteStoredFile, fileUploadUrl, resolveUpload, storedFileUrl, uploadFields, type UploadedFile } from "./lib/files";
 import { assertModuleOn } from "./lib/features";
+import { resolveVendorRef } from "./lib/vendorMatch";
 
 const INVOICE_MAX_BYTES = 25 * 1024 * 1024;
 const INVOICE_NUMBER_MAX = 64;
@@ -266,6 +267,7 @@ export const setDetails = mutation({
     currency: v.union(v.string(), v.null()),
     invoiceDate: v.union(v.number(), v.null()),
     vendor: v.union(v.string(), v.null()),
+    vendorId: v.optional(v.union(v.id("vendors"), v.null())),
   },
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
@@ -279,16 +281,22 @@ export const setDetails = mutation({
     if (args.invoiceDate !== null && (!Number.isFinite(args.invoiceDate) || args.invoiceDate < 0)) {
       throw itamError("BAD_REQUEST", "Invoice date is not a date.");
     }
-    const vendor = args.vendor?.trim().replace(/\s+/g, " ") || undefined;
-    if (vendor && vendor.length > VENDOR_MAX) {
+    const rawVendor = args.vendor?.trim().replace(/\s+/g, " ") || undefined;
+    if (rawVendor && rawVendor.length > VENDOR_MAX) {
       throw itamError("BAD_REQUEST", `Vendor must be ${VENDOR_MAX} characters or fewer.`);
     }
+    const resolvedVendor = await resolveVendorRef(ctx, access.company._id, {
+      vendorId: args.vendorId === null ? undefined : args.vendorId,
+      vendor: rawVendor,
+    });
+    const vendor = resolvedVendor.vendor;
     const hasAmount = args.amountMinor !== null;
     const next = {
       amountMinor: hasAmount ? (args.amountMinor ?? undefined) : undefined,
       currency: hasAmount ? args.currency?.trim().toUpperCase() : undefined,
       invoiceDate: args.invoiceDate ?? undefined,
       vendor,
+      vendorId: resolvedVendor.vendorId,
     };
     await ctx.db.patch(invoice._id, {
       ...next,
@@ -804,6 +812,7 @@ async function present(ctx: QueryCtx, invoice: Doc<"invoices">, viewer: InvoiceV
     currency: invoice.amountMinor !== undefined && invoice.currency ? invoice.currency : null,
     invoiceDate: invoice.invoiceDate ?? null,
     vendor: invoice.vendor ?? null,
+    vendorId: invoice.vendorId ?? null,
     url: await storedFileUrl(ctx, invoice),
     createdAt: invoice.createdAt,
     assets,

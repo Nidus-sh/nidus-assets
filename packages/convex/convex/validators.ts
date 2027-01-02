@@ -103,7 +103,33 @@ import {
   PROJECT_STATUSES,
   VEHICLE_OWNERSHIP,
 } from "@itam/shared";
-import { TAX_EXEMPT_KINDS } from "@itam/shared";
+import {
+  TAX_EXEMPT_KINDS,
+  VENDOR_KINDS,
+  RMA_KINDS,
+  RMA_STATUSES,
+  EXTENDED_LABEL_SIZE_IDS,
+  LABEL_BARCODE_KINDS,
+  AUDIT_CAMPAIGN_STATUSES,
+  AUDIT_RESPONSE_STATUSES,
+  AI_TOOL_APPROVAL_STATUSES,
+  AI_TOOL_CATEGORIES,
+  AI_TOOL_RISK_LEVELS,
+  AI_DATA_CLASSIFICATIONS,
+  HYGIENE_DECISIONS,
+  type VendorKind,
+  type RmaKind,
+  type RmaStatus,
+  type ExtendedLabelSizeId,
+  type LabelBarcodeKind,
+  type AuditCampaignStatus,
+  type AuditResponseStatus,
+  type AiToolApprovalStatus,
+  type AiToolCategory,
+  type AiToolRiskLevel,
+  type AiDataClassification,
+  type HygieneDecision,
+} from "@itam/shared";
 import { EXPORT_FORMATS, EXPORT_KINDS, PERMISSIONS, REPORT_FREQUENCIES, ROLE_KEYS, type ExportKind, type Permission, type RoleKey } from "@itam/shared";
 import { v, type Infer, type Validator } from "convex/values";
 
@@ -183,6 +209,18 @@ export const addonKey = literals(ADDON_KEYS);
 export const billingInterval = literals(BILLING_INTERVALS);
 export const billingStatus = literals(BILLING_STATUSES);
 export const taxExemptKind = literals(TAX_EXEMPT_KINDS);
+export const vendorKind = literals(VENDOR_KINDS);
+export const rmaKind = literals(RMA_KINDS);
+export const rmaStatus = literals(RMA_STATUSES);
+export const extendedLabelSizeId = literals(EXTENDED_LABEL_SIZE_IDS);
+export const labelBarcodeKind = literals(LABEL_BARCODE_KINDS);
+export const auditCampaignStatus = literals(AUDIT_CAMPAIGN_STATUSES);
+export const auditResponseStatus = literals(AUDIT_RESPONSE_STATUSES);
+export const aiToolApprovalStatus = literals(AI_TOOL_APPROVAL_STATUSES);
+export const aiToolCategory = literals(AI_TOOL_CATEGORIES);
+export const aiToolRiskLevel = literals(AI_TOOL_RISK_LEVELS);
+export const aiDataClassification = literals(AI_DATA_CLASSIFICATIONS);
+export const hygieneDecision = literals(HYGIENE_DECISIONS);
 export const distanceUnit = literals(DISTANCE_UNITS);
 export const entryStatus = literals(ENTRY_STATUSES);
 export const projectStatus = literals(PROJECT_STATUSES);
@@ -257,6 +295,18 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof equipmentRequestUrgency>, EquipmentRequestUrgency>>,
   Expect<Equal<Infer<typeof problemReportChannel>, ProblemReportChannel>>,
   Expect<Equal<Infer<typeof exportKind>, ExportKind>>,
+  Expect<Equal<Infer<typeof vendorKind>, VendorKind>>,
+  Expect<Equal<Infer<typeof rmaKind>, RmaKind>>,
+  Expect<Equal<Infer<typeof rmaStatus>, RmaStatus>>,
+  Expect<Equal<Infer<typeof extendedLabelSizeId>, ExtendedLabelSizeId>>,
+  Expect<Equal<Infer<typeof labelBarcodeKind>, LabelBarcodeKind>>,
+  Expect<Equal<Infer<typeof auditCampaignStatus>, AuditCampaignStatus>>,
+  Expect<Equal<Infer<typeof auditResponseStatus>, AuditResponseStatus>>,
+  Expect<Equal<Infer<typeof aiToolApprovalStatus>, AiToolApprovalStatus>>,
+  Expect<Equal<Infer<typeof aiToolCategory>, AiToolCategory>>,
+  Expect<Equal<Infer<typeof aiToolRiskLevel>, AiToolRiskLevel>>,
+  Expect<Equal<Infer<typeof aiDataClassification>, AiDataClassification>>,
+  Expect<Equal<Infer<typeof hygieneDecision>, HygieneDecision>>,
 ];
 
 export const recordKind = v.union(

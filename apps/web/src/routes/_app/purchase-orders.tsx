@@ -47,6 +47,7 @@ import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { VendorInput } from "~/components/vendor-picker";
 import { Textarea } from "~/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { useFeature } from "~/lib/features";
@@ -247,6 +248,8 @@ function OrderList() {
 function NewOrder({ assets, stock }: { assets: boolean; stock: boolean }) {
   const categories = useQuery(api.categories.list, assets ? {} : "skip");
   const [lines, setLines] = useState<Draft[]>([]);
+  const [vendor, setVendor] = useState("");
+  const [vendorId, setVendorId] = useState<Id<"vendors"> | undefined>(undefined);
   const [currency, setCurrency] = useState("USD");
   const [busy, setBusy] = useState(false);
   const create = useMutation(api.purchaseOrders.create);
@@ -274,7 +277,8 @@ function NewOrder({ assets, stock }: { assets: boolean; stock: boolean }) {
           try {
             const order = await create({
               number: get("number"),
-              vendor: get("vendor"),
+              vendor,
+              ...(vendorId ? { vendorId } : {}),
               costCenter: get("costCenter"),
               expectedDay: get("expectedDay"),
               currency,
@@ -288,19 +292,31 @@ function NewOrder({ assets, stock }: { assets: boolean; stock: boolean }) {
         }}
       >
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {(
-            [
-              ["number", "PO number"],
-              ["vendor", "Vendor"],
-              ["costCenter", "Cost center"],
-              ["expectedDay", "Expected delivery"],
-            ] as const
-          ).map(([name, label]) => (
-            <Field key={name}>
-              <FieldLabel htmlFor={name}>{label}</FieldLabel>
-              <Input id={name} name={name} required type={name === "expectedDay" ? "date" : "text"} />
-            </Field>
-          ))}
+          <Field>
+            <FieldLabel htmlFor="number">PO number</FieldLabel>
+            <Input id="number" name="number" required type="text" />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="vendor">Vendor</FieldLabel>
+            <VendorInput
+              id="vendor"
+              name="vendor"
+              required
+              value={vendor}
+              onChange={(val, id) => {
+                setVendor(val);
+                setVendorId(id);
+              }}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="costCenter">Cost center</FieldLabel>
+            <Input id="costCenter" name="costCenter" required type="text" />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="expectedDay">Expected delivery</FieldLabel>
+            <Input id="expectedDay" name="expectedDay" required type="date" />
+          </Field>
           <Field>
             <FieldLabel htmlFor="currency">Currency</FieldLabel>
             <Input

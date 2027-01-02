@@ -73,6 +73,8 @@ import { refreshPage } from "./lib/fiscal";
 import { inScope, requireAnyScoped, type LocationScope } from "./lib/locationScope";
 import { projectInScope, projectSearchText } from "./lib/projects";
 import { applyStockMovement } from "./stock";
+import { buildStockForecastSnapshot } from "./stockForecast";
+import { summarizeAuditProgress } from "@itam/shared";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -1154,6 +1156,228 @@ export const runRead = internalQuery({
       return { totalMatches: items.length, assets: items.slice(0, limit) };
     }
 
+    if (toolName === "list_vendors") {
+      const q = str(args.query);
+      const limit = clampLimit(args.limit);
+      const rows = await ctx.db
+        .query("vendors")
+        .withIndex("by_company_and_archived", (qr) => qr.eq("tenantId", tenantId).eq("isArchived", false))
+        .take(500);
+      const matched = rows
+        .map((vRow) => ({
+          vRow,
+          score: matchAskField([vRow.name, ...(vRow.aliases ?? []), vRow.kind, vRow.contactName ?? ""], q, "vendors"),
+        }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score || a.vRow.name.localeCompare(b.vRow.name));
+      return {
+        totalMatches: matched.length,
+        vendors: matched.slice(0, limit).map(({ vRow }) => ({
+          id: vRow._id,
+          name: vRow.name,
+          kind: vRow.kind,
+          aliases: vRow.aliases ?? [],
+          supportEmail: vRow.supportEmail ?? null,
+          supportPhone: vRow.supportPhone ?? null,
+          rmaPortalUrl: vRow.rmaPortalUrl ?? null,
+        })),
+      };
+    }
+
+    if (toolName === "search_purchase_orders") {
+      const q = str(args.query);
+      const statusFilter = str(args.status);
+      const limit = clampLimit(args.limit);
+      const rows = await ctx.db
+        .query("purchaseOrders")
+        .withIndex("by_company", (qr) => qr.eq("tenantId", tenantId))
+        .order("desc")
+        .take(200);
+      const matched = rows
+        .filter((po) => !statusFilter || po.status === statusFilter)
+        .map((po) => ({
+          po,
+          score: matchAskField([po.number, po.vendor, po.costCenter, ...po.lines.map((l) => l.name)], q, "orders"),
+        }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score || b.po.createdAt - a.po.createdAt);
+      return {
+        totalMatches: matched.length,
+        purchaseOrders: matched.slice(0, limit).map(({ po }) => ({
+          id: po._id,
+          number: po.number,
+          vendor: po.vendor,
+          costCenter: po.costCenter,
+          status: po.status,
+          expectedDay: po.expectedDay,
+          total: moneyText(po.totalMinor, po.currency),
+          lineCount: po.lines.length,
+        })),
+      };
+    }
+
+    if (toolName === "list_discovery_queue") {
+      const q = str(args.query);
+      const statusFilter = str(args.status);
+      const limit = clampLimit(args.limit);
+      const rows = statusFilter
+        ? await ctx.db
+            .query("discoveryCandidates")
+            .withIndex("by_company_and_status", (qr) =>
+              qr.eq("tenantId", tenantId).eq("status", statusFilter as Doc<"discoveryCandidates">["status"]),
+            )
+            .take(300)
+        : await ctx.db
+            .query("discoveryCandidates")
+            .withIndex("by_company_and_status", (qr) => qr.eq("tenantId", tenantId).eq("status", "pending"))
+            .take(300);
+      const matched = rows
+        .map((c) => ({
+          c,
+          score: matchAskField(
+            [c.displayName ?? c.externalId, c.serialRaw ?? "", c.manufacturer ?? "", c.model ?? "", c.source],
+            q,
+            "discovery",
+          ),
+        }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score || b.c.lastSeenAt - a.c.lastSeenAt);
+      return {
+        totalMatches: matched.length,
+        candidates: matched.slice(0, limit).map(({ c }) => ({
+          id: c._id,
+          name: c.displayName ?? c.externalId,
+          source: c.source,
+          status: c.status,
+          serial: c.serialRaw ?? null,
+          make: c.manufacturer ?? null,
+          model: c.model ?? null,
+          lastSeen: isoDay(c.lastSeenAt),
+        })),
+      };
+    }
+
+    if (toolName === "search_tickets") {
+      const q = str(args.query);
+      const clsFilter = str(args.classification);
+      const limit = clampLimit(args.limit);
+      const rows = await ctx.db
+        .query("tickets")
+        .withIndex("by_company_and_freshdesk", (qr) => qr.eq("tenantId", tenantId))
+        .order("desc")
+        .take(300);
+      const matched = rows
+        .filter((t) => !clsFilter || t.classification === clsFilter)
+        .map((t) => ({
+          t,
+          score: matchAskField([t.subject, t.freshdeskTicketId, t.provider ?? "freshdesk", t.status ?? ""], q, "tickets"),
+        }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score || b.t.openedAt - a.t.openedAt);
+      return {
+        totalMatches: matched.length,
+        tickets: matched.slice(0, limit).map(({ t }) => ({
+          id: t._id,
+          externalId: t.freshdeskTicketId,
+          provider: t.provider ?? "freshdesk",
+          subject: t.subject,
+          status: t.status ?? null,
+          classification: t.classification,
+          openedAt: isoDay(t.openedAt),
+        })),
+      };
+    }
+
+    if (toolName === "list_audit_campaigns") {
+      const statusFilter = str(args.status);
+      const limit = clampLimit(args.limit);
+      const rows = await ctx.db
+        .query("auditCampaigns")
+        .withIndex("by_company_created", (qr) => qr.eq("tenantId", tenantId))
+        .order("desc")
+        .take(100);
+      const filtered = rows.filter((c) => !statusFilter || c.status === statusFilter);
+      const campaigns = [];
+      for (const c of filtered.slice(0, limit)) {
+        const items = await ctx.db
+          .query("auditAttestations")
+          .withIndex("by_campaign", (qr) => qr.eq("campaignId", c._id))
+          .take(500);
+        const progress = summarizeAuditProgress(items);
+        campaigns.push({
+          id: c._id,
+          name: c.name,
+          status: c.status,
+          dueDay: c.dueDay,
+          scopeLabel: c.scopeLabel,
+          ...progress,
+        });
+      }
+      return { totalMatches: filtered.length, campaigns };
+    }
+
+    if (toolName === "list_ai_tools") {
+      const q = str(args.query);
+      const approval = str(args.approvalStatus);
+      const risk = str(args.riskLevel);
+      const limit = clampLimit(args.limit);
+      const rows = await ctx.db
+        .query("aiToolsRegistry")
+        .withIndex("by_company_and_archived", (qr) => qr.eq("tenantId", tenantId).eq("isArchived", false))
+        .take(300);
+      const matched = rows
+        .filter((t) => (!approval || t.approvalStatus === approval) && (!risk || t.riskLevel === risk))
+        .map((t) => ({
+          t,
+          score: matchAskField([t.name, t.vendor ?? "", t.category, t.notes ?? ""], q, "ai_tools"),
+        }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score || b.t.userCount - a.t.userCount);
+      return {
+        totalMatches: matched.length,
+        aiTools: matched.slice(0, limit).map(({ t }) => ({
+          id: t._id,
+          name: t.name,
+          vendor: t.vendor ?? null,
+          category: t.category,
+          approvalStatus: t.approvalStatus,
+          riskLevel: t.riskLevel,
+          dataClassification: t.dataClassification,
+          dpaVerified: t.dpaVerified,
+          zeroRetentionVerified: t.zeroRetentionVerified,
+          userCount: t.userCount,
+        })),
+      };
+    }
+
+    if (toolName === "stock_forecast_summary") {
+      const q = str(args.query);
+      const riskFilter = str(args.risk);
+      const limit = clampLimit(args.limit);
+      const snapshot = await buildStockForecastSnapshot(ctx, tenantId, Date.now());
+      const filtered = snapshot.items.filter(
+        (item) =>
+          (!riskFilter || item.risk === riskFilter) &&
+          (!q || matchAskField([item.sku, item.name, item.categoryName ?? "", item.lastVendorName ?? ""], q, "stock") > 0),
+      );
+      return {
+        totalMatches: filtered.length,
+        counts: snapshot.counts,
+        items: filtered.slice(0, limit).map((item) => ({
+          id: item.stockItemId,
+          sku: item.sku,
+          name: item.name,
+          onHand: item.onHand,
+          dailyBurnRate: item.dailyBurnRate,
+          daysOfCover: item.daysOfCover,
+          projectedStockoutDay: item.projectedStockoutDay,
+          suggestedReorderPoint: item.suggestedReorderPoint,
+          suggestedOrderQty: item.suggestedOrderQty,
+          risk: item.risk,
+        })),
+      };
+    }
+
     throw itamError("NOT_FOUND", `Unhandled read tool: ${toolName}`);
   },
 });
@@ -2088,6 +2312,95 @@ async function buildActionPreview(
     };
   }
 
+  if (toolName === "schedule_checkout") {
+    const asset = await resolveAssetDoc(ctx, tenantId, scope, args);
+    if (asset.status === "assigned" || asset.assigneeId || asset.assigneePersonId || asset.assigneeLocationId) {
+      throw itamError("BAD_REQUEST", `Asset ${asset.assetTag} is already assigned.`);
+    }
+    if (asset.scheduledCheckoutId) {
+      throw itamError("BAD_REQUEST", `Asset ${asset.assetTag} already has a scheduled checkout hold.`);
+    }
+    const scheduledDay = str(args.scheduledDay);
+    if (!isDay(scheduledDay)) throw itamError("BAD_REQUEST", "scheduledDay must be YYYY-MM-DD.");
+    const today = new Date().toISOString().slice(0, 10);
+    if (scheduledDay <= today) throw itamError("BAD_REQUEST", "Scheduled checkout date must be in the future.");
+    let targetLabel = "";
+    const resolvedArgs: Record<string, unknown> = { assetId: asset._id, scheduledDay };
+    const locRef = optStr(args.assigneeLocation);
+    if (locRef) {
+      const loc = await resolveLocationDoc(ctx, tenantId, scope, locRef, true);
+      targetLabel = loc!.name;
+      resolvedArgs.assigneeLocationId = loc!._id;
+    } else {
+      const person = await resolvePersonRef(ctx, tenantId, { query: optStr(args.assignee) });
+      targetLabel = person.label;
+      if (person.userId) resolvedArgs.assigneeUserId = person.userId;
+      if (person.personId) resolvedArgs.assigneePersonId = person.personId;
+    }
+    const note = optStr(args.notes);
+    if (note) resolvedArgs.notes = note;
+    pushDiff(changes, "Scheduled handover", null, `${scheduledDay} → ${targetLabel}`);
+    if (note) pushDiff(changes, "Notes", null, note);
+    return {
+      proposal: {
+        id: actionId,
+        tool: toolName,
+        title: `Schedule checkout for ${asset.assetTag}`,
+        summary: `Hold ${asset.assetTag} (${asset.name}) for ${targetLabel} on ${scheduledDay}.`,
+        target: { kind: "asset", id: asset._id, label: `${asset.assetTag} · ${asset.name}` },
+        changes,
+        warnings,
+        args: resolvedArgs,
+      },
+      stagedRef: { tool: toolName, assetId: asset._id, assetTag: asset.assetTag },
+    };
+  }
+
+  if (toolName === "reserve_loaner") {
+    const asset = await resolveAssetDoc(ctx, tenantId, scope, args);
+    const pool = await ctx.db
+      .query("loanerAssets")
+      .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+      .first();
+    if (!pool || pool.tenantId !== tenantId) {
+      throw itamError("BAD_REQUEST", `Asset ${asset.assetTag} is not in the loaner pool.`);
+    }
+    const startDay = str(args.startDay);
+    const endDay = str(args.endDay);
+    if (!isDay(startDay) || !isDay(endDay) || endDay < startDay) {
+      throw itamError("BAD_REQUEST", "Provide valid YYYY-MM-DD startDay and endDay (endDay >= startDay).");
+    }
+    const borrowerRef = optStr(args.borrower);
+    const borrower = borrowerRef
+      ? await resolvePersonRef(ctx, tenantId, { query: borrowerRef })
+      : { userId: access.user._id, personId: undefined, label: access.user.displayName, email: access.user.email ?? null };
+    const purpose = optStr(args.purpose);
+    pushDiff(changes, "Borrower", null, borrower.label);
+    pushDiff(changes, "Loan window", null, `${startDay} to ${endDay}`);
+    if (purpose) pushDiff(changes, "Purpose", null, purpose);
+    return {
+      proposal: {
+        id: actionId,
+        tool: toolName,
+        title: `Reserve loaner ${asset.assetTag}`,
+        summary: `Reserve loaner ${asset.assetTag} for ${borrower.label} from ${startDay} to ${endDay}.`,
+        target: { kind: "asset", id: asset._id, label: `${asset.assetTag} · ${asset.name}` },
+        changes,
+        warnings,
+        args: {
+          assetId: asset._id,
+          startDay,
+          endDay,
+          ...(borrower.userId ? { userId: borrower.userId } : {}),
+          ...(borrower.personId ? { personId: borrower.personId } : {}),
+          borrowerName: borrower.label,
+          ...(purpose ? { purpose } : {}),
+        },
+      },
+      stagedRef: { tool: toolName, assetId: asset._id, assetTag: asset.assetTag },
+    };
+  }
+
   // update_license
   const lic = await resolveLicenseDoc(ctx, tenantId, args);
   const has = (k: string) => Object.prototype.hasOwnProperty.call(args, k);
@@ -3010,6 +3323,100 @@ async function executeApprovedAction(
       status: "applied",
       message: `Created software license “${name}”.`,
       record: { kind: "license", id: licenseId, label: name },
+    };
+  }
+
+  if (action.tool === "schedule_checkout") {
+    const asset = await resolveAssetDoc(ctx, tenantId, scope, args);
+    if (asset.status === "assigned" || asset.assigneeId || asset.assigneePersonId || asset.assigneeLocationId) {
+      throw itamError("CONFLICT", `Asset ${asset.assetTag} is already assigned.`);
+    }
+    if (asset.scheduledCheckoutId) {
+      throw itamError("CONFLICT", `Asset ${asset.assetTag} already has a scheduled checkout.`);
+    }
+    const startDay = str(args.scheduledDay);
+    const dueAt = Date.parse(`${startDay}T00:00:00.000Z`);
+    const assigneeUserId = optStr(args.assigneeUserId)
+      ? ctx.db.normalizeId("users", optStr(args.assigneeUserId)!) ?? undefined
+      : undefined;
+    const assigneePersonId = optStr(args.assigneePersonId)
+      ? ctx.db.normalizeId("directoryPeople", optStr(args.assigneePersonId)!) ?? undefined
+      : undefined;
+    const assigneeLocationId = optStr(args.assigneeLocationId)
+      ? ctx.db.normalizeId("locations", optStr(args.assigneeLocationId)!) ?? undefined
+      : undefined;
+    const now = Date.now();
+    const holdId = await ctx.db.insert("scheduledCheckouts", {
+      tenantId,
+      assetId: asset._id,
+      ...(assigneeUserId ? { assigneeId: assigneeUserId } : {}),
+      ...(assigneePersonId ? { assigneePersonId } : {}),
+      ...(assigneeLocationId ? { assigneeLocationId } : {}),
+      startDay,
+      dueAt: Number.isFinite(dueAt) ? dueAt : now,
+      status: "scheduled",
+      ...(optStr(args.notes) ? { notes: optStr(args.notes)!.slice(0, NOTES_MAX) } : {}),
+      scheduledByUserId: user._id,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await ctx.db.patch(asset._id, { scheduledCheckoutId: holdId, updatedAt: now });
+    await writeAudit(ctx, {
+      tenantId,
+      actorUserId: user._id,
+      action: "custody.checkout_scheduled",
+      entityTable: "assets",
+      entityId: asset._id,
+      afterJson: JSON.stringify({ scheduledCheckoutId: holdId, startDay, via: "gus" }),
+    });
+    return {
+      actionId: action.id,
+      tool: action.tool,
+      title: action.title,
+      status: "applied",
+      message: `Scheduled checkout of ${asset.assetTag} for ${startDay}.`,
+      record: { kind: "asset", id: asset._id, label: `${asset.assetTag} · ${asset.name}` },
+    };
+  }
+
+  if (action.tool === "reserve_loaner") {
+    const asset = await resolveAssetDoc(ctx, tenantId, scope, args);
+    const startAt = Date.parse(`${str(args.startDay)}T09:00:00.000Z`);
+    const endAt = Date.parse(`${str(args.endDay)}T17:00:00.000Z`);
+    const borrowerUserId = optStr(args.userId) ? ctx.db.normalizeId("users", optStr(args.userId)!) ?? undefined : undefined;
+    const borrowerPersonId = optStr(args.personId)
+      ? ctx.db.normalizeId("directoryPeople", optStr(args.personId)!) ?? undefined
+      : undefined;
+    const borrowerName = str(args.borrowerName) || user.displayName;
+    const now = Date.now();
+    const loanId = await ctx.db.insert("loans", {
+      tenantId,
+      assetId: asset._id,
+      ...(borrowerUserId ? { userId: borrowerUserId } : {}),
+      ...(borrowerPersonId ? { personId: borrowerPersonId } : {}),
+      borrowerName,
+      startAt,
+      endAt,
+      status: "reserved",
+      ...(optStr(args.purpose) ? { purpose: optStr(args.purpose)!.slice(0, 200) } : {}),
+      createdByUserId: user._id,
+      createdAt: now,
+    });
+    await writeAudit(ctx, {
+      tenantId,
+      actorUserId: user._id,
+      action: "loan.reserved",
+      entityTable: "assets",
+      entityId: asset._id,
+      afterJson: JSON.stringify({ loanId, borrowerName, startDay: args.startDay, endDay: args.endDay, via: "gus" }),
+    });
+    return {
+      actionId: action.id,
+      tool: action.tool,
+      title: action.title,
+      status: "applied",
+      message: `Reserved loaner ${asset.assetTag} for ${borrowerName}.`,
+      record: { kind: "asset", id: asset._id, label: `${asset.assetTag} · ${asset.name}` },
     };
   }
 

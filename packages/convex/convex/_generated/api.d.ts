@@ -10,6 +10,8 @@
 
 import type * as account from "../account.js";
 import type * as ai from "../ai.js";
+import type * as aiGovernance from "../aiGovernance.js";
+import type * as aiGovernanceAnalyze from "../aiGovernanceAnalyze.js";
 import type * as aiTest from "../aiTest.js";
 import type * as alerts from "../alerts.js";
 import type * as alertsDispatch from "../alertsDispatch.js";
@@ -24,6 +26,7 @@ import type * as assetPhotoImport from "../assetPhotoImport.js";
 import type * as assetPhotoRead from "../assetPhotoRead.js";
 import type * as assets from "../assets.js";
 import type * as attachments from "../attachments.js";
+import type * as auditCampaigns from "../auditCampaigns.js";
 import type * as auth from "../auth.js";
 import type * as authMigrations from "../authMigrations.js";
 import type * as authz from "../authz.js";
@@ -59,6 +62,8 @@ import type * as entraConfig from "../entraConfig.js";
 import type * as featureRequests from "../featureRequests.js";
 import type * as files from "../files.js";
 import type * as fiscal from "../fiscal.js";
+import type * as fleetHygiene from "../fleetHygiene.js";
+import type * as fleetHygieneAnalyze from "../fleetHygieneAnalyze.js";
 import type * as gusTools from "../gusTools.js";
 import type * as handoffTemplates from "../handoffTemplates.js";
 import type * as hardwareReplacements from "../hardwareReplacements.js";
@@ -70,6 +75,7 @@ import type * as invoiceImportRead from "../invoiceImportRead.js";
 import type * as invoicePoMatching from "../invoicePoMatching.js";
 import type * as invoicePoMatchingAnalyze from "../invoicePoMatchingAnalyze.js";
 import type * as kits from "../kits.js";
+import type * as labelSettings from "../labelSettings.js";
 import type * as invoices from "../invoices.js";
 import type * as leaseReturns from "../leaseReturns.js";
 import type * as lib_access from "../lib/access.js";
@@ -180,6 +186,7 @@ import type * as lib_tenets from "../lib/tenets.js";
 import type * as lib_ticketingFetch from "../lib/ticketingFetch.js";
 import type * as lib_ticketingSources from "../lib/ticketingSources.js";
 import type * as lib_totp from "../lib/totp.js";
+import type * as lib_vendorMatch from "../lib/vendorMatch.js";
 import type * as lib_warrantyFetch from "../lib/warrantyFetch.js";
 import type * as lib_warrantySettings from "../lib/warrantySettings.js";
 import type * as lib_webauthn from "../lib/webauthn.js";
@@ -229,7 +236,9 @@ import type * as receipts from "../receipts.js";
 import type * as recordFields from "../recordFields.js";
 import type * as reportSchedules from "../reportSchedules.js";
 import type * as reporting from "../reporting.js";
+import type * as rmas from "../rmas.js";
 import type * as rollups from "../rollups.js";
+import type * as savedViews from "../savedViews.js";
 import type * as scan from "../scan.js";
 import type * as scheduledCheckouts from "../scheduledCheckouts.js";
 import type * as scim from "../scim.js";
@@ -237,6 +246,8 @@ import type * as secrets from "../secrets.js";
 import type * as selfService from "../selfService.js";
 import type * as signup from "../signup.js";
 import type * as stock from "../stock.js";
+import type * as stockForecast from "../stockForecast.js";
+import type * as stockForecastAnalyze from "../stockForecastAnalyze.js";
 import type * as stripe from "../stripe.js";
 import type * as support from "../support.js";
 import type * as system from "../system.js";
@@ -247,6 +258,7 @@ import type * as ticketSummariesAnalyze from "../ticketSummariesAnalyze.js";
 import type * as timeEntries from "../timeEntries.js";
 import type * as validators from "../validators.js";
 import type * as vehicles from "../vehicles.js";
+import type * as vendors from "../vendors.js";
 import type * as warranty from "../warranty.js";
 
 import type {
@@ -258,6 +270,8 @@ import type {
 declare const fullApi: ApiFromModules<{
   account: typeof account;
   ai: typeof ai;
+  aiGovernance: typeof aiGovernance;
+  aiGovernanceAnalyze: typeof aiGovernanceAnalyze;
   aiTest: typeof aiTest;
   alerts: typeof alerts;
   alertsDispatch: typeof alertsDispatch;
@@ -272,6 +286,7 @@ declare const fullApi: ApiFromModules<{
   assetPhotoRead: typeof assetPhotoRead;
   assets: typeof assets;
   attachments: typeof attachments;
+  auditCampaigns: typeof auditCampaigns;
   auth: typeof auth;
   authMigrations: typeof authMigrations;
   authz: typeof authz;
@@ -307,6 +322,8 @@ declare const fullApi: ApiFromModules<{
   featureRequests: typeof featureRequests;
   files: typeof files;
   fiscal: typeof fiscal;
+  fleetHygiene: typeof fleetHygiene;
+  fleetHygieneAnalyze: typeof fleetHygieneAnalyze;
   gusTools: typeof gusTools;
   handoffTemplates: typeof handoffTemplates;
   hardwareReplacements: typeof hardwareReplacements;
@@ -318,6 +335,7 @@ declare const fullApi: ApiFromModules<{
   invoicePoMatching: typeof invoicePoMatching;
   invoicePoMatchingAnalyze: typeof invoicePoMatchingAnalyze;
   kits: typeof kits;
+  labelSettings: typeof labelSettings;
   invoices: typeof invoices;
   leaseReturns: typeof leaseReturns;
   "lib/access": typeof lib_access;
@@ -428,6 +446,7 @@ declare const fullApi: ApiFromModules<{
   "lib/ticketingFetch": typeof lib_ticketingFetch;
   "lib/ticketingSources": typeof lib_ticketingSources;
   "lib/totp": typeof lib_totp;
+  "lib/vendorMatch": typeof lib_vendorMatch;
   "lib/warrantyFetch": typeof lib_warrantyFetch;
   "lib/warrantySettings": typeof lib_warrantySettings;
   "lib/webauthn": typeof lib_webauthn;
@@ -477,7 +496,9 @@ declare const fullApi: ApiFromModules<{
   recordFields: typeof recordFields;
   reportSchedules: typeof reportSchedules;
   reporting: typeof reporting;
+  rmas: typeof rmas;
   rollups: typeof rollups;
+  savedViews: typeof savedViews;
   scan: typeof scan;
   scheduledCheckouts: typeof scheduledCheckouts;
   scim: typeof scim;
@@ -485,6 +506,8 @@ declare const fullApi: ApiFromModules<{
   selfService: typeof selfService;
   signup: typeof signup;
   stock: typeof stock;
+  stockForecast: typeof stockForecast;
+  stockForecastAnalyze: typeof stockForecastAnalyze;
   stripe: typeof stripe;
   support: typeof support;
   system: typeof system;
@@ -495,6 +518,7 @@ declare const fullApi: ApiFromModules<{
   timeEntries: typeof timeEntries;
   validators: typeof validators;
   vehicles: typeof vehicles;
+  vendors: typeof vendors;
   warranty: typeof warranty;
 }>;
 

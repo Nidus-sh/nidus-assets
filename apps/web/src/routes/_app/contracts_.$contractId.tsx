@@ -117,6 +117,24 @@ function ContractDetail() {
       <Section title="Details">
         <DetailList
           items={[
+            [
+              "Vendor",
+              contract.vendor ? (
+                contract.vendorId ? (
+                  <Link
+                    to="/vendors/$vendorId"
+                    params={{ vendorId: contract.vendorId }}
+                    className="text-primary hover:underline"
+                  >
+                    {contract.vendor}
+                  </Link>
+                ) : (
+                  contract.vendor
+                )
+              ) : (
+                "—"
+              ),
+            ],
             ["Coverage", contract.coverage ?? "—"],
             ["Starts", contract.startDay ? formatDay(contract.startDay) : "—"],
             ["Notice period", contract.noticeDays === null ? "—" : `${contract.noticeDays} days (decide by ${formatDay(contract.decisionDay)})`],

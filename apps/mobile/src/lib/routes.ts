@@ -26,10 +26,19 @@ export const routes = {
   newStock: h("/stock/new"),
   location: (id: string) => h(`/location/${id}`),
   locations: h("/locations"),
+  vendors: h("/vendors"),
+  vendor: (id: string) => h(`/vendor/${id}`),
+  vendorForm: (vendorId?: string) =>
+    h(vendorId ? { pathname: "/vendor-form", params: { vendorId } } : "/vendor-form"),
   person: (userId: string) => h(`/person/${userId}`),
   directoryPerson: (personId: string) => h(`/directory/${personId}`),
   inbox: h("/inbox"),
   counts: h("/counts"),
+  audits: h("/audits"),
+  audit: (id: string) => h(`/audit/${id}`),
+  fleetHygiene: h("/fleet-hygiene"),
+  stockForecast: h("/stock-forecast"),
+  aiGovernance: h("/ai-governance"),
   discovery: (bucket = "new") => h(({ pathname: "/discovery", params: { bucket } })),
   networkScan: h("/network-scan"),
   ask: h("/ask"),
@@ -69,6 +78,16 @@ export const routes = {
   licenseForm: (licenseId?: string) =>
     h(licenseId ? { pathname: "/license-form", params: { licenseId } } : "/license-form"),
   repairs: h("/repairs"),
+  rma: (id: string) => h(`/rma/${id}`),
+  rmaForm: (params?: {
+    rmaId?: string;
+    mode?: "open" | "edit" | "close";
+    outcome?: "closed" | "cancelled";
+    assetId?: string;
+    assetTag?: string;
+    vendorId?: string;
+    vendorName?: string;
+  }) => h(params ? { pathname: "/rma-form", params } : "/rma-form"),
   repairForm: (params?: {
     assetId?: string;
     assetTag?: string;
@@ -194,9 +213,12 @@ export function linkTarget(href: string | null | undefined): LinkTarget | null {
       return id ? route(routes.asset(id)) : { kind: "tab", tab: "assets" };
     }
     case "inventory":
+      if (id === "forecast") return route(routes.stockForecast);
       return id ? route(routes.stock(id)) : { kind: "tab", tab: "inventory" };
     case "locations":
       return route(id ? routes.location(id) : routes.locations);
+    case "vendors":
+      return route(id ? routes.vendor(id) : routes.vendors);
     case "categories":
       if (id === "templates") return route(routes.categoryTemplates);
       return route(id ? routes.category(id) : routes.categories);
@@ -218,6 +240,7 @@ export function linkTarget(href: string | null | undefined): LinkTarget | null {
       if (id === "savings") return route(routes.saasSavings(query.get("runId") ?? undefined));
       return route(id ? routes.license(id) : routes.licenses);
     case "repairs":
+      if (id === "rmas" && parts[2]) return route(routes.rma(parts[2]));
       return route(routes.repairs);
     case "loaners":
       if (id === "desk") return route(routes.loanerDesk(query.get("tag") ?? undefined));
@@ -246,12 +269,17 @@ export function linkTarget(href: string | null | undefined): LinkTarget | null {
       }
       return route(routes.saleProceeds);
     case "reports":
+      if (id === "hygiene") return route(routes.fleetHygiene);
       if (id === "monthly") {
         const summaryId = query.get("summaryId") ?? undefined;
         const period = query.get("period") ?? undefined;
         return route(routes.monthlySummary(summaryId || period ? { summaryId, period } : undefined));
       }
       return route(routes.reports);
+    case "audits":
+      return route(id ? routes.audit(id) : routes.audits);
+    case "ai-governance":
+      return route(routes.aiGovernance);
     case "exports":
       return route(routes.exports);
     case "import":

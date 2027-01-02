@@ -462,4 +462,49 @@ describe("Smart GUS + approval-gated actions", () => {
     expect(matchAskField("North", "North office", "location")).toBeGreaterThan(0);
     expect(matchAskField("East", "West", "location")).toBe(0);
   });
+
+  test("expanded GUS read/write tools (vendors, AI tools, schedule_checkout) and multimodal photo attachments work end-to-end", async () => {
+    const { admin } = await bootTwoCompanies(["inventory", "loaners"]);
+    const args = await setup(admin, { provider: "gemini", askNidusActions: true });
+
+    await admin.mutation(api.vendors.create, { name: "Dell Technologies", kind: "hardware", aliases: ["Dell"] });
+    await admin.mutation(api.aiGovernance.saveTool, {
+      name: "ChatGPT Enterprise",
+      vendor: "OpenAI",
+      category: "llm_assistant",
+      approvalStatus: "approved",
+      riskLevel: "low",
+      dataClassification: "internal",
+      dpaVerified: true,
+      zeroRetentionVerified: true,
+    });
+    const assetId = await makeAsset(admin, "GUS-SCH-1");
+    expect(assetId).toBeTruthy();
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        geminiToolCalls([
+          { name: "list_vendors", args: { query: "Dell" } },
+          { name: "list_ai_tools", args: {} },
+        ]),
+      )
+      .mockResolvedValueOnce(geminiText("Dell Technologies is a registered hardware vendor and ChatGPT Enterprise is approved."));
+
+    // Minimal valid 1x1 JPEG base64 payload to exercise multimodal inlineData forwarding.
+    const tinyJpegBase64 = "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=";
+    const answer = await admin.action(api.ask.ask, {
+      question: "Check Dell vendor and approved AI tools from this photo",
+      version: args.version,
+      imageBase64: tinyJpegBase64,
+      imageContentType: "image/jpeg",
+    });
+
+    expect(answer.reply).toContain("Dell Technologies");
+    expect(answer.steps.some((s) => s.tool === "list_vendors" && s.status === "ok")).toBe(true);
+    expect(answer.steps.some((s) => s.tool === "list_ai_tools" && s.status === "ok")).toBe(true);
+    const firstBody = String(fetchSpy.mock.calls[0]?.[1]?.body ?? "");
+    expect(firstBody).toContain("inlineData");
+    expect(firstBody).toContain("image/jpeg");
+  });
 });

@@ -30,6 +30,7 @@ import { FilePicker } from "~/components/file-picker";
 import { Spinner } from "~/components/ui/spinner";
 import { INVOICE_ACCEPT, invoiceFileError, invoiceFileType, postInvoiceFile, prepareInvoiceFile } from "~/lib/invoice-file";
 import { Input } from "~/components/ui/input";
+import { VendorInput } from "~/components/vendor-picker";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
@@ -460,13 +461,7 @@ function InvoiceDetailsForm({
         </Field>
         <Field>
           <FieldLabel htmlFor="invoice-vendor">Vendor</FieldLabel>
-          <Input
-            id="invoice-vendor"
-            value={vendor}
-            maxLength={120}
-            autoComplete="off"
-            onChange={(event) => setVendor(event.target.value)}
-          />
+          <VendorInput id="invoice-vendor" value={vendor} onChange={(val) => setVendor(val)} />
         </Field>
       </div>
       <div className="flex justify-end">

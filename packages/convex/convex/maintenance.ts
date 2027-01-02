@@ -22,6 +22,7 @@ import { assertModuleOn, hasFeature, requireFeature } from "./lib/features";
 import { deleteStoredFile, fileUploadUrl, resolveUpload, storedFileUrl } from "./lib/files";
 import { inScope, type LocationScope } from "./lib/locationScope";
 import { buildSaleLine, insertReceipt, resolveBuyer, usableEmail } from "./lib/receipts";
+import { resolveVendorRef } from "./lib/vendorMatch";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -73,6 +74,7 @@ function presentRecord(row: Doc<"maintenanceRecords">, opener: string | null) {
     status: row.status,
     title: row.title,
     vendor: row.vendor ?? null,
+    vendorId: row.vendorId ?? null,
     reference: row.reference ?? null,
     costMinor: row.costMinor ?? null,
     currency: row.currency ?? null,
@@ -105,6 +107,7 @@ async function presentDisposal(ctx: Reader, row: Doc<"assetDisposals">) {
     method: row.method,
     disposedDay: row.disposedDay,
     vendor: row.vendor ?? null,
+    vendorId: row.vendorId ?? null,
     buyerKind,
     buyerUserId: row.buyerUserId ?? null,
     buyerPersonId: row.buyerPersonId ?? null,
@@ -242,6 +245,7 @@ export const open = mutation({
     kind: maintenanceKind,
     title: v.string(),
     vendor: v.optional(v.string()),
+    vendorId: v.optional(v.id("vendors")),
     reference: v.optional(v.string()),
     /** Set the asset to In repair until this record is closed (only when nobody holds it). */
     markInRepair: v.boolean(),
@@ -258,6 +262,10 @@ export const open = mutation({
       if (held(asset)) throw itamError("BAD_REQUEST", "Return the asset before marking it in repair, or leave its status as it is.");
       if (asset.status !== "in_repair") previousStatus = asset.status;
     }
+    const resolvedVendor = await resolveVendorRef(ctx, tenantId, {
+      vendorId: args.vendorId,
+      vendor: args.vendor,
+    });
     const now = Date.now();
     const recordId = await ctx.db.insert("maintenanceRecords", {
       tenantId,
@@ -265,7 +273,8 @@ export const open = mutation({
       kind: args.kind,
       status: "open",
       title,
-      vendor: cleanText(args.vendor, 120),
+      vendor: cleanText(resolvedVendor.vendor, 120),
+      ...(resolvedVendor.vendorId ? { vendorId: resolvedVendor.vendorId } : {}),
       reference: cleanText(args.reference, 120),
       ...(previousStatus ? { previousStatus } : {}),
       openedAt: now,
@@ -338,6 +347,7 @@ export const dispose = mutation({
     method: disposalMethod,
     disposedDay: v.string(),
     vendor: v.optional(v.string()),
+    vendorId: v.optional(v.id("vendors")),
     /** Sale/buyout (#151): company account holder buying the asset. */
     buyerUserId: v.optional(v.id("users")),
     /** Sale/buyout (#151): directory person (including departing/disabled) buying the asset. */
@@ -424,13 +434,18 @@ export const dispose = mutation({
         certificateFileName: cleanText(args.certificateFileName, 120) ?? "certificate",
       };
     }
-    const vendorText = cleanText(args.vendor, 120) ?? (buyer ? buyer.name : undefined);
+    const resolvedVendor = await resolveVendorRef(ctx, tenantId, {
+      vendorId: args.vendorId,
+      vendor: args.vendor,
+    });
+    const vendorText = cleanText(resolvedVendor.vendor, 120) ?? (buyer ? buyer.name : undefined);
     const disposalId = await ctx.db.insert("assetDisposals", {
       tenantId,
       assetId: asset._id,
       method: args.method,
       disposedDay: args.disposedDay,
       vendor: vendorText,
+      ...(resolvedVendor.vendorId ? { vendorId: resolvedVendor.vendorId } : {}),
       ...(buyer?.userId ? { buyerUserId: buyer.userId } : {}),
       ...(buyer?.personId ? { buyerPersonId: buyer.personId } : {}),
       ...(buyer ? { buyerName: buyer.name } : {}),
