@@ -19,7 +19,24 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const pkg = require("../package.json");
 const urls = require("./urls");
+
+/**
+ * True when running as the Microsoft Store (AppX/MSIX) build. Checks:
+ * 1. Electron's `process.windowsStore` flag (AppX package identity),
+ * 2. The build-time `nidusDistribution: "microsoft-store"` stamp baked into `dist:win:store`, and
+ * 3. Running from the Windows `WindowsApps` package directory.
+ * @param {{ windowsStore?: boolean, platform?: string, execPath?: string }} [proc]
+ * @param {{ nidusDistribution?: string }} [meta]
+ * @returns {boolean}
+ */
+function isWindowsStoreBuild(proc = process, meta = /** @type {{ nidusDistribution?: string }} */ (pkg)) {
+  if (/** @type {{ windowsStore?: boolean }} */ (proc).windowsStore) return true;
+  if (meta?.nidusDistribution === "microsoft-store") return true;
+  if (proc.platform === "win32" && /[\\/]WindowsApps[\\/]/i.test(String(proc.execPath ?? ""))) return true;
+  return false;
+}
 
 /**
  * Ed25519 public key (SPKI PEM) paired with the GitHub Actions secret
@@ -345,7 +362,7 @@ function installLinux(file) {
  * @returns {Promise<{ ok: boolean, message?: string }>}
  */
 async function install(release, allowed, onProgress, deps = {}) {
-  const windowsStore = deps.windowsStore ?? Boolean(/** @type {{ windowsStore?: boolean }} */ (process).windowsStore);
+  const windowsStore = deps.windowsStore ?? isWindowsStoreBuild();
   if (windowsStore) {
     return { ok: false, message: "Updates are handled automatically by the Microsoft Store." };
   }
@@ -397,6 +414,7 @@ module.exports = {
   compareSemver,
   install,
   installWindows,
+  isWindowsStoreBuild,
   manifestUrlsForRelease,
   parseSha256Sums,
   verifySignedManifest,

@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { desktopPlatform, isNewerVersion, desktopKindFromUserAgent } from "./desktop.ts";
+import { canPromptDesktopUpdate, desktopPlatform, isNewerVersion, desktopKindFromUserAgent } from "./desktop.ts";
+
+test("canPromptDesktopUpdate disables update prompts on Microsoft Store builds and when updates bridge is absent", () => {
+  const updates = {
+    install: async () => ({ ok: true }),
+    onProgress: () => () => undefined,
+  };
+  assert.equal(canPromptDesktopUpdate(null), false);
+  assert.equal(canPromptDesktopUpdate({ platform: "win32", version: "2.1.0", updates }), true);
+  assert.equal(canPromptDesktopUpdate({ platform: "darwin", version: "2.1.0", updates }), true);
+  assert.equal(canPromptDesktopUpdate({ platform: "win32", version: "2.1.0", windowsStore: true, updates }), false);
+  assert.equal(canPromptDesktopUpdate({ platform: "win32", version: "2.1.0", windowsStore: true }), false);
+  assert.equal(canPromptDesktopUpdate({ platform: "win32", version: "2.1.0" }), false);
+  assert.equal(canPromptDesktopUpdate({ platform: "freebsd", version: "2.1.0", updates }), false);
+});
 
 test("versions compare part by part", () => {
   assert.ok(isNewerVersion("2.0.0", "1.25"));

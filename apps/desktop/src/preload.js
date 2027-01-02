@@ -14,23 +14,23 @@ function subscribe(channel, listener) {
   };
 }
 
+const isWindowsStore =
+  Boolean(/** @type {{ windowsStore?: boolean }} */ (process).windowsStore) ||
+  process.argv.includes("--nidus-windows-store") ||
+  (process.platform === "win32" && /[\\/]WindowsApps[\\/]/i.test(String(process.execPath ?? "")));
+
 /** @type {Record<string, unknown>} */
 const bridge = {
   platform: process.platform,
   arch: process.arch,
   version: (process.argv.find((arg) => arg.startsWith("--nidus-version=")) ?? "").split("=")[1] || null,
+  windowsStore: isWindowsStore,
   /** @param {"light" | "dark"} mode */
   setTheme: (mode) => ipcRenderer.send("theme:set", mode),
   /** @param {number} count */
   setBadge: (count) => ipcRenderer.send("badge:set", count),
   /** @param {{ title: string, body: string, path: string }} notice */
   notify: (notice) => ipcRenderer.send("notify", notice),
-  updates: {
-    /** @param {unknown} release */
-    install: (release) => ipcRenderer.invoke("updates:install", release),
-    /** @param {(fraction: number) => void} listener */
-    onProgress: (listener) => subscribe("updates:progress", listener),
-  },
   networkScanner: {
     status: () => ipcRenderer.invoke("network-scan:status"),
     /** @param {unknown} input */
@@ -40,6 +40,16 @@ const bridge = {
     onProgress: (listener) => subscribe("network-scan:progress", listener),
   },
 };
+
+// Microsoft Store handles updates automatically; never expose the self-updater bridge in Store builds.
+if (!isWindowsStore) {
+  bridge.updates = {
+    /** @param {unknown} release */
+    install: (release) => ipcRenderer.invoke("updates:install", release),
+    /** @param {(fraction: number) => void} listener */
+    onProgress: (listener) => subscribe("updates:progress", listener),
+  };
+}
 
 if (process.platform === "darwin") {
   bridge.invoiceReader = {

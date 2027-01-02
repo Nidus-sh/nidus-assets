@@ -1,7 +1,7 @@
 {
   "name": "nidus-desktop",
   "productName": "Nidus for IT",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Nidus for Mac, Windows and Linux: the Nidus web app in its own window.",
   "private": true,
   "license": "AGPL-3.0-or-later",
@@ -18,7 +18,7 @@
     "dist:mac": "sh scripts/dist-mac.sh",
     "dist:linux": "node scripts/dist-linux.mjs",
     "dist:win": "electron-builder --win --publish never",
-    "dist:win:store": "electron-builder --win appx --publish never",
+    "dist:win:store": "electron-builder --win appx --publish never -c.extraMetadata.nidusDistribution=microsoft-store",
     "icon": "xcrun swift scripts/make-icon-layers.swift && xcrun swift scripts/make-icon.swift",
     "prestart": "npm run build:scanner && node scripts/dev-bundle.mjs",
     "predev:local": "npm run build:scanner && node scripts/dev-bundle.mjs"

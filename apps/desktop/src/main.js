@@ -57,6 +57,7 @@ function current() {
 }
 
 const isWindows = process.platform === "win32";
+const isWindowsStore = updater.isWindowsStoreBuild();
 
 /**
  * The page's light or dark (theme:set), which can differ from the system's when
@@ -214,7 +215,10 @@ function createWindow(options = {}) {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: true,
-      additionalArguments: [`--nidus-version=${app.getVersion()}`],
+      additionalArguments: [
+        `--nidus-version=${app.getVersion()}`,
+        ...(isWindowsStore ? ["--nidus-windows-store"] : []),
+      ],
     },
   });
   if (!from && state.maximized) win.maximize();
@@ -496,7 +500,7 @@ function buildMenu() {
           ? []
           : /** @type {Electron.MenuItemConstructorOptions[]} */ ([
               { type: "separator" },
-              { label: "Check for Updates…", click: () => go("/get-apps") },
+              ...(isWindowsStore ? [] : [{ label: "Check for Updates…", click: () => go("/get-apps") }]),
               { label: `About ${PRODUCT}`, click: showAbout },
             ])),
       ],
