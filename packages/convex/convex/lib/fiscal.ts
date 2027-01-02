@@ -1,6 +1,16 @@
 import {
-  addUtcMonths, costCenterKey, effectiveDepreciationMonths, effectiveFiscalStartMonth,
-  fiscalQuarterOf, fiscalYearOf, isOwnedAsset, normalizeCostCenter, validateMoney,
+  addUtcMonths,
+  costCenterKey,
+  effectiveDepreciationMethod,
+  effectiveDepreciationMonths,
+  effectiveFiscalStartMonth,
+  effectiveSalvagePct,
+  fiscalQuarterOf,
+  fiscalYearOf,
+  isOwnedAsset,
+  normalizeCostCenter,
+  validateMoney,
+  type DepreciationMethod,
 } from "@itam/shared";
 import type { PaginationOptions } from "convex/server";
 import { v, type Infer } from "convex/values";
@@ -29,6 +39,42 @@ export async function depreciationLookup(ctx: Reader, tenantId: Id<"tenants">) {
   }
   const companyMonths = effectiveDepreciationMonths(null, company?.depreciationMonths);
   return (asset: Pick<Doc<"assets">, "categoryId">) => byCategory.get(asset.categoryId) ?? companyMonths;
+}
+
+export type EffectiveDepreciationPolicy = {
+  months: number;
+  method: DepreciationMethod;
+  salvagePct: number;
+};
+
+/**
+ * Full depreciation policy per asset (Wave 3D): months, method (straight-line,
+ * 150% declining balance, 200% double-declining), and salvage-value % floor.
+ * Category overrides take precedence over company defaults.
+ */
+export async function depreciationPolicyLookup(ctx: Reader, tenantId: Id<"tenants">) {
+  const company = await ctx.db.get(tenantId);
+  const byCategory = new Map<Id<"categories">, EffectiveDepreciationPolicy>();
+  for (const isArchived of [false, true]) {
+    const rows = await ctx.db
+      .query("categories")
+      .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", isArchived))
+      .take(500);
+    for (const row of rows) {
+      byCategory.set(row._id, {
+        months: effectiveDepreciationMonths(row.depreciationMonths, company?.depreciationMonths),
+        method: effectiveDepreciationMethod(row.depreciationMethod, company?.depreciationMethod),
+        salvagePct: effectiveSalvagePct(row.salvageValuePct, company?.salvageValuePct),
+      });
+    }
+  }
+  const fallback: EffectiveDepreciationPolicy = {
+    months: effectiveDepreciationMonths(null, company?.depreciationMonths),
+    method: effectiveDepreciationMethod(null, company?.depreciationMethod),
+    salvagePct: effectiveSalvagePct(null, company?.salvageValuePct),
+  };
+  return (asset: Pick<Doc<"assets">, "categoryId">): EffectiveDepreciationPolicy =>
+    byCategory.get(asset.categoryId) ?? fallback;
 }
 
 /**

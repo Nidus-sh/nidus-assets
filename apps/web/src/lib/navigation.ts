@@ -868,6 +868,7 @@ function detailCrumbLabel(base: NavPath, rest: string): string {
   if (base === "/inventory" && segments[0] === "forecast") return "Demand forecast";
   if (base === "/reports" && segments[0] === "hygiene") return "Fleet hygiene";
   if (base === "/reports" && segments[0] === "monthly") return "Monthly summary";
+  if (base === "/reports" && segments[0] === "posture") return "Endpoint posture";
   if (base === "/repairs" && segments[0] === "rmas") return "RMA details";
   if (base === "/mileage" && segments[0] === "statement") return "Statement";
   if (base === "/receipts" && segments[segments.length - 1] === "sign") return "Sign receipt";

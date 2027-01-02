@@ -14,8 +14,11 @@
 import { exportFieldEntries } from "./recordFields";
 import {
   RECORD_FIELD_COLUMN_PREFIX,
+  DEPRECIATION_METHOD_LABELS,
   canExport,
+  computeMonthlyDepreciationMinor,
   customFieldCell,
+  isOwnedAsset,
   EXPORT_COLUMNS,
   EXPORT_KIND_LABELS,
   EXPORT_NUMERIC_COLUMNS,
@@ -61,7 +64,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { costCenterResolver, refreshPage } from "./lib/fiscal";
+import { costCenterResolver, depreciationPolicyLookup, refreshPage } from "./lib/fiscal";
 import { requireActor } from "./lib/access";
 import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScope";
 import { writeAudit } from "./lib/audit";
@@ -368,7 +371,13 @@ export const build = internalAction({
         }
         cursor = page.continueCursor;
       }
-      if (job.kind === "hardware_refresh" || job.kind === "locations" || job.kind === "categories" || job.kind === "projects") {
+      if (
+        job.kind === "hardware_refresh" ||
+        job.kind === "gl_depreciation" ||
+        job.kind === "locations" ||
+        job.kind === "categories" ||
+        job.kind === "projects"
+      ) {
         rows.sort((left, right) => left.sort.localeCompare(right.sort));
       }
       const customHeader = (key: string) => (key.startsWith(RECORD_FIELD_COLUMN_PREFIX) ? key : `${CUSTOM_PREFIX}${key}`);
@@ -1019,8 +1028,58 @@ const assetSalesPage: PageBuilder = async (ctx, job, opts, lookup) => {
   return { rows, isDone: result.isDone, continueCursor: result.continueCursor };
 };
 
+const glDepreciationPage: PageBuilder = async (ctx, job, opts, lookup) => {
+  const period = job.period;
+  if (!period) return { rows: [], isDone: true, continueCursor: "" };
+  const match = /^(\d{4})-(\d{2})$/.exec(period);
+  if (!match) return { rows: [], isDone: true, continueCursor: "" };
+  const postingDate = isoDate(Date.UTC(Number(match[1]), Number(match[2]), 0));
+  const [policyOf, resolveCenter] = await Promise.all([
+    depreciationPolicyLookup(ctx, job.tenantId),
+    costCenterResolver(ctx, job.tenantId),
+  ]);
+  const result = await ctx.db
+    .query("assets")
+    .withIndex("by_company_and_archived", (q) => q.eq("tenantId", job.tenantId).eq("isArchived", false))
+    .paginate(opts);
+  const rows: PageRow[] = [];
+  for (const asset of result.page) {
+    if (!isOwnedAsset(asset.ownership)) continue;
+    if (asset.purchaseDate === undefined || asset.purchaseCostMinor === undefined || !asset.purchaseCurrency) continue;
+    const policy = policyOf(asset);
+    const calc = computeMonthlyDepreciationMinor(asset.purchaseCostMinor, asset.purchaseDate, period, policy.months, {
+      method: policy.method,
+      salvagePct: policy.salvagePct,
+    });
+    if (!calc || calc.expenseMinor <= 0) continue;
+    const costCenter = (await resolveCenter(asset)) ?? "";
+    const category = await lookup.categoryName(asset.categoryId);
+    rows.push({
+      sort: `${costCenter.toLowerCase()}|${asset.purchaseCurrency.toUpperCase()}|${asset.assetTag}`,
+      custom: [],
+      cells: [
+        postingDate,
+        period,
+        costCenter,
+        category,
+        asset.assetTag,
+        asset.name,
+        DEPRECIATION_METHOD_LABELS[policy.method],
+        "6200 Depreciation Expense",
+        "1590 Accumulated Depreciation",
+        minorToAmount(calc.expenseMinor),
+        minorToAmount(calc.accumulatedMinor),
+        minorToAmount(calc.endingBookValueMinor),
+        asset.purchaseCurrency.trim().toUpperCase(),
+      ],
+    });
+  }
+  return { rows, isDone: result.isDone, continueCursor: result.continueCursor };
+};
+
 const PAGES: Record<ExportKind, PageBuilder> = {
   hardware_refresh: hardwareRefreshPage,
+  gl_depreciation: glDepreciationPage,
   asset_sales: assetSalesPage,
   assets: assetsPage,
   stock: stockPage,

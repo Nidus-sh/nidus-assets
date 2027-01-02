@@ -41,6 +41,7 @@ export const routes = {
   audits: h("/audits"),
   audit: (id: string) => h(`/audit/${id}`),
   fleetHygiene: h("/fleet-hygiene"),
+  endpointPosture: h("/endpoint-posture"),
   stockForecast: h("/stock-forecast"),
   aiGovernance: h("/ai-governance"),
   discovery: (bucket = "new") => h(({ pathname: "/discovery", params: { bucket } })),
@@ -280,6 +281,7 @@ export function linkTarget(href: string | null | undefined): LinkTarget | null {
       }
       return route(routes.saleProceeds);
     case "reports":
+      if (id === "posture") return route(routes.endpointPosture);
       if (id === "hygiene") return route(routes.fleetHygiene);
       if (id === "monthly") {
         const summaryId = query.get("summaryId") ?? undefined;

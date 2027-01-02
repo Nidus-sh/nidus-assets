@@ -1,7 +1,16 @@
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
-import { formatMinor, MONTH_NAMES, readConvexError, timeZoneNames } from "@itam/shared";
+import {
+  DEPRECIATION_METHODS,
+  DEPRECIATION_METHOD_LABELS,
+  MAX_SALVAGE_PCT,
+  MONTH_NAMES,
+  formatMinor,
+  readConvexError,
+  timeZoneNames,
+  type DepreciationMethod,
+} from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -63,10 +72,12 @@ function FinancePage() {
         .
       </p>
       <PolicyCard
-        key={`${policy.companyMonths ?? "default"}:${policy.fiscalYearStartMonth}`}
+        key={`${policy.companyMonths ?? "default"}:${policy.fiscalYearStartMonth}:${policy.depreciationMethod}:${policy.salvageValuePct}`}
         companyMonths={policy.companyMonths}
         defaultMonths={policy.defaultMonths}
         maxMonths={policy.maxMonths}
+        depreciationMethod={policy.depreciationMethod}
+        salvageValuePct={policy.salvageValuePct}
         fiscalYearStartMonth={policy.fiscalYearStartMonth}
       />
       <PoApprovalCard
@@ -115,35 +126,59 @@ function PolicyCard({
   companyMonths,
   defaultMonths,
   maxMonths,
+  depreciationMethod,
+  salvageValuePct,
   fiscalYearStartMonth,
 }: {
   companyMonths: number | null;
   defaultMonths: number;
   maxMonths: number;
+  depreciationMethod: DepreciationMethod;
+  salvageValuePct: number;
   fiscalYearStartMonth: number;
 }) {
   const save = useMutation(api.fiscal.setPolicy);
   const [months, setMonths] = useState(companyMonths === null ? "" : String(companyMonths));
+  const [method, setMethod] = useState<DepreciationMethod>(depreciationMethod);
+  const [salvage, setSalvage] = useState(salvageValuePct === 0 ? "" : String(salvageValuePct));
   const [startMonth, setStartMonth] = useState(String(fiscalYearStartMonth));
   const [pending, setPending] = useState(false);
   const read = readMonths(months, maxMonths);
+  const salvageValid =
+    salvage.trim() === "" ||
+    (/^\d+$/.test(salvage.trim()) && Number(salvage.trim()) >= 0 && Number(salvage.trim()) <= MAX_SALVAGE_PCT);
+  const parsedSalvage = salvage.trim() === "" ? 0 : Number(salvage.trim());
 
   return (
     <SettingsSection
       card
       title="Depreciation and fiscal year"
-      description="Book value is straight-line from the purchase date to zero. Reports, the dashboard, and asset pages use it. Only owned assets depreciate: leased, rented, and vendor-managed gear has no book value. The fiscal year sets which purchases count against each year's budget."
+      description={
+        <>
+          Configure straight-line or declining-balance depreciation with an optional salvage-value floor. Reports,
+          asset TCO, and monthly{" "}
+          <Link to="/exports" className="text-primary hover:underline">
+            GL depreciation journals
+          </Link>{" "}
+          use this policy. Only owned assets depreciate.
+        </>
+      }
     >
       <form
         className="flex min-w-0 flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!read.ok) return;
+          if (!read.ok || !salvageValid) return;
           setPending(true);
-          void save({ depreciationMonths: read.value, fiscalYearStartMonth: Number(startMonth) })
+          void save({
+            depreciationMonths: read.value,
+            fiscalYearStartMonth: Number(startMonth),
+            depreciationMethod: method,
+            salvageValuePct: parsedSalvage,
+          })
             .then((result) =>
               toast.success(
-                `Assets depreciate over ${result.effectiveMonths} months. The fiscal year starts in ${MONTH_NAMES[result.fiscalYearStartMonth - 1]}.`,
+                `Assets depreciate via ${DEPRECIATION_METHOD_LABELS[result.effectiveMethod]} over ${result.effectiveMonths} months (${result.effectiveSalvagePct}% salvage). Fiscal year starts in ${MONTH_NAMES[result.fiscalYearStartMonth - 1]}.`,
               ),
             )
             .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the finance settings.")))
@@ -166,13 +201,35 @@ function PolicyCard({
             </FieldDescription>
           </Field>
           <Field>
+            <FieldLabel htmlFor="depreciation-method">Depreciation method</FieldLabel>
+            <OptionSelect
+              id="depreciation-method"
+              value={method}
+              onValueChange={(val) => setMethod(val as DepreciationMethod)}
+              options={DEPRECIATION_METHODS.map((m) => ({ value: m, label: DEPRECIATION_METHOD_LABELS[m] }))}
+            />
+            <FieldDescription>Declining methods switch to straight-line cleanly at the end of life.</FieldDescription>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="salvage-pct">Salvage value floor (%)</FieldLabel>
+            <Input
+              id="salvage-pct"
+              inputMode="numeric"
+              value={salvage}
+              placeholder="0"
+              aria-invalid={!salvageValid || undefined}
+              onChange={(event) => setSalvage(event.target.value)}
+            />
+            <FieldDescription>Residual percentage kept on the books (0–{MAX_SALVAGE_PCT}%).</FieldDescription>
+          </Field>
+          <Field>
             <FieldLabel htmlFor="fiscal-start">Fiscal year starts in</FieldLabel>
             <OptionSelect id="fiscal-start" value={startMonth} onValueChange={setStartMonth} options={MONTH_OPTIONS} />
             <FieldDescription>A fiscal year is named for the year it ends in.</FieldDescription>
           </Field>
         </div>
         <SettingsActions>
-          <Button type="submit" disabled={pending || !read.ok}>
+          <Button type="submit" disabled={pending || !read.ok || !salvageValid}>
             Save
           </Button>
         </SettingsActions>

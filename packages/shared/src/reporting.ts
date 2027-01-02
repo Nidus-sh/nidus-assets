@@ -57,6 +57,7 @@ export const ALERT_RULE_KEYS = [
   "loans_overdue",
   "audit_overdue",
   "maintenance_due",
+  "os_eol_approaching",
 ] as const;
 export type AlertRuleKey = (typeof ALERT_RULE_KEYS)[number];
 
@@ -182,6 +183,16 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
     slack: false,
     push: false,
   },
+  {
+    key: "os_eol_approaching",
+    label: "OS end-of-life risk",
+    description: "Weekly summary when active endpoints run an end-of-life operating system or one approaching EOL.",
+    severity: "info",
+    email: true,
+    teams: false,
+    slack: false,
+    push: false,
+  },
 ];
 
 /**
@@ -241,6 +252,7 @@ export const ALERT_RULE_AUDIENCE: Partial<Record<AlertRuleKey, Permission>> = {
   loans_overdue: "assets.assign",
   audit_overdue: "assets.write",
   maintenance_due: "assets.write",
+  os_eol_approaching: "assets.read",
 };
 
 /** Rules a person can mute for themselves. */

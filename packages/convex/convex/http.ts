@@ -1,5 +1,6 @@
 import {
   NETWORK_SCANNER_TOKEN_PREFIX,
+  buildOpenApiSpec,
   canonicalAssetTag,
   isCompanySlug,
   isTicketingProvider,
@@ -711,24 +712,34 @@ async function apiWrite(
   const url = new URL(request.url);
   const parts = apiPathParts(url.pathname);
   if (!parts) return apiJson(400, { error: "The path is not valid." });
-  const [resource = "", id] = parts;
+  const [resource = "", id, subresource] = parts;
   if (method === "POST" && resource === "discovery" && id === "network" && parts.length === 2) {
     return apiDiscoveryNetwork(ctx, request, key);
   }
   if (!key.startsWith("nds_") || key.length > 100) return apiJson(401, { error: "Send an API key as Authorization: Bearer nds_…" });
   const auth = await ctx.runMutation(internal.publicApi.authorize, { keyHash: await sha256Hex(new TextEncoder().encode(key)) });
   if (!auth.ok) return apiJson(auth.status, { error: auth.message });
-  if (resource !== "assets") return apiJson(405, { error: "Only assets and discovery/network accept writes." });
+  const WRITABLE_RESOURCES = new Set(["assets", "stock", "vendors", "shipments", "repairs", "contracts", "licenses", "purchase-orders"]);
+  if (!WRITABLE_RESOURCES.has(resource)) {
+    return apiJson(405, { error: `Writes are not supported on /api/v1/${resource}.` });
+  }
   const text = await request.text();
-  if (text.length > 50_000) return apiJson(413, { error: "Request is too large." });
+  if (text.length > 100_000) return apiJson(413, { error: "Request is too large." });
   let body: unknown;
   try {
-    body = JSON.parse(text);
+    body = text.trim() ? JSON.parse(text) : {};
   } catch {
     return apiJson(400, { error: "Send JSON." });
   }
   try {
-    const result = await ctx.runMutation(internal.publicApi.write, { keyId: auth.keyId, method, ...(id ? { id: id.slice(0, 120) } : {}), body });
+    const result = await ctx.runMutation(internal.publicApi.write, {
+      keyId: auth.keyId,
+      method,
+      resource,
+      ...(id ? { id: id.slice(0, 120) } : {}),
+      ...(subresource ? { subresource: subresource.slice(0, 60) } : {}),
+      body,
+    });
     return apiJson(result.status, result.body);
   } catch (error) {
     const data = (error as { data?: { message?: unknown } }).data;
@@ -754,6 +765,21 @@ http.route({
   pathPrefix: "/api/v1/",
   method: "GET",
   handler: httpAction(async (ctx, request) => {
+    const url = new URL(request.url);
+    const parts = apiPathParts(url.pathname);
+    if (!parts) return apiJson(400, { error: "The path is not valid." });
+    if (parts.length === 1 && parts[0] === "openapi.json") {
+      const forwarded = request.headers.get("x-forwarded-host");
+      const origin = forwarded ? `https://${forwarded.split(",")[0]!.trim()}` : url.origin;
+      return new Response(JSON.stringify(buildOpenApiSpec(origin), null, 2), {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "public, max-age=300",
+          "access-control-allow-origin": "*",
+        },
+      });
+    }
     const header = request.headers.get("authorization") ?? "";
     const key = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
     if (!key.startsWith("nds_") || key.length > 100) {
@@ -762,9 +788,6 @@ http.route({
     const keyHash = await sha256Hex(new TextEncoder().encode(key));
     const auth = await ctx.runMutation(internal.publicApi.authorize, { keyHash });
     if (!auth.ok) return apiJson(auth.status, { error: auth.message });
-    const url = new URL(request.url);
-    const parts = apiPathParts(url.pathname);
-    if (!parts) return apiJson(400, { error: "The path is not valid." });
     const [resource = "", id] = parts;
     const limit = Number(url.searchParams.get("limit") ?? "");
     const result = await ctx.runQuery(internal.publicApi.read, {

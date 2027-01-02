@@ -32,7 +32,13 @@ export async function forwardPublicApi(request: Request, deps: ProxyDeps): Promi
   }
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
-  const maxBytes = method === "POST" && url.pathname.replace(/\/+$/, "") === "/api/v1/discovery/network" ? 256_000 : 50_000;
+  const cleanPath = url.pathname.replace(/\/+$/, "");
+  const maxBytes =
+    method === "POST" && cleanPath === "/api/v1/discovery/network"
+      ? 256_000
+      : method === "POST" && cleanPath.endsWith("/telemetry")
+        ? 100_000
+        : 50_000;
   const body = method === "GET" ? undefined : await readLimitedText(request, maxBytes);
   if (body === null) {
     return new Response(JSON.stringify({ error: "Request is too large." }), {
@@ -46,6 +52,7 @@ export async function forwardPublicApi(request: Request, deps: ProxyDeps): Promi
     method,
     headers: {
       accept: "application/json",
+      "x-forwarded-host": url.host,
       // Convex trusts the visitor IP (per-key rate limits) only with the Worker's proof.
       ...buildWorkerProofHeaders(request, proof),
       ...(body !== undefined ? { "content-type": "application/json" } : {}),

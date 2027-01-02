@@ -2,17 +2,24 @@ import {
   BUDGET_SCAN_CAP,
   DEFAULT_DEPRECIATION_MONTHS,
   MAX_DEPRECIATION_MONTHS,
+  MAX_SALVAGE_PCT,
+  computeAssetTco,
+  computeBookValueMinor,
   costCenterKey,
+  effectiveDepreciationMethod,
   effectiveDepreciationMonths,
+  effectiveSalvagePct,
   effectiveTimeZone,
   isValidTimeZone,
   nextReportRun,
   effectiveFiscalStartMonth,
   fiscalYearOf,
   fiscalYearRange,
+  isValidDepreciationMethod,
   isValidDepreciationMonths,
   isValidFiscalStartMonth,
   isValidFiscalYear,
+  isValidSalvagePct,
   isOwnedAsset,
   isoDate,
   normalizeCostCenter,
@@ -20,7 +27,7 @@ import {
 } from "@itam/shared";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
-import { refreshPolicy } from "./validators";
+import { depreciationMethod, refreshPolicy } from "./validators";
 import { requireFeature } from "./lib/features";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
@@ -28,10 +35,10 @@ import { requireAnyPermission, requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
-import { costCenterResolver, refreshPage, refreshRow } from "./lib/fiscal";
+import { costCenterResolver, depreciationPolicyLookup, refreshPage, refreshRow } from "./lib/fiscal";
 import { projectBudgetsByCostCenter } from "./projects";
 import { loadDirectorySettings } from "./lib/directoryPeople";
-import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScope";
+import { assertUnscoped, denialFor, inScope, loadLocationScope, requireScoped } from "./lib/locationScope";
 
 const NOTES_MAX = 200;
 
@@ -42,6 +49,8 @@ export const policy = query({
     const access = await requireAnyPermission(ctx, ["reports.read", "admin.access"]);
     const company = access.company;
     const companyMonths = isValidDepreciationMonths(company.depreciationMonths) ? company.depreciationMonths : null;
+    const companyMethod = isValidDepreciationMethod(company.depreciationMethod) ? company.depreciationMethod : null;
+    const companySalvagePct = isValidSalvagePct(company.salvageValuePct) ? company.salvageValuePct : null;
     const categories = await ctx.db
       .query("categories")
       .withIndex("by_company_and_archived", (q) => q.eq("tenantId", company._id).eq("isArchived", false))
@@ -52,6 +61,10 @@ export const policy = query({
       maxMonths: MAX_DEPRECIATION_MONTHS,
       companyMonths,
       effectiveMonths: effectiveDepreciationMonths(null, companyMonths),
+      companyMethod,
+      depreciationMethod: effectiveDepreciationMethod(null, companyMethod),
+      companySalvagePct,
+      salvageValuePct: effectiveSalvagePct(null, companySalvagePct),
       fiscalYearStartMonth: startMonth,
       currentFiscalYear: fiscalYearOf(Date.now(), startMonth),
       poApprovalThresholdMinor: company.poApprovalThresholdMinor ?? null,
@@ -69,17 +82,23 @@ export const policy = query({
           name: row.name,
           months: isValidDepreciationMonths(row.depreciationMonths) ? row.depreciationMonths : null,
           effectiveMonths: effectiveDepreciationMonths(row.depreciationMonths, companyMonths),
+          method: isValidDepreciationMethod(row.depreciationMethod) ? row.depreciationMethod : null,
+          effectiveMethod: effectiveDepreciationMethod(row.depreciationMethod, companyMethod),
+          salvagePct: isValidSalvagePct(row.salvageValuePct) ? row.salvageValuePct : null,
+          effectiveSalvagePct: effectiveSalvagePct(row.salvageValuePct, companySalvagePct),
         }))
         .sort((left, right) => left.name.localeCompare(right.name)),
     };
   },
 });
 
-/** Company depreciation life and fiscal-year start. Null goes back to the default (36 months, January). */
+/** Company depreciation life, method, salvage floor, and fiscal-year start. */
 export const setPolicy = mutation({
   args: {
     depreciationMonths: v.union(v.number(), v.null()),
     fiscalYearStartMonth: v.union(v.number(), v.null()),
+    depreciationMethod: v.optional(v.union(depreciationMethod, v.null())),
+    salvageValuePct: v.optional(v.union(v.number(), v.null())),
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
@@ -89,19 +108,45 @@ export const setPolicy = mutation({
     if (args.fiscalYearStartMonth !== null && !isValidFiscalStartMonth(args.fiscalYearStartMonth)) {
       throw itamError("BAD_REQUEST", "Fiscal year start must be a month from 1 to 12.");
     }
+    if (args.salvageValuePct !== undefined && args.salvageValuePct !== null && !isValidSalvagePct(args.salvageValuePct)) {
+      throw itamError("BAD_REQUEST", `Salvage value must be a whole percentage from 0 to ${MAX_SALVAGE_PCT}.`);
+    }
     const before = {
       depreciationMonths: access.company.depreciationMonths ?? null,
       fiscalYearStartMonth: access.company.fiscalYearStartMonth ?? null,
+      depreciationMethod: access.company.depreciationMethod ?? null,
+      salvageValuePct: access.company.salvageValuePct ?? null,
     };
+    const nextMethod =
+      args.depreciationMethod === undefined
+        ? before.depreciationMethod
+        : args.depreciationMethod === null || args.depreciationMethod === "straight_line"
+          ? null
+          : args.depreciationMethod;
+    const nextSalvage =
+      args.salvageValuePct === undefined
+        ? before.salvageValuePct
+        : args.salvageValuePct === null || args.salvageValuePct === 0
+          ? null
+          : args.salvageValuePct;
     const after = {
       depreciationMonths: args.depreciationMonths,
       // January is the default, so it is stored as unset.
       fiscalYearStartMonth: args.fiscalYearStartMonth === 1 ? null : args.fiscalYearStartMonth,
+      depreciationMethod: nextMethod,
+      salvageValuePct: nextSalvage,
     };
-    if (before.depreciationMonths !== after.depreciationMonths || before.fiscalYearStartMonth !== after.fiscalYearStartMonth) {
+    if (
+      before.depreciationMonths !== after.depreciationMonths ||
+      before.fiscalYearStartMonth !== after.fiscalYearStartMonth ||
+      before.depreciationMethod !== after.depreciationMethod ||
+      before.salvageValuePct !== after.salvageValuePct
+    ) {
       await ctx.db.patch(access.company._id, {
         depreciationMonths: after.depreciationMonths ?? undefined,
         fiscalYearStartMonth: after.fiscalYearStartMonth ?? undefined,
+        depreciationMethod: after.depreciationMethod ?? undefined,
+        salvageValuePct: after.salvageValuePct ?? undefined,
       });
       await writeAudit(ctx, {
         tenantId: access.company._id,
@@ -116,6 +161,8 @@ export const setPolicy = mutation({
     return {
       effectiveMonths: effectiveDepreciationMonths(null, after.depreciationMonths),
       fiscalYearStartMonth: effectiveFiscalStartMonth(after.fiscalYearStartMonth),
+      effectiveMethod: effectiveDepreciationMethod(null, after.depreciationMethod),
+      effectiveSalvagePct: effectiveSalvagePct(null, after.salvageValuePct),
     };
   },
 });
@@ -194,9 +241,14 @@ export const setTimeZone = mutation({
   },
 });
 
-/** One asset category's depreciation life. Null follows the company. */
+/** One asset category's depreciation life, method, and salvage floor. Null follows the company. */
 export const setCategoryDepreciation = mutation({
-  args: { categoryId: v.id("categories"), depreciationMonths: v.union(v.number(), v.null()) },
+  args: {
+    categoryId: v.id("categories"),
+    depreciationMonths: v.union(v.number(), v.null()),
+    depreciationMethod: v.optional(v.union(depreciationMethod, v.null())),
+    salvageValuePct: v.optional(v.union(v.number(), v.null())),
+  },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
     const category = await requireCompanyDoc(await ctx.db.get(args.categoryId), access.company._id, "Category was not found.");
@@ -206,21 +258,44 @@ export const setCategoryDepreciation = mutation({
     if (args.depreciationMonths !== null && !isValidDepreciationMonths(args.depreciationMonths)) {
       throw itamError("BAD_REQUEST", `Depreciation must be a whole number of months from 1 to ${MAX_DEPRECIATION_MONTHS}.`);
     }
-    const before = category.depreciationMonths ?? null;
-    if (before !== args.depreciationMonths) {
-      await ctx.db.patch(category._id, { depreciationMonths: args.depreciationMonths ?? undefined, updatedAt: Date.now() });
+    if (args.salvageValuePct !== undefined && args.salvageValuePct !== null && !isValidSalvagePct(args.salvageValuePct)) {
+      throw itamError("BAD_REQUEST", `Salvage value must be a whole percentage from 0 to ${MAX_SALVAGE_PCT}.`);
+    }
+    const before = {
+      depreciationMonths: category.depreciationMonths ?? null,
+      depreciationMethod: category.depreciationMethod ?? null,
+      salvageValuePct: category.salvageValuePct ?? null,
+    };
+    const after = {
+      depreciationMonths: args.depreciationMonths,
+      depreciationMethod: args.depreciationMethod === undefined ? before.depreciationMethod : args.depreciationMethod,
+      salvageValuePct: args.salvageValuePct === undefined ? before.salvageValuePct : args.salvageValuePct,
+    };
+    if (
+      before.depreciationMonths !== after.depreciationMonths ||
+      before.depreciationMethod !== after.depreciationMethod ||
+      before.salvageValuePct !== after.salvageValuePct
+    ) {
+      await ctx.db.patch(category._id, {
+        depreciationMonths: after.depreciationMonths ?? undefined,
+        depreciationMethod: after.depreciationMethod ?? undefined,
+        salvageValuePct: after.salvageValuePct ?? undefined,
+        updatedAt: Date.now(),
+      });
       await writeAudit(ctx, {
         tenantId: access.company._id,
         actorUserId: access.user._id,
         action: "catalog.category_depreciation_updated",
         entityTable: "categories",
         entityId: category._id,
-        beforeJson: JSON.stringify({ depreciationMonths: before }),
-        afterJson: JSON.stringify({ depreciationMonths: args.depreciationMonths }),
+        beforeJson: JSON.stringify(before),
+        afterJson: JSON.stringify(after),
       });
     }
     return {
-      effectiveMonths: effectiveDepreciationMonths(args.depreciationMonths, access.company.depreciationMonths),
+      effectiveMonths: effectiveDepreciationMonths(after.depreciationMonths, access.company.depreciationMonths),
+      effectiveMethod: effectiveDepreciationMethod(after.depreciationMethod, access.company.depreciationMethod),
+      effectiveSalvagePct: effectiveSalvagePct(after.salvageValuePct, access.company.salvageValuePct),
     };
   },
 });
@@ -550,5 +625,155 @@ export const refreshForecast = query({
     const access = await requireFeature(ctx, "reports", "reports.read");
     assertUnscoped(access.scope, denialFor(access, "budget.read"), "Hardware refresh forecasts");
     return refreshPage(ctx, access.company, paginationOpts);
+  },
+});
+
+/**
+ * Per-asset Total Cost of Ownership rollup (Wave 3D), strictly separated by currency:
+ * purchase cost + non-cancelled repairs + prorated covered contracts + prorated
+ * assigned software licenses - resale/buyout proceeds, alongside current book value.
+ */
+export const assetTco = query({
+  args: { assetId: v.id("assets") },
+  handler: async (ctx, args) => {
+    const access = await requireScoped(ctx, "assets.read");
+    const tenantId = access.company._id;
+    const asset = await ctx.db.get(args.assetId);
+    if (!asset || asset.tenantId !== tenantId || !inScope(access.scope, asset.locationId)) {
+      return null;
+    }
+
+    const buckets = new Map<
+      string,
+      {
+        purchaseCostMinor: number;
+        repairMinor: number;
+        contractAllocatedMinor: number;
+        licenseMinor: number;
+        buyoutProceedsMinor: number;
+      }
+    >();
+    const bucketFor = (rawCurrency: string) => {
+      const code = rawCurrency.trim().toUpperCase();
+      let b = buckets.get(code);
+      if (!b) {
+        b = {
+          purchaseCostMinor: 0,
+          repairMinor: 0,
+          contractAllocatedMinor: 0,
+          licenseMinor: 0,
+          buyoutProceedsMinor: 0,
+        };
+        buckets.set(code, b);
+      }
+      return b;
+    };
+
+    if (
+      isOwnedAsset(asset.ownership) &&
+      asset.purchaseCostMinor !== undefined &&
+      asset.purchaseCurrency &&
+      Number.isInteger(asset.purchaseCostMinor) &&
+      asset.purchaseCostMinor >= 0
+    ) {
+      bucketFor(asset.purchaseCurrency).purchaseCostMinor += asset.purchaseCostMinor;
+    }
+
+    const [repairs, contractLinks, licenseSeats, disposals, policyOf] = await Promise.all([
+      ctx.db
+        .query("maintenanceRecords")
+        .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+        .take(200),
+      ctx.db
+        .query("contractAssets")
+        .withIndex("by_company_and_asset", (q) => q.eq("tenantId", tenantId).eq("assetId", asset._id))
+        .take(100),
+      ctx.db
+        .query("licenseSeats")
+        .withIndex("by_company_and_asset", (q) => q.eq("tenantId", tenantId).eq("assetId", asset._id))
+        .take(100),
+      ctx.db
+        .query("assetDisposals")
+        .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+        .take(10),
+      depreciationPolicyLookup(ctx, tenantId),
+    ]);
+
+    let repairCount = 0;
+    for (const r of repairs) {
+      if (r.tenantId !== tenantId || r.status === "cancelled") continue;
+      repairCount += 1;
+      if (r.costMinor !== undefined && r.currency && r.costMinor > 0) {
+        bucketFor(r.currency).repairMinor += r.costMinor;
+      }
+    }
+
+    let contractCount = 0;
+    for (const link of contractLinks) {
+      if (link.tenantId !== tenantId) continue;
+      const contract = await ctx.db.get(link.contractId);
+      if (!contract || contract.tenantId !== tenantId || contract.isArchived) continue;
+      contractCount += 1;
+      if (contract.costMinor !== undefined && contract.currency && contract.costMinor > 0) {
+        const divisor = Math.max(1, contract.assetCount ?? 1);
+        bucketFor(contract.currency).contractAllocatedMinor += Math.round(contract.costMinor / divisor);
+      }
+    }
+
+    let licenseCount = 0;
+    for (const seat of licenseSeats) {
+      if (seat.tenantId !== tenantId) continue;
+      const lic = await ctx.db.get(seat.licenseId);
+      if (!lic || lic.tenantId !== tenantId || lic.isArchived) continue;
+      licenseCount += 1;
+      if (lic.costMinor !== undefined && lic.currency && lic.costMinor > 0) {
+        const divisor = Math.max(1, lic.seats ?? lic.seatsUsed ?? 1);
+        bucketFor(lic.currency).licenseMinor += Math.round(lic.costMinor / divisor);
+      }
+    }
+
+    for (const d of disposals) {
+      if (d.tenantId !== tenantId || d.method !== "resold") continue;
+      if (d.proceedsMinor !== undefined && d.currency && d.proceedsMinor > 0) {
+        bucketFor(d.currency).buyoutProceedsMinor += d.proceedsMinor;
+      }
+    }
+
+    const currencies = [...buckets.entries()]
+      .map(([currency, raw]) => ({ currency, ...computeAssetTco(raw) }))
+      .sort((a, b) => a.currency.localeCompare(b.currency));
+
+    const policy = policyOf(asset);
+    const bookMinor =
+      isOwnedAsset(asset.ownership) &&
+      asset.purchaseCostMinor !== undefined &&
+      asset.purchaseDate !== undefined &&
+      asset.purchaseCurrency
+        ? computeBookValueMinor(asset.purchaseCostMinor, asset.purchaseDate, Date.now(), policy.months, {
+            method: policy.method,
+            salvagePct: policy.salvagePct,
+          })
+        : null;
+
+    return {
+      assetId: asset._id,
+      assetTag: asset.assetTag,
+      currencies,
+      bookValue:
+        bookMinor !== null && asset.purchaseCurrency
+          ? {
+              minor: bookMinor,
+              currency: asset.purchaseCurrency.trim().toUpperCase(),
+              method: policy.method,
+              months: policy.months,
+              salvagePct: policy.salvagePct,
+            }
+          : null,
+      counts: {
+        repairs: repairCount,
+        contracts: contractCount,
+        licenses: licenseCount,
+      },
+    };
   },
 });

@@ -46,8 +46,20 @@ export function parseJamfComputers(body: unknown): { devices: SourceDevice[]; to
     const general = record(item.general);
     const hardware = record(item.hardware);
     const os = record(item.operatingSystem);
+    const security = record(item.security);
     const location = record(item.userAndLocation);
     const name = text(general?.name);
+    const fvStatus = text(security?.fileVault2Status)?.toUpperCase();
+    const encryptionState =
+      fvStatus && fvStatus.includes("ENCRYPTED") && !fvStatus.includes("NOT")
+        ? ("encrypted" as const)
+        : fvStatus && (fvStatus.includes("NOT") || fvStatus.includes("NONE"))
+          ? ("not_encrypted" as const)
+          : undefined;
+    const ramMb = typeof hardware?.totalRamMegabytes === "number" ? hardware.totalRamMegabytes : undefined;
+    const ramGb = ramMb !== undefined && ramMb > 0 ? Math.round((ramMb / 1024) * 10) / 10 : undefined;
+    const lastContactRaw = text(general?.lastContactTime);
+    const lastContactMs = lastContactRaw ? Date.parse(lastContactRaw) : Number.NaN;
     devices.push({
       externalId: `computer-${id}`,
       name: name ?? ([text(hardware?.model), text(hardware?.serialNumber)].filter(Boolean).join(" ") || "Unnamed device"),
@@ -57,6 +69,9 @@ export function parseJamfComputers(body: unknown): { devices: SourceDevice[]; to
       model: text(hardware?.model),
       operatingSystem: [text(os?.name), text(os?.version)].filter(Boolean).join(" ") || undefined,
       userPrincipalName: text(location?.email),
+      ...(encryptionState ? { encryptionState } : {}),
+      ...(ramGb !== undefined ? { ramGb } : {}),
+      ...(Number.isFinite(lastContactMs) ? { lastCheckInAt: lastContactMs } : {}),
     });
   }
   return { devices, total: typeof page?.totalCount === "number" ? page.totalCount : devices.length };
@@ -148,6 +163,20 @@ export function parseKandjiDevices(body: unknown): SourceDevice[] {
     if (!item || !id) continue;
     const user = record(item.user);
     const name = text(item.device_name);
+    const encryptionState =
+      item.filevault_enabled === true
+        ? ("encrypted" as const)
+        : item.filevault_enabled === false
+          ? ("not_encrypted" as const)
+          : undefined;
+    const complianceState =
+      item.mdm_enabled === true
+        ? ("compliant" as const)
+        : item.mdm_enabled === false
+          ? ("noncompliant" as const)
+          : undefined;
+    const lastCheckInRaw = text(item.last_check_in);
+    const lastCheckInMs = lastCheckInRaw ? Date.parse(lastCheckInRaw) : Number.NaN;
     devices.push({
       externalId: id,
       name: name ?? "Unnamed device",
@@ -157,6 +186,9 @@ export function parseKandjiDevices(body: unknown): SourceDevice[] {
       model: text(item.model),
       operatingSystem: [text(item.platform), text(item.os_version)].filter(Boolean).join(" ") || undefined,
       userPrincipalName: text(user?.email),
+      ...(encryptionState ? { encryptionState } : {}),
+      ...(complianceState ? { complianceState } : {}),
+      ...(Number.isFinite(lastCheckInMs) ? { lastCheckInAt: lastCheckInMs } : {}),
     });
   }
   return devices;

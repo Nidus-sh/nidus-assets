@@ -19,8 +19,10 @@ import {
   isPmDueWithinLead,
   isPmOverdue,
   isoWeekKey,
+  matchOsLifecycle,
   renewalState,
 } from "@itam/shared";
+import { combineOsDisplay, loadOsRules } from "../endpointPosture";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -395,6 +397,39 @@ async function summaryFor(ctx: MutationCtx, tenantId: Id<"tenants">, key: AlertR
       body: `${parts.join(". ")}.`,
       href: "/repairs",
       digestKey: `pm-due:${date}`,
+    };
+  }
+  if (key === "os_eol_approaching") {
+    const [assets, telemetry, rules] = await Promise.all([
+      activeAssets(ctx, tenantId),
+      ctx.db
+        .query("assetTelemetry")
+        .withIndex("by_company", (q) => q.eq("tenantId", tenantId))
+        .take(2000),
+      loadOsRules(ctx),
+    ]);
+    const telByAsset = new Map(telemetry.filter((r) => r.tenantId === tenantId).map((r) => [r.assetId, r]));
+    const eolTags: string[] = [];
+    const approachingTags: string[] = [];
+    for (const asset of assets) {
+      if (asset.status === "retired") continue;
+      const tel = telByAsset.get(asset._id);
+      if (!tel) continue;
+      const osDisplay = combineOsDisplay(tel.osName, tel.osVersion);
+      if (!osDisplay) continue;
+      const match = matchOsLifecycle(osDisplay, rules, date);
+      if (match.status === "eol") eolTags.push(`${asset.assetTag} (${osDisplay})`);
+      else if (match.status === "approaching_eol") approachingTags.push(`${asset.assetTag} (${osDisplay})`);
+    }
+    if (eolTags.length + approachingTags.length === 0) return null;
+    const parts = [];
+    if (eolTags.length > 0) parts.push(`${eolTags.length} past end of life: ${summarizeLabels(eolTags)}`);
+    if (approachingTags.length > 0) parts.push(`${approachingTags.length} approaching EOL: ${summarizeLabels(approachingTags)}`);
+    return {
+      title: eolTags.length > 0 ? "Devices running end-of-life OS" : "OS end of life approaching",
+      body: `${parts.join(". ")}.`,
+      href: "/reports/posture",
+      digestKey: `os-eol:${isoWeekKey(now)}`,
     };
   }
   return null;

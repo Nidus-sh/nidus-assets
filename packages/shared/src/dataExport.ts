@@ -16,6 +16,7 @@ export const EXPORT_KINDS = [
   "locations",
   "categories",
   "month_end",
+  "gl_depreciation",
   "hardware_refresh",
   "asset_sales",
   "mileage",
@@ -33,6 +34,7 @@ export const EXPORT_KIND_LABELS: Record<ExportKind, string> = {
   locations: "Locations",
   categories: "Categories",
   month_end: "Month-end report",
+  gl_depreciation: "GL depreciation journal",
   hardware_refresh: "Hardware refresh forecast",
   asset_sales: "Asset sales",
   mileage: "Mileage",
@@ -52,6 +54,8 @@ export const EXPORT_KIND_DESCRIPTIONS: Record<ExportKind, string> = {
     "All fiscal years, one row per device with a refresh policy. Compare replacement estimates by quarter and cost center. The annual budget repeats for each device in its group.",
   month_end:
     "One month: its invoices, what was received, where stock and assets went, and what the company held at month end with its value, holder or location.",
+  gl_depreciation:
+    "One month of GL depreciation journal entries per owned asset, with cost center, method, debit/credit accounts, monthly expense, accumulated depreciation, and ending book value.",
   asset_sales:
     "Sold assets (buyouts and resales), newest first, with buyer, price, wipe confirmation, and receipt status. Pick a month to export only that month.",
   mileage:
@@ -70,6 +74,7 @@ export const EXPORT_FEATURES: Partial<Record<ExportKind, CompanyFeature>> = {
   stock: "inventory",
   tickets: "support",
   month_end: "reports",
+  gl_depreciation: "reports",
   hardware_refresh: "reports",
   asset_sales: "maintenance",
   mileage: "mileage",
@@ -91,6 +96,7 @@ export const EXPORT_PERMISSIONS: Record<ExportKind, readonly Permission[]> = {
   categories: ["assets.read", "inventory.read"],
   // Admins, or anyone who reads reports and can write both assets and stock (see canExport).
   month_end: ["admin.access"],
+  gl_depreciation: ["reports.read"],
   hardware_refresh: ["reports.read"],
   asset_sales: ["reports.read"],
   // Everyone's trips and time: approvers only.
@@ -135,6 +141,7 @@ export function exportHasArchived(kind: ExportKind) {
   return (
     kind !== "tickets" &&
     kind !== "month_end" &&
+    kind !== "gl_depreciation" &&
     kind !== "hardware_refresh" &&
     kind !== "asset_sales" &&
     kind !== "mileage" &&
@@ -150,7 +157,7 @@ export function exportPeriodOptional(kind: ExportKind) {
 
 /** Exports that cover one month and take a `period` (YYYY-MM). Scheduled, they run monthly and cover the month before. */
 export function exportUsesPeriod(kind: ExportKind) {
-  return kind === "month_end" || exportIsPersonal(kind);
+  return kind === "month_end" || kind === "gl_depreciation" || exportIsPersonal(kind);
 }
 
 export const EXPORT_COLUMNS: Record<ExportKind, readonly string[]> = {
@@ -279,6 +286,21 @@ export const EXPORT_COLUMNS: Record<ExportKind, readonly string[]> = {
   ],
   // Sectioned; see MONTH_END_SECTIONS in monthEnd.ts.
   month_end: [],
+  gl_depreciation: [
+    "date",
+    "period",
+    "cost_center",
+    "category",
+    "asset_tag",
+    "asset_name",
+    "depreciation_method",
+    "debit_account",
+    "credit_account",
+    "depreciation_expense",
+    "accumulated_depreciation",
+    "ending_book_value",
+    "currency",
+  ],
   mileage_report: [
     "date",
     "project",
@@ -398,6 +420,7 @@ export const EXPORT_NUMERIC_COLUMNS: Record<ExportKind, readonly string[]> = {
   locations: [],
   categories: [],
   month_end: [],
+  gl_depreciation: ["depreciation_expense", "accumulated_depreciation", "ending_book_value"],
   hardware_refresh: ["fiscal_year", "replacement_cost", "annual_budget", "months_after_purchase"],
   asset_sales: ["purchase_cost", "sale_price"],
   mileage: ["odometer_start", "odometer_end", "distance", "rate", "reimbursement", "tolls_parking"],

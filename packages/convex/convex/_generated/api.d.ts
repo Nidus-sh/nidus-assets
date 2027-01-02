@@ -61,6 +61,7 @@ import type * as directory from "../directory.js";
 import type * as discovery from "../discovery.js";
 import type * as discrepancies from "../discrepancies.js";
 import type * as emails from "../emails.js";
+import type * as endpointPosture from "../endpointPosture.js";
 import type * as entra from "../entra.js";
 import type * as entraConfig from "../entraConfig.js";
 import type * as featureRequests from "../featureRequests.js";
@@ -327,6 +328,7 @@ declare const fullApi: ApiFromModules<{
   discovery: typeof discovery;
   discrepancies: typeof discrepancies;
   emails: typeof emails;
+  endpointPosture: typeof endpointPosture;
   entra: typeof entra;
   entraConfig: typeof entraConfig;
   featureRequests: typeof featureRequests;

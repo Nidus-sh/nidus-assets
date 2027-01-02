@@ -140,6 +140,7 @@ import { Route as AppProjectsProjectIdRouteImport } from './routes/_app/projects
 import { Route as AppReceiptsReceiptIdRouteImport } from './routes/_app/receipts.$receiptId'
 import { Route as AppReportsHygieneRouteImport } from './routes/_app/reports_.hygiene'
 import { Route as AppReportsMonthlyRouteImport } from './routes/_app/reports_.monthly'
+import { Route as AppReportsPostureRouteImport } from './routes/_app/reports_.posture'
 import { Route as AppShipmentsShipmentIdRouteImport } from './routes/_app/shipments_.$shipmentId'
 import { Route as AppVehiclesVehicleIdRouteImport } from './routes/_app/vehicles_.$vehicleId'
 import { Route as AppVendorsVendorIdRouteImport } from './routes/_app/vendors_.$vendorId'
@@ -828,6 +829,11 @@ const AppReportsMonthlyRoute = AppReportsMonthlyRouteImport.update({
   path: '/reports/monthly',
   getParentRoute: () => AppRoute,
 } as any)
+const AppReportsPostureRoute = AppReportsPostureRouteImport.update({
+  id: '/reports_/posture',
+  path: '/reports/posture',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppShipmentsShipmentIdRoute = AppShipmentsShipmentIdRouteImport.update({
   id: '/shipments_/$shipmentId',
   path: '/shipments/$shipmentId',
@@ -1095,6 +1101,7 @@ export interface FileRoutesByFullPath {
   '/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
   '/reports/hygiene': typeof AppReportsHygieneRoute
   '/reports/monthly': typeof AppReportsMonthlyRoute
+  '/reports/posture': typeof AppReportsPostureRoute
   '/shipments/$shipmentId': typeof AppShipmentsShipmentIdRoute
   '/vehicles/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/vendors/$vendorId': typeof AppVendorsVendorIdRoute
@@ -1251,6 +1258,7 @@ export interface FileRoutesByTo {
   '/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
   '/reports/hygiene': typeof AppReportsHygieneRoute
   '/reports/monthly': typeof AppReportsMonthlyRoute
+  '/reports/posture': typeof AppReportsPostureRoute
   '/shipments/$shipmentId': typeof AppShipmentsShipmentIdRoute
   '/vehicles/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/vendors/$vendorId': typeof AppVendorsVendorIdRoute
@@ -1410,6 +1418,7 @@ export interface FileRoutesById {
   '/_app/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
   '/_app/reports_/hygiene': typeof AppReportsHygieneRoute
   '/_app/reports_/monthly': typeof AppReportsMonthlyRoute
+  '/_app/reports_/posture': typeof AppReportsPostureRoute
   '/_app/shipments_/$shipmentId': typeof AppShipmentsShipmentIdRoute
   '/_app/vehicles_/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/_app/vendors_/$vendorId': typeof AppVendorsVendorIdRoute
@@ -1569,6 +1578,7 @@ export interface FileRouteTypes {
     | '/receipts/$receiptId'
     | '/reports/hygiene'
     | '/reports/monthly'
+    | '/reports/posture'
     | '/shipments/$shipmentId'
     | '/vehicles/$vehicleId'
     | '/vendors/$vendorId'
@@ -1725,6 +1735,7 @@ export interface FileRouteTypes {
     | '/receipts/$receiptId'
     | '/reports/hygiene'
     | '/reports/monthly'
+    | '/reports/posture'
     | '/shipments/$shipmentId'
     | '/vehicles/$vehicleId'
     | '/vendors/$vendorId'
@@ -1883,6 +1894,7 @@ export interface FileRouteTypes {
     | '/_app/receipts/$receiptId'
     | '/_app/reports_/hygiene'
     | '/_app/reports_/monthly'
+    | '/_app/reports_/posture'
     | '/_app/shipments_/$shipmentId'
     | '/_app/vehicles_/$vehicleId'
     | '/_app/vendors_/$vendorId'
@@ -2890,6 +2902,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppReportsMonthlyRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/reports_/posture': {
+      id: '/_app/reports_/posture'
+      path: '/reports/posture'
+      fullPath: '/reports/posture'
+      preLoaderRoute: typeof AppReportsPostureRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/shipments_/$shipmentId': {
       id: '/_app/shipments_/$shipmentId'
       path: '/shipments/$shipmentId'
@@ -3263,6 +3282,7 @@ interface AppRouteChildren {
   AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
   AppReportsHygieneRoute: typeof AppReportsHygieneRoute
   AppReportsMonthlyRoute: typeof AppReportsMonthlyRoute
+  AppReportsPostureRoute: typeof AppReportsPostureRoute
   AppShipmentsShipmentIdRoute: typeof AppShipmentsShipmentIdRoute
   AppVehiclesVehicleIdRoute: typeof AppVehiclesVehicleIdRoute
   AppVendorsVendorIdRoute: typeof AppVendorsVendorIdRoute
@@ -3324,6 +3344,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
   AppReportsHygieneRoute: AppReportsHygieneRoute,
   AppReportsMonthlyRoute: AppReportsMonthlyRoute,
+  AppReportsPostureRoute: AppReportsPostureRoute,
   AppShipmentsShipmentIdRoute: AppShipmentsShipmentIdRoute,
   AppVehiclesVehicleIdRoute: AppVehiclesVehicleIdRoute,
   AppVendorsVendorIdRoute: AppVendorsVendorIdRoute,

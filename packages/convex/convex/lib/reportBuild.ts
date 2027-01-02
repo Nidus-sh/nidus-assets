@@ -11,7 +11,7 @@ import {
   WARRANTY_ALERT_DAYS,
   addUtcMonths,
   annualCostMinor,
-  bookValueMinor,
+  computeBookValueMinor,
   contractState,
   EXTERNAL_SOURCE_LABELS,
   EXTERNAL_SOURCES,
@@ -25,7 +25,7 @@ import {
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { holderLabel } from "./assignees";
-import { depreciationLookup } from "./fiscal";
+import { depreciationPolicyLookup, type EffectiveDepreciationPolicy } from "./fiscal";
 import { hasFeature, loadModules } from "./features";
 import { requireCompanyDoc } from "./company";
 import { upcomingForCompany } from "../scheduledCheckouts";
@@ -414,7 +414,7 @@ async function financialReport(
   now: number,
 ): Promise<BuiltReport> {
   const loaded = await loadAssets(ctx, tenantId, filters.includeArchived, EXPORT_CAP);
-  const lifeOf = await depreciationLookup(ctx, tenantId);
+  const policyOf = await depreciationPolicyLookup(ctx, tenantId);
   const disposals = await ctx.db
     .query("assetDisposals")
     .withIndex("by_company_and_day", (q) => q.eq("tenantId", tenantId))
@@ -465,10 +465,16 @@ async function financialReport(
       bookLabel = "Not owned";
       forecastLabel = "Not owned";
     } else if (cost !== undefined && purchased !== undefined && currency) {
-      const life = lifeOf(asset);
-      lives.add(life);
-      const book = bookValueMinor(cost, purchased, now, life);
-      const forecast = bookValueMinor(cost, purchased, forecastAt, life);
+      const policy = policyOf(asset);
+      lives.add(policy.months);
+      const book = computeBookValueMinor(cost, purchased, now, policy.months, {
+        method: policy.method,
+        salvagePct: policy.salvagePct,
+      });
+      const forecast = computeBookValueMinor(cost, purchased, forecastAt, policy.months, {
+        method: policy.method,
+        salvagePct: policy.salvagePct,
+      });
       if (book !== null && forecast !== null) {
         costLabel = formatMinor(cost, currency);
         bookLabel = formatMinor(book, currency);
@@ -611,7 +617,7 @@ export async function buildDashboard(
   const financial =
     show("financial") && assetScan
       ? {
-          ...financialSnapshot(assetScan.assets, args.now, assetScan.capped, await depreciationLookup(ctx, args.tenantId)),
+          ...financialSnapshot(assetScan.assets, args.now, assetScan.capped, await depreciationPolicyLookup(ctx, args.tenantId)),
           leaseMonthly: args.locationFilter ? [] : await leaseMonthlySpend(ctx, args.tenantId, args.now),
           saleProceeds: await saleProceedsTotals(ctx, args.tenantId, args.assetFilter),
         }
@@ -851,7 +857,7 @@ function financialSnapshot(
   assets: Doc<"assets">[],
   now: number,
   capped: boolean,
-  lifeOf: (asset: Doc<"assets">) => number,
+  policyOf: (asset: Doc<"assets">) => EffectiveDepreciationPolicy,
 ) {
   const totals = new Map<string, { book: number; cost: number; count: number }>();
   let missingPurchaseData = 0;
@@ -879,7 +885,11 @@ function financialSnapshot(
       missingPurchaseData += 1;
       continue;
     }
-    const book = bookValueMinor(asset.purchaseCostMinor, asset.purchaseDate, now, lifeOf(asset));
+    const policy = policyOf(asset);
+    const book = computeBookValueMinor(asset.purchaseCostMinor, asset.purchaseDate, now, policy.months, {
+      method: policy.method,
+      salvagePct: policy.salvagePct,
+    });
     if (book === null) {
       missingPurchaseData += 1;
       continue;

@@ -1464,7 +1464,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "**Reports** has six families: asset inventory, custody and acknowledgments, stock balances, discovery queue, reliability reviews, and financial forecast. Filter, save the view, and export to Excel or PDF.",
           ),
           p(
-            "Financial figures use straight-line depreciation to zero over the category's life, else the company's (set on **Administration → Finance**), else 36 months. Sale proceeds from resold assets appear alongside book value in the financial report and on the dashboard. Assets missing a purchase date or cost are listed separately and left out of the totals. Leased, rented, and vendor-managed assets show as **Not owned** and are not depreciated.",
+            "Financial figures use your company's configured depreciation method (straight-line, 150% declining balance, or 200% double-declining balance) and optional salvage-value floor over the category's life, else the company's (set on **Administration → Finance**), else 36 months. Each asset page also shows its **Total cost of ownership** (purchase + repairs + prorated contracts and licenses − resale proceeds, kept strictly per currency), and **Exports → GL depreciation journal** generates monthly double-entry CSV/Excel journals. Leased, rented, and vendor-managed assets show as **Not owned** and are not depreciated.",
           ),
         ],
       },
@@ -1502,6 +1502,18 @@ export const DOC_PAGES: readonly DocPage[] = [
             "**Currencies, fiscal periods, and comparability:** every monetary total is reported separately by currency without conversion, calendar months are distinguished from fiscal-year budget periods (including partial months), empty months and missing costs are disclosed explicitly, and month-over-month deltas appear only when both periods are complete, active, in the same fiscal year, and free of missing-cost gaps.",
             "**Section-linked claims and owner review:** every AI highlight links directly to its report section (Spending, Inventory changes, Budget variances, or Upcoming risks). Only the report owner or an admin can edit the draft and click **Mark reviewed & ready to share** before exporting as Markdown or PDF; exports carry a draft notice until reviewed.",
             "**Provider failure resilience:** if the AI provider fails or is retried later, deterministic report totals and any manual edits already saved by the report owner stay intact and are never overwritten.",
+          ),
+        ],
+      },
+      {
+        id: "endpoint-posture",
+        heading: "Endpoint security posture, installed software SAM, and OS end-of-life",
+        blocks: [
+          p(
+            "Open **Reports → Endpoint posture** (or each asset's **Security & software** tab) to track disk encryption, device compliance, hardware health, OS end-of-life exposure, and installed desktop software across your active fleet.",
+          ),
+          p(
+            "Nidus syncs OS lifecycle schedules daily from endoflife.date (with a built-in baseline for Windows, macOS, iOS, Ubuntu, RHEL, and Debian) and surfaces an **OS end-of-life approaching** alert when devices are past EOL or within 180 days. Installed software titles are reconciled automatically against your active **Software licenses** to highlight unlicensed apps and over-subscribed titles.",
           ),
         ],
       },
@@ -1817,11 +1829,9 @@ export const DOC_PAGES: readonly DocPage[] = [
             "An admin turns on **Public API and webhooks** in **Administration → Features**, then creates a key on **Administration → API and webhooks** and chooses what it can read. The key is shown once. Send it as `Authorization: Bearer nds_…` to your company's own address, for example `https://acme.nidus.sh/api/v1/assets`.",
           ),
           list(
-            "`GET /api/v1/assets` and `/api/v1/assets/{tag}`: assets with status, holder, serials, cost and warranty.",
-            "`GET /api/v1/people`, `/users`, `/stock`, `/licenses`, `/contracts`, `/categories`, `/models`, and `/locations` return active values in `customFields`. Stock also returns `categoryFields`. User accounts use the people read scope. Categories, models, and locations use the assets read scope.",
-            "Lists take `?limit=` (up to 200) and return `nextCursor`; pass it back as `?cursor=`. `?archived=true` lists archived records.",
-            "With **Create and update assets**, `POST /api/v1/assets` creates an asset (`assetTag`, `name`, `category` by name, optional `serials`, `location`, `status`, `purchaseDate`, `warrantyExpires`, `ownership` (`owned`, `leased`, `rented` or `vendor_managed`), `customFields`) and `PATCH /api/v1/assets/{tag}` changes only the fields you send. The same rules as the app apply, and changes are logged as the admin who created the key.",
-            "With **Report discovered network devices** (`discovery.write`), `POST /api/v1/discovery/network` accepts up to 200 discovered devices (`devices[]` with `ipAddress`, `macAddress`, `serial`, `name`, `manufacturer`, `model`, `deviceType`, `discoveryMethods`, `locationHint`) from custom scripts or monitoring tools, in addition to dedicated `nscan_…` scanner tokens.",
+            "`GET /api/v1/openapi.json` returns the public OpenAPI 3.1.0 specification (no auth required) for importing into Postman, Insomnia, or SDK generators.",
+            "`GET /api/v1/assets`, `/assets/{tag}`, `/people`, `/users`, `/stock`, `/vendors`, `/shipments`, `/purchase-orders`, `/licenses`, `/contracts`, `/categories`, `/models`, and `/locations` list records with `?limit=` (up to 200), `?cursor=`, and `?archived=true`.",
+            "Write endpoints enforce per-resource scopes and the issuing admin's live permissions: `POST/PATCH /api/v1/assets`, `POST /api/v1/assets/{tag}/assign`, `/return`, `/telemetry`, `POST /api/v1/stock/movements`, `POST/PATCH /api/v1/vendors`, `POST/PATCH /api/v1/shipments`, `POST /api/v1/repairs`, `POST /api/v1/contracts`, `POST /api/v1/licenses/{id}/seats`, `POST /api/v1/purchase-orders`, and `POST /api/v1/discovery/network`.",
             "Keys are limited to 120 requests a minute. Revoke a key at any time.",
           ),
         ],

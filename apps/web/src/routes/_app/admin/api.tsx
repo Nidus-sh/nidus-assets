@@ -4,7 +4,7 @@ import type { Id } from "@itam/convex/dataModel";
 import { API_READ_SCOPES, API_SCOPES, API_SCOPE_LABELS, WEBHOOK_EVENTS, readConvexError, type ApiScope } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ChevronDown, Copy, KeyRound, Plus, Send, Trash2, Webhook } from "lucide-react";
+import { ChevronDown, Copy, ExternalLink, KeyRound, Plus, Send, Trash2, Webhook } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { CheckField } from "~/components/check-field";
@@ -52,10 +52,36 @@ function ApiPage() {
   if (!on && !scimOn) return <ModuleOff feature="api" />;
   return (
     <Page narrow>
-      <p className="max-w-2xl text-sm text-muted-foreground">
-        Read data from other tools at{" "}
-        <span className="font-mono text-xs">{typeof window === "undefined" ? "" : window.location.origin}/api/v1</span>, connect AI agents over MCP, or receive signed webhooks.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Read and write data from other tools at{" "}
+          <span className="font-mono text-xs">{typeof window === "undefined" ? "" : window.location.origin}/api/v1</span>,
+          connect AI agents over MCP, or receive signed webhooks.
+        </p>
+        {on ? (
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (typeof window !== "undefined") {
+                  copy(`${window.location.origin}/api/v1/openapi.json`, "OpenAPI spec URL");
+                }
+              }}
+            >
+              <Copy />
+              Copy OpenAPI URL
+            </Button>
+            <Button size="sm" variant="outline" asChild>
+              <a href="/api/v1/openapi.json" target="_blank" rel="noopener noreferrer">
+                <ExternalLink />
+                OpenAPI 3.1 JSON
+              </a>
+            </Button>
+          </div>
+        ) : null}
+      </div>
       <SettingsSection flush title="Developer connections" description="Expand a section to manage credentials, endpoints, or connected apps.">
         {on ? <ApiKeys /> : null}
         {on ? <McpSection /> : null}
@@ -149,9 +175,14 @@ function ApiKeys() {
       <div className="flex min-w-0 flex-col gap-3">
         <p className="text-xs text-muted-foreground">
           Send as <span className="font-mono">Authorization: Bearer nds_…</span> (120 req/min). Endpoints:{" "}
-          <span className="font-mono">/assets</span>, <span className="font-mono">/people</span>, <span className="font-mono">/stock</span>,{" "}
-          <span className="font-mono">/licenses</span>, <span className="font-mono">/contracts</span>, <span className="font-mono">/locations</span>,{" "}
-          <span className="font-mono">/categories</span>, and <span className="font-mono">POST /discovery/network</span>.
+          <span className="font-mono">/assets</span> (incl. <span className="font-mono">/assign</span>,{" "}
+          <span className="font-mono">/return</span>, <span className="font-mono">/telemetry</span>),{" "}
+          <span className="font-mono">/stock/movements</span>, <span className="font-mono">/vendors</span>,{" "}
+          <span className="font-mono">/shipments</span>, <span className="font-mono">/repairs</span>,{" "}
+          <span className="font-mono">/contracts</span>, <span className="font-mono">/licenses/{"{id}"}/seats</span>,{" "}
+          <span className="font-mono">/purchase-orders</span>, <span className="font-mono">/people</span>,{" "}
+          <span className="font-mono">/locations</span>, <span className="font-mono">/categories</span>, and{" "}
+          <span className="font-mono">POST /discovery/network</span>.
         </p>
         <TableFrame>
           <Table>

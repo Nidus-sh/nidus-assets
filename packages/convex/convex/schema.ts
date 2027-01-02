@@ -94,6 +94,9 @@ import {
   automationTrigger,
   automationCondition,
   automationAction,
+  encryptionState,
+  complianceState,
+  depreciationMethod,
 } from "./validators";
 
 /**
@@ -167,6 +170,10 @@ export default defineSchema({
     defaultReorderPoint: v.optional(v.number()),
     /** Straight-line depreciation life in months (#70). Unset means 36. Categories can override. */
     depreciationMonths: v.optional(v.number()),
+    /** Depreciation method (Wave 3D). Unset means straight_line. Categories can override. */
+    depreciationMethod: v.optional(depreciationMethod),
+    /** Salvage value percentage floor (0-90, Wave 3D). Unset means 0. Categories can override. */
+    salvageValuePct: v.optional(v.number()),
     /** First month (1-12) of the fiscal year for budgets (#70). Unset means January. */
     fiscalYearStartMonth: v.optional(v.number()),
     /** Optional PO approval threshold in minor units; POs >= threshold start in pending_approval. */
@@ -365,6 +372,10 @@ export default defineSchema({
     refreshPolicy: v.optional(refreshPolicy),
     /** Depreciation life for assets in this category (#70). Unset follows the company. */
     depreciationMonths: v.optional(v.number()),
+    /** Depreciation method override for this category (Wave 3D). Unset follows the company. */
+    depreciationMethod: v.optional(depreciationMethod),
+    /** Salvage value percentage floor override (0-90, Wave 3D). Unset follows the company. */
+    salvageValuePct: v.optional(v.number()),
     isArchived: v.boolean(),
     archivedAt: v.optional(v.number()),
     createdAt: v.number(),
@@ -3728,4 +3739,52 @@ export default defineSchema({
   })
     .index("by_company_created", ["tenantId", "createdAt"])
     .index("by_rule_created", ["ruleId", "createdAt"]),
+
+  /** Endpoint security posture & hardware/OS telemetry per asset (Wave 3A). */
+  assetTelemetry: defineTable({
+    tenantId: v.id("tenants"),
+    assetId: v.id("assets"),
+    source: v.union(externalSource, v.literal("manual"), v.literal("api")),
+    encryptionState,
+    complianceState,
+    lastCheckInAt: v.optional(v.number()),
+    osName: v.optional(v.string()),
+    osVersion: v.optional(v.string()),
+    cpuModel: v.optional(v.string()),
+    ramGb: v.optional(v.number()),
+    storageTotalGb: v.optional(v.number()),
+    storageFreeGb: v.optional(v.number()),
+    batteryHealthPct: v.optional(v.number()),
+    ipAddress: v.optional(v.string()),
+    updatedAt: v.number(),
+  })
+    .index("by_asset", ["assetId"])
+    .index("by_company", ["tenantId"])
+    .index("by_company_compliance", ["tenantId", "complianceState"]),
+
+  /** Installed desktop software per asset matched against softwareLicenses (Wave 3A SAM). */
+  assetInstalledSoftware: defineTable({
+    tenantId: v.id("tenants"),
+    assetId: v.id("assets"),
+    name: v.string(),
+    nameKey: v.string(),
+    version: v.optional(v.string()),
+    publisher: v.optional(v.string()),
+    source: v.union(externalSource, v.literal("manual"), v.literal("api")),
+    matchedLicenseId: v.optional(v.id("softwareLicenses")),
+    updatedAt: v.number(),
+  })
+    .index("by_asset", ["assetId"])
+    .index("by_company", ["tenantId"])
+    .index("by_company_name_key", ["tenantId", "nameKey"]),
+
+  /** Shared global OS end-of-life lifecycle cache synced daily from endoflife.date (Wave 3A). */
+  osLifecycleCache: defineTable({
+    product: v.string(),
+    cycle: v.string(),
+    eolDay: v.optional(v.string()),
+    latest: v.optional(v.string()),
+    lts: v.optional(v.boolean()),
+    updatedAt: v.number(),
+  }).index("by_product_cycle", ["product", "cycle"]),
 });

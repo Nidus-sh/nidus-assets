@@ -4,6 +4,7 @@ import { useMyAccess } from "~/components/access-gate";
 import {
   ASSET_CONDITIONS,
   ASSET_CONDITION_LABELS,
+  DEPRECIATION_METHOD_LABELS,
   assetLabelPayload,
   type EmailDeliveryStatus,
   EXTERNAL_SOURCE_LABELS,
@@ -78,6 +79,7 @@ import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { AssetCoverage } from "~/components/asset-coverage";
+import { AssetPostureTab, AssetTcoSection } from "~/components/asset-posture-tco";
 import { AssetRelationsAndComponents } from "~/components/asset-relations-components";
 import { LeaseReturn } from "~/components/lease-return";
 import { AssetMaintenance } from "~/components/asset-maintenance";
@@ -483,6 +485,7 @@ function AssetDetailContent({ assetId }: { assetId: string }) {
       <Tabs value={tab} onValueChange={setTab} className="gap-4">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="posture">Security & software</TabsTrigger>
           <TabsTrigger value="relations">Relations & parts</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
           <TabsTrigger value="files">Photos and invoices</TabsTrigger>
@@ -582,7 +585,12 @@ function AssetDetailContent({ assetId }: { assetId: string }) {
                         ) : asset.bookValueMinor !== null && asset.purchaseCurrency ? (
                           <span>
                             {formatMinor(asset.bookValueMinor, asset.purchaseCurrency)}
-                            <span className="text-muted-foreground"> · {asset.depreciationMonths}-month straight line</span>
+                            <span className="text-muted-foreground">
+                              {" "}
+                              · {asset.depreciationMonths}-month{" "}
+                              {DEPRECIATION_METHOD_LABELS[asset.depreciationMethod ?? "straight_line"].toLowerCase()}
+                              {asset.salvageValuePct ? ` (${asset.salvageValuePct}% salvage)` : ""}
+                            </span>
                           </span>
                         ) : null,
                       ],
@@ -645,6 +653,7 @@ function AssetDetailContent({ assetId }: { assetId: string }) {
                 </div>
                 )}
               </Section>
+              <AssetTcoSection assetId={asset.id} />
               {canTransfer ? (
                 <AssetTransferForm
                   key={asset.locationId ?? "unassigned"}
@@ -1060,6 +1069,10 @@ function AssetDetailContent({ assetId }: { assetId: string }) {
               </Section>
             </aside>
           </div>
+        </TabsContent>
+
+        <TabsContent value="posture">
+          <AssetPostureTab assetId={asset.id} assetTag={asset.assetTag} archived={asset.isArchived} />
         </TabsContent>
 
         <TabsContent value="history">

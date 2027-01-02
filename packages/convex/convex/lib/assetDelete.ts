@@ -317,6 +317,20 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
   for (const sched of pmSchedules) {
     if (sched.tenantId === tenantId) await ctx.db.delete(sched._id);
   }
+  const telemetryRows = await ctx.db
+    .query("assetTelemetry")
+    .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+    .take(ASSET_DELETE_ROW_CAP);
+  for (const row of telemetryRows) {
+    if (row.tenantId === tenantId) await ctx.db.delete(row._id);
+  }
+  const installedSwRows = await ctx.db
+    .query("assetInstalledSoftware")
+    .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+    .take(ASSET_DELETE_ROW_CAP);
+  for (const row of installedSwRows) {
+    if (row.tenantId === tenantId) await ctx.db.delete(row._id);
+  }
 
   const released = await releaseDiscovery(ctx, asset, mine(sourceRecords), now);
   counts.sourceRecordsUnlinked = mine(sourceRecords).length;

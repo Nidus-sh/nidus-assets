@@ -1,5 +1,6 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
+import { DEPRECIATION_METHODS, DEPRECIATION_METHOD_LABELS, MAX_SALVAGE_PCT, type DepreciationMethod } from "@itam/shared";
 import { Picker, Row } from "@expo/ui";
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
@@ -73,6 +74,8 @@ export default function AdminFinanceScreen() {
   const setRefreshPolicy = useMutation(api.fiscal.setRefreshPolicy);
 
   const [depMonths, setDepMonths] = useState("");
+  const [depMethod, setDepMethod] = useState<DepreciationMethod>("straight_line");
+  const [salvagePct, setSalvagePct] = useState("");
   const [poThreshold, setPoThreshold] = useState("");
   const [startMonth, setStartMonth] = useState(1);
   const [zone, setZone] = useState("UTC");
@@ -95,6 +98,8 @@ export default function AdminFinanceScreen() {
   useEffect(() => {
     if (!policy.data) return;
     setDepMonths(policy.data.companyMonths ? String(policy.data.companyMonths) : "");
+    setDepMethod(policy.data.depreciationMethod);
+    setSalvagePct(policy.data.salvageValuePct > 0 ? String(policy.data.salvageValuePct) : "");
     setPoThreshold(
       policy.data.poApprovalThresholdMinor != null
         ? minorToInput(policy.data.poApprovalThresholdMinor)
@@ -147,8 +152,22 @@ export default function AdminFinanceScreen() {
       }
       months = parsed;
     }
+    let salvage = 0;
+    if (salvagePct.trim()) {
+      const parsedSalvage = Number(salvagePct.trim());
+      if (!Number.isInteger(parsedSalvage) || parsedSalvage < 0 || parsedSalvage > MAX_SALVAGE_PCT) {
+        setError(`Salvage floor must be a whole percentage from 0 to ${MAX_SALVAGE_PCT}.`);
+        return;
+      }
+      salvage = parsedSalvage;
+    }
     await run(async () => {
-      await setPolicy({ depreciationMonths: months, fiscalYearStartMonth: startMonth });
+      await setPolicy({
+        depreciationMonths: months,
+        fiscalYearStartMonth: startMonth,
+        depreciationMethod: depMethod,
+        salvageValuePct: salvage,
+      });
       setNotice("Fiscal & depreciation policy saved.");
     });
   }
@@ -246,6 +265,19 @@ export default function AdminFinanceScreen() {
             keyboardType="number-pad"
             onChangeText={setDepMonths}
           />
+          <Picker selectedValue={depMethod} onValueChange={(v) => setDepMethod(v as DepreciationMethod)}>
+            {DEPRECIATION_METHODS.map((m) => (
+              <Picker.Item key={m} label={`Method: ${DEPRECIATION_METHOD_LABELS[m]}`} value={m} />
+            ))}
+          </Picker>
+          <Field
+            key={`salv-${formKey}`}
+            label={`Salvage value floor (0–${MAX_SALVAGE_PCT}%)`}
+            placeholder="0"
+            defaultValue={salvagePct}
+            keyboardType="number-pad"
+            onChangeText={setSalvagePct}
+          />
           <ActionRow
             icon="check"
             label="Save fiscal & depreciation policy"
@@ -253,7 +285,7 @@ export default function AdminFinanceScreen() {
             onPress={() => void saveCompanyPolicy()}
           />
           <SectionFooter>
-            <Note>{`Assets without a category override depreciate straight-line over ${p.effectiveMonths} months.`}</Note>
+            <Note>{`Assets without a category override depreciate via ${DEPRECIATION_METHOD_LABELS[p.depreciationMethod]} over ${p.effectiveMonths} months (${p.salvageValuePct}% salvage floor).`}</Note>
           </SectionFooter>
         </Section>
 
