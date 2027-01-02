@@ -231,6 +231,8 @@ export async function describeRequests(ctx: Reader, tenantId: Id<"tenants">, row
       assetName: asset && asset.tenantId === tenantId ? asset.name : null,
       categoryId: category && category.tenantId === tenantId ? category._id : null,
       categoryName: category && category.tenantId === tenantId ? category.name : null,
+      catalogItemId: row.catalogItemId ?? null,
+      purchaseOrderId: row.purchaseOrderId ?? null,
       decidedByName: decider && decider.tenantId === tenantId ? decider.displayName : null,
       decidedAt: row.decidedAt ?? null,
       decisionNote: row.decisionNote ?? null,
@@ -415,6 +417,27 @@ export const myEquipment = query({
       .map((cat) => ({ id: cat._id, name: cat.name }))
       .sort((a, b) => a.name.localeCompare(b.name));
 
+    // 6b. Curated hardware catalog items
+    const catalogRows = await ctx.db
+      .query("catalogItems")
+      .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
+      .take(100);
+    const catalogItems = catalogRows
+      .filter((item) => item.isActive)
+      .map((item) => ({
+        id: item._id,
+        name: item.name,
+        description: item.description ?? null,
+        specs: item.specs ?? null,
+        kind: item.kind,
+        categoryId: item.categoryId ?? null,
+        vendor: item.vendor ?? null,
+        estimatedCostMinor: item.estimatedCostMinor ?? null,
+        currency: item.currency ?? null,
+        departmentTag: item.departmentTag ?? null,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
     // 7. Problem reporting channels
     const availableProviders = await resolveAvailableTicketingProviders(ctx, access.company);
     const supportOn = hasFeature(modules, "support");
@@ -443,6 +466,7 @@ export const myEquipment = query({
       },
       requests,
       categories,
+      catalogItems,
       problemReporting: {
         repairAvailable: true,
         maintenanceOn: hasFeature(modules, "maintenance"),
@@ -465,6 +489,7 @@ export const submitRequest = mutation({
     urgency: v.optional(equipmentRequestUrgency),
     assetId: v.optional(v.id("assets")),
     categoryId: v.optional(v.id("categories")),
+    catalogItemId: v.optional(v.id("catalogItems")),
   },
   handler: async (ctx, args) => {
     const access = await requireActor(ctx);
@@ -503,6 +528,18 @@ export const submitRequest = mutation({
       categoryId = category._id;
     }
 
+    let catalogItemId: Id<"catalogItems"> | undefined;
+    if (args.catalogItemId) {
+      const catalogItem = await ctx.db.get(args.catalogItemId);
+      if (!catalogItem || catalogItem.tenantId !== tenantId || catalogItem.isArchived || !catalogItem.isActive) {
+        throw itamError("BAD_REQUEST", "Choose an active catalog item.");
+      }
+      catalogItemId = catalogItem._id;
+      if (!categoryId && catalogItem.categoryId) {
+        categoryId = catalogItem.categoryId;
+      }
+    }
+
     const now = Date.now();
     const requestId = await ctx.db.insert("equipmentRequests", {
       tenantId,
@@ -513,6 +550,7 @@ export const submitRequest = mutation({
       urgency,
       ...(assetId ? { assetId } : {}),
       ...(categoryId ? { categoryId } : {}),
+      ...(catalogItemId ? { catalogItemId } : {}),
       status: "pending",
       createdAt: now,
       updatedAt: now,

@@ -10,6 +10,10 @@ const h = (target: unknown) => target as Href;
 
 export const routes = {
   asset: (id: string) => h(`/asset/${id}`),
+  components: h("/components"),
+  component: (id: string) => h(`/component/${id}`),
+  shipments: h("/shipments"),
+  shipment: (id: string) => h(`/shipment/${id}`),
   disposeAsset: (id: string, preset?: "resold") =>
     h({ pathname: "/dispose-asset/[id]", params: preset ? { id, preset } : { id } }),
   requestSaleReceipt: (params: {
@@ -166,6 +170,7 @@ const ADMIN_PAGES = new Set([
   "branding",
   "templates",
   "alerts",
+  "automation",
   "audit",
   "entra",
   "feature-requests",
@@ -219,6 +224,12 @@ export function linkTarget(href: string | null | undefined): LinkTarget | null {
       return route(id ? routes.location(id) : routes.locations);
     case "vendors":
       return route(id ? routes.vendor(id) : routes.vendors);
+    case "components":
+    case "component":
+      return route(id ? routes.component(id) : routes.components);
+    case "shipments":
+    case "shipment":
+      return route(id ? routes.shipment(id) : routes.shipments);
     case "categories":
       if (id === "templates") return route(routes.categoryTemplates);
       return route(id ? routes.category(id) : routes.categories);

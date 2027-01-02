@@ -69,6 +69,10 @@ function FinancePage() {
         maxMonths={policy.maxMonths}
         fiscalYearStartMonth={policy.fiscalYearStartMonth}
       />
+      <PoApprovalCard
+        key={`po-threshold:${policy.poApprovalThresholdMinor ?? "off"}`}
+        thresholdMinor={policy.poApprovalThresholdMinor}
+      />
       <TimeZoneCard key={policy.timeZone} timeZone={policy.timeZone} timeZoneSet={policy.timeZoneSet} />
       <SettingsSection
         title="Depreciation by category"
@@ -170,6 +174,67 @@ function PolicyCard({
         <SettingsActions>
           <Button type="submit" disabled={pending || !read.ok}>
             Save
+          </Button>
+        </SettingsActions>
+      </form>
+    </SettingsSection>
+  );
+}
+
+function PoApprovalCard({ thresholdMinor }: { thresholdMinor: number | null }) {
+  const save = useMutation(api.fiscal.setPoApprovalThreshold);
+  const [amount, setAmount] = useState(
+    thresholdMinor === null ? "" : (thresholdMinor / 100).toFixed(2).replace(/\.00$/, ""),
+  );
+  const [pending, setPending] = useState(false);
+
+  function parseMinor(raw: string) {
+    const trimmed = raw.trim();
+    if (!trimmed) return { ok: true as const, value: null };
+    if (!/^\d+(?:\.\d{1,2})?$/.test(trimmed)) return { ok: false as const };
+    return { ok: true as const, value: Math.round(Number(trimmed) * 100) };
+  }
+  const parsed = parseMinor(amount);
+
+  return (
+    <SettingsSection
+      card
+      title="Purchase order approvals"
+      description="Optional spending threshold for purchase orders. Orders at or above this amount start in Pending approval until an admin or finance approver signs off."
+    >
+      <form
+        className="flex min-w-0 flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!parsed.ok) return;
+          setPending(true);
+          void save({ thresholdMinor: parsed.value })
+            .then((res) =>
+              toast.success(
+                res.poApprovalThresholdMinor === null
+                  ? "Purchase order approval threshold turned off."
+                  : `Orders of ${(res.poApprovalThresholdMinor / 100).toFixed(2)} or more now require approval.`,
+              ),
+            )
+            .catch((error: unknown) => toast.error(readConvexError(error, "Could not save threshold.")))
+            .finally(() => setPending(false));
+        }}
+      >
+        <Field>
+          <FieldLabel htmlFor="po-approval-threshold">Approval threshold (major units, e.g. 2500)</FieldLabel>
+          <Input
+            id="po-approval-threshold"
+            inputMode="decimal"
+            value={amount}
+            placeholder="Off (no approval required)"
+            aria-invalid={!parsed.ok || undefined}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+          <FieldDescription>Leave blank to skip approval and create purchase orders directly as Ordered. Enter 0 to require approval for every PO.</FieldDescription>
+        </Field>
+        <SettingsActions>
+          <Button type="submit" disabled={pending || !parsed.ok}>
+            Save threshold
           </Button>
         </SettingsActions>
       </form>

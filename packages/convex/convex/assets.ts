@@ -1013,6 +1013,33 @@ export async function updateAssetAs(ctx: MutationCtx, access: AssetActor, args: 
       }),
       ...(access.via ? { metadataJson: JSON.stringify({ via: access.via }) } : {}),
     });
+    if (asset.status !== args.status) {
+      const hasAutoRule = await ctx.db
+        .query("automationRules")
+        .withIndex("by_company_trigger_enabled", (q) =>
+          q.eq("tenantId", access.company._id).eq("trigger", "asset.status_changed").eq("enabled", true),
+        )
+        .first();
+      if (hasAutoRule) {
+        await ctx.scheduler.runAfter(0, internal.automation.evaluateTrigger, {
+          tenantId: access.company._id,
+          trigger: "asset.status_changed",
+          label: `${assetTag} ${name} (${asset.status} -> ${args.status})`,
+          payloadJson: JSON.stringify({
+            assetTag,
+            name,
+            status: args.status,
+            previousStatus: asset.status,
+            category: category.name,
+            location: location?.name ?? "",
+            costCenter: costCenter ?? "",
+            ownership: ownership ?? "owned",
+          }),
+          assetId: asset._id,
+          actorUserId: access.user._id,
+        });
+      }
+    }
     return { assetId: asset._id };
 }
 

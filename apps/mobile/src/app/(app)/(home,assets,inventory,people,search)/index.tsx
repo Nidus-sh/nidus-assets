@@ -555,6 +555,9 @@ export default function HomeScreen() {
           {has("maintenance") && can("assets.read") ? (
             <NavRow icon="repair" title="Repairs & RMAs" onPress={() => router.push(routes.repairs)} />
           ) : null}
+          {can("assets.read") ? (
+            <NavRow icon="truck" title="Shipments" onPress={() => router.push(routes.shipments)} />
+          ) : null}
           {has("lifecycle") && can("people.read") ? (
             <NavRow icon="checklist" title="Onboarding & offboarding" onPress={() => router.push(routes.lifecycle)} />
           ) : null}
@@ -588,6 +591,7 @@ export default function HomeScreen() {
 
         {can("assets.read") || can("inventory.read") ? (
           <Section title="Catalog">
+            {can("assets.read") ? <NavRow icon="puzzle" title="Components" onPress={() => router.push(routes.components)} /> : null}
             <NavRow icon="company" title="Vendors" onPress={() => router.push(routes.vendors)} />
             <NavRow icon="location" title="Locations" onPress={() => router.push(routes.locations)} />
             <NavRow icon="grid" title="Categories" onPress={() => router.push(routes.categories)} />

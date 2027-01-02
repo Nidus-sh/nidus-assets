@@ -10,6 +10,7 @@ import {
   EQUIPMENT_REQUEST_URGENCIES,
   EQUIPMENT_REQUEST_URGENCY_LABELS,
   PROBLEM_REPORT_CHANNEL_LABELS,
+  formatMinor,
   readConvexError,
   type AssetCondition,
   type EquipmentRequestKind,
@@ -84,6 +85,7 @@ function MyEquipmentPage() {
   const [reqUrgency, setReqUrgency] = useState<EquipmentRequestUrgency>("normal");
   const [reqAssetId, setReqAssetId] = useState("");
   const [reqCategoryId, setReqCategoryId] = useState("");
+  const [reqCatalogItemId, setReqCatalogItemId] = useState("");
   const [reqBusy, setReqBusy] = useState(false);
 
   const [problemAsset, setProblemAsset] = useState<{ assetId: Id<"assets">; assetTag: string; name: string } | null>(null);
@@ -115,13 +117,21 @@ function MyEquipmentPage() {
     data.stock.length === 0 ? "issued stock" : null,
   ].filter((label): label is string => label !== null);
 
-  function openNewRequest(preset?: { kind: EquipmentRequestKind; assetId?: Id<"assets">; title?: string }) {
+  function openNewRequest(preset?: {
+    kind: EquipmentRequestKind;
+    assetId?: Id<"assets">;
+    categoryId?: Id<"categories"> | null;
+    catalogItemId?: Id<"catalogItems">;
+    title?: string;
+    details?: string;
+  }) {
     setReqKind(preset?.kind ?? "new_hardware");
     setReqAssetId(preset?.assetId ?? "");
     setReqTitle(preset?.title ?? "");
-    setReqDetails("");
+    setReqDetails(preset?.details ?? "");
     setReqUrgency("normal");
-    setReqCategoryId("");
+    setReqCategoryId(preset?.categoryId ?? "");
+    setReqCatalogItemId(preset?.catalogItemId ?? "");
     setRequestOpen(true);
   }
 
@@ -266,6 +276,14 @@ function MyEquipmentPage() {
       <Tabs value={tab} onValueChange={setTab} className="gap-4">
         <TabsList>
           <TabsTrigger value="equipment">Equipment</TabsTrigger>
+          {data.catalogItems.length > 0 ? (
+            <TabsTrigger value="catalog">
+              Catalog
+              <Badge variant="secondary" className="ml-1 px-1.5 tabular-nums">
+                {data.catalogItems.length}
+              </Badge>
+            </TabsTrigger>
+          ) : null}
           <TabsTrigger value="requests">
             Requests
             {pendingRequestCount > 0 ? (
@@ -547,6 +565,58 @@ function MyEquipmentPage() {
             </TableFrame>
           </Section>
         </TabsContent>
+
+        {data.catalogItems.length > 0 ? (
+          <TabsContent value="catalog" className="flex flex-col gap-4">
+            <Section
+              title="Standard hardware catalog"
+              description="Pre-approved equipment bundles and accessories curated by IT. Pick any item to prefill a request."
+            >
+              <div className="grid gap-3 sm:grid-cols-2">
+                {data.catalogItems.map((item) => (
+                  <div key={item.id} className="flex flex-col justify-between gap-3 rounded-lg border bg-card p-4">
+                    <div className="flex flex-col gap-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium">{item.name}</span>
+                        {item.departmentTag ? <ToneBadge tone="neutral">{item.departmentTag}</ToneBadge> : null}
+                      </div>
+                      {item.specs ? <p className="text-xs font-medium text-muted-foreground">{item.specs}</p> : null}
+                      {item.description ? <p className="text-xs text-muted-foreground">{item.description}</p> : null}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                      <span className="text-xs text-muted-foreground">
+                        {[
+                          item.vendor,
+                          item.estimatedCostMinor !== null && item.currency
+                            ? `Est. ${formatMinor(item.estimatedCostMinor, item.currency)}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || EQUIPMENT_REQUEST_KIND_LABELS[item.kind]}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() =>
+                          openNewRequest({
+                            kind: item.kind,
+                            categoryId: item.categoryId,
+                            catalogItemId: item.id,
+                            title: item.name,
+                            details: item.specs ?? undefined,
+                          })
+                        }
+                      >
+                        <Plus />
+                        Request
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Section>
+          </TabsContent>
+        ) : null}
       </Tabs>
 
       {/* Request hardware dialog */}
@@ -573,6 +643,7 @@ function MyEquipmentPage() {
                 ...(reqDetails.trim() ? { details: reqDetails.trim() } : {}),
                 ...(reqKind === "replacement" && reqAssetId ? { assetId: reqAssetId as Id<"assets"> } : {}),
                 ...(reqCategoryId ? { categoryId: reqCategoryId as Id<"categories"> } : {}),
+                ...(reqCatalogItemId ? { catalogItemId: reqCatalogItemId as Id<"catalogItems"> } : {}),
               })
                 .then(() => {
                   toast.success("Request sent to IT Approvals");

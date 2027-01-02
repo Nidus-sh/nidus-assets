@@ -7,6 +7,7 @@ import {
   Car,
   Clock,
   ClipboardCheck,
+  Cpu,
   CreditCard,
   FolderKanban,
   Gauge,
@@ -38,10 +39,12 @@ import {
   Shield,
   SlidersHorizontal,
   Tags,
+  Truck,
   UserCheck,
   Users,
   Warehouse,
   Webhook,
+  Workflow,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -67,11 +70,13 @@ export type NavPath =
   | "/my-equipment"
   | "/inbox"
   | "/assets"
+  | "/components"
   | "/invoices"
   | "/scan"
   | "/categories"
   | "/locations"
   | "/vendors"
+  | "/shipments"
   | "/inventory"
   | "/discovery"
   | "/people"
@@ -97,6 +102,7 @@ export type NavPath =
   | "/admin/entra"
   | "/admin/integrations"
   | "/admin/alerts"
+  | "/admin/automation"
   | "/admin/finance"
   | "/admin/features"
   | "/admin/billing"
@@ -155,6 +161,13 @@ export const ADMIN_SECTIONS = [
     sectionLabel: "Alerts",
     description: "Alert rules and Teams webhook",
     icon: Bell,
+  },
+  {
+    to: "/admin/automation",
+    label: "Automation",
+    sectionLabel: "Automation",
+    description: "No-code trigger, condition, and action rules",
+    icon: Workflow,
   },
   {
     to: "/admin/features",
@@ -279,10 +292,13 @@ export const ADMIN_HUBS: readonly AdminHub[] = [
   {
     id: "alerts",
     group: "workspace",
-    label: "Alerts",
-    description: "Alert rules and Microsoft Teams webhook.",
+    label: "Alerts & automation",
+    description: "Alert rules, webhooks, and no-code IT automation rules.",
     icon: Bell,
-    tabs: [{ to: "/admin/alerts", label: "Alerts" }],
+    tabs: [
+      { to: "/admin/alerts", label: "Alerts" },
+      { to: "/admin/automation", label: "Automation" },
+    ],
   },
   {
     id: "billing",
@@ -468,6 +484,13 @@ export const NAV_ITEMS: NavItem[] = [
     permission: "assets.read",
   },
   {
+    to: "/components",
+    label: "Components",
+    description: "Internal hardware components like RAM, drives, optics, and GPUs",
+    icon: Cpu,
+    permission: "assets.read",
+  },
+  {
     to: "/invoices",
     label: "Invoices",
     description: "Purchase invoices linked to assets and stock",
@@ -505,6 +528,13 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Hardware, software, service, and repair vendors with spend and RMAs",
     icon: Building2,
     anyPermission: ["assets.read", "inventory.read"],
+  },
+  {
+    to: "/shipments",
+    label: "Shipments",
+    description: "Outbound deployments, vendor RMAs, and inbound return tracking",
+    icon: Truck,
+    permission: "assets.read",
   },
   {
     to: "/categories",
@@ -765,12 +795,14 @@ const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
   "/inbox": "overview",
   "/scan": "overview",
   "/assets": "catalog",
+  "/components": "catalog",
   "/inventory": "catalog",
   "/invoices": "catalog",
   "/licenses": "catalog",
   "/contracts": "catalog",
   "/repairs": "catalog",
   "/vendors": "catalog",
+  "/shipments": "operations",
   "/locations": "catalog",
   "/categories": "catalog",
   "/discovery": "operations",
@@ -805,6 +837,7 @@ export type BreadcrumbCrumb = {
 
 const DETAIL_CRUMB_LABELS: Partial<Record<NavPath, string>> = {
   "/assets": "Asset details",
+  "/components": "Component details",
   "/inventory": "Item details",
   "/invoices": "Invoice details",
   "/people": "Person details",
@@ -813,6 +846,7 @@ const DETAIL_CRUMB_LABELS: Partial<Record<NavPath, string>> = {
   "/contracts": "Contract details",
   "/repairs": "RMA details",
   "/vendors": "Vendor details",
+  "/shipments": "Shipment details",
   "/audits": "Campaign details",
   "/lifecycle": "Checklist",
   "/locations": "Location details",

@@ -245,7 +245,15 @@ function Pool() {
                         {rowNote ? <div className="text-xs text-muted-foreground">{rowNote}</div> : null}
                       </TableCell>
                       <TableCell>
-                        <ToneBadge tone={STATE_TONES[loaner.state]}>{STATE_LABELS[loaner.state]}</ToneBadge>
+                        <div className="flex flex-wrap gap-1.5">
+                          <ToneBadge tone={STATE_TONES[loaner.state]}>{STATE_LABELS[loaner.state]}</ToneBadge>
+                          {loaner.pmBlocked ? (
+                            <ToneBadge tone="bad">Maintenance overdue</ToneBadge>
+                          ) : null}
+                        </div>
+                        {loaner.pmBlocked && loaner.pmBlockTitle ? (
+                          <div className="text-xs text-destructive">{loaner.pmBlockTitle}</div>
+                        ) : null}
                         {loaner.current ? (
                           <div className="text-xs text-muted-foreground">
                             {loaner.current.borrowerName} · due {formatWhen(loaner.current.endAt)}
@@ -256,7 +264,14 @@ function Pool() {
                         {loaner.upcoming[0] ? `${loaner.upcoming[0].borrowerName} · ${formatWhen(loaner.upcoming[0].startAt)}` : "—"}
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button type="button" size="sm" variant="outline" onClick={() => setReserving({ assetId: loaner.assetId, assetTag: loaner.assetTag })}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={loaner.pmBlocked}
+                          title={loaner.pmBlocked ? `Paused until "${loaner.pmBlockTitle}" is serviced` : undefined}
+                          onClick={() => setReserving({ assetId: loaner.assetId, assetTag: loaner.assetTag })}
+                        >
                           <CalendarPlus />
                           Reserve
                         </Button>

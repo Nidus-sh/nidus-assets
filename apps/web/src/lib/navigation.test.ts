@@ -22,6 +22,7 @@ const ALWAYS_VISIBLE = [
   "/admin/users",
   "/admin/integrations",
   "/admin/alerts",
+  "/admin/automation",
   "/admin/features",
   "/admin/billing",
   "/admin/finance",
@@ -66,7 +67,7 @@ test("admin landing opens Workspace General (Branding)", () => {
   assert.equal(adminLandingPath(undefined), "/admin/branding");
 });
 
-test("admin hubs group all 15 admin routes into 3 categories plus feedback", () => {
+test("admin hubs group all 16 admin routes into 3 categories plus feedback", () => {
   const sso = adminGroupsForSso(true);
   assert.deepEqual(
     sso.groups.map((g) => g.label),
@@ -113,6 +114,7 @@ test("sidebar Administration children are filtered by SSO state", () => {
       "/admin/users",
       "/admin/integrations",
       "/admin/alerts",
+      "/admin/automation",
       "/admin/features",
       "/admin/billing",
       "/admin/finance",
@@ -208,7 +210,7 @@ test("sidebar sections omit Administration and Inbox while search flags expose b
   assert.ok(!sections.some((section) => section.items.some((item) => item.to === "/inbox")));
   assert.deepEqual(
     sections.find((section) => section.key === "catalog")?.items.map((item) => item.to),
-    ["/assets", "/invoices", "/vendors", "/categories", "/locations", "/inventory"],
+    ["/assets", "/components", "/invoices", "/vendors", "/categories", "/locations", "/inventory"],
   );
 
   const forSearch = navSections(all, { includeAdmin: true, includeInbox: true });

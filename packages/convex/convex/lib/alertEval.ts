@@ -16,6 +16,8 @@ import {
   RENEWAL_ALERT_DAYS,
   contractDecisionDay,
   contractState,
+  isPmDueWithinLead,
+  isPmOverdue,
   isoWeekKey,
   renewalState,
 } from "@itam/shared";
@@ -368,6 +370,31 @@ async function summaryFor(ctx: MutationCtx, tenantId: Id<"tenants">, key: AlertR
       body: `Past due with pending employee responses: ${summarizeLabels(overdue)}.`,
       href: "/audits",
       digestKey: `audit-overdue:${date}`,
+    };
+  }
+  if (key === "maintenance_due") {
+    if (!hasFeature(await loadModules(ctx, tenantId), "maintenance")) {
+      return null;
+    }
+    const schedules = await ctx.db
+      .query("maintenanceSchedules")
+      .withIndex("by_company_active", (q) => q.eq("tenantId", tenantId).eq("isActive", true))
+      .take(200);
+    const overdue: string[] = [];
+    const dueSoon: string[] = [];
+    for (const s of schedules) {
+      if (isPmOverdue(s.nextDueDay, date)) overdue.push(`${s.title} (${s.nextDueDay})`);
+      else if (isPmDueWithinLead(s.nextDueDay, date, s.leadDays)) dueSoon.push(`${s.title} (${s.nextDueDay})`);
+    }
+    if (overdue.length + dueSoon.length === 0) return null;
+    const parts = [];
+    if (overdue.length > 0) parts.push(`${overdue.length} overdue: ${summarizeLabels(overdue)}`);
+    if (dueSoon.length > 0) parts.push(`${dueSoon.length} due soon: ${summarizeLabels(dueSoon)}`);
+    return {
+      title: overdue.length > 0 ? "Preventive maintenance overdue" : "Preventive maintenance due soon",
+      body: `${parts.join(". ")}.`,
+      href: "/repairs",
+      digestKey: `pm-due:${date}`,
     };
   }
   return null;

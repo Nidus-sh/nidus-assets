@@ -54,6 +54,7 @@ export const policy = query({
       effectiveMonths: effectiveDepreciationMonths(null, companyMonths),
       fiscalYearStartMonth: startMonth,
       currentFiscalYear: fiscalYearOf(Date.now(), startMonth),
+      poApprovalThresholdMinor: company.poApprovalThresholdMinor ?? null,
       timeZone: effectiveTimeZone(company.timeZone),
       timeZoneSet: company.timeZone !== undefined,
       canEdit: access.permissions.includes("admin.access"),
@@ -116,6 +117,37 @@ export const setPolicy = mutation({
       effectiveMonths: effectiveDepreciationMonths(null, after.depreciationMonths),
       fiscalYearStartMonth: effectiveFiscalStartMonth(after.fiscalYearStartMonth),
     };
+  },
+});
+
+/** Optional purchase-order approval threshold in minor units. Null disables PO approvals. */
+export const setPoApprovalThreshold = mutation({
+  args: { thresholdMinor: v.union(v.number(), v.null()) },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "admin.access");
+    if (
+      args.thresholdMinor !== null &&
+      (!Number.isSafeInteger(args.thresholdMinor) || args.thresholdMinor < 0 || args.thresholdMinor > 100_000_000_00)
+    ) {
+      throw itamError("BAD_REQUEST", "Enter a whole non-negative threshold amount.");
+    }
+    const before = access.company.poApprovalThresholdMinor ?? null;
+    if (before !== args.thresholdMinor) {
+      await ctx.db.patch(access.company._id, {
+        poApprovalThresholdMinor: args.thresholdMinor ?? undefined,
+        updatedAt: Date.now(),
+      });
+      await writeAudit(ctx, {
+        tenantId: access.company._id,
+        actorUserId: access.user._id,
+        action: "admin.po_approval_threshold_updated",
+        entityTable: "tenants",
+        entityId: access.company._id,
+        beforeJson: JSON.stringify({ poApprovalThresholdMinor: before }),
+        afterJson: JSON.stringify({ poApprovalThresholdMinor: args.thresholdMinor }),
+      });
+    }
+    return { poApprovalThresholdMinor: args.thresholdMinor };
   },
 });
 

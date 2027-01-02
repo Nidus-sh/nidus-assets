@@ -17,8 +17,11 @@ export function docPath(slug?: string): string {
 /** App pages and the guide page that explains them. The longest matching prefix wins, whatever the order. */
 export const APP_PATH_DOCS: readonly [string, string][] = [
   ["/admin/billing", "billing"],
+  ["/admin/automation", "alerts"],
   ["/admin", "admin"],
   ["/assets", "assets"],
+  ["/components", "assets"],
+  ["/shipments", "assets"],
   ["/inventory/forecast", "inventory"],
   ["/inventory", "inventory"],
   ["/audits", "counts"],

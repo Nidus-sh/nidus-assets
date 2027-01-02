@@ -9,7 +9,7 @@
  * source of truth for who has a loaner. Overdue loans feed the
  * `loans_overdue` alert rule.
  */
-import { LOAN_BOOK_AHEAD_DAYS, LOAN_MAX_DAYS, canonicalAssetTag, isLoanActive, loanOverdue, windowsOverlap } from "@itam/shared";
+import { LOAN_BOOK_AHEAD_DAYS, LOAN_MAX_DAYS, canonicalAssetTag, isLoanActive, loanOverdue, utcDateKey, windowsOverlap } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -19,6 +19,7 @@ import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { requireFeature } from "./lib/features";
 import { inScope, type LocationScope } from "./lib/locationScope";
+import { isAssetBlockedByOverduePm } from "./preventiveMaintenance";
 
 type Reader = QueryCtx | MutationCtx;
 type Access = Awaited<ReturnType<typeof requireFeature>>;
@@ -162,11 +163,14 @@ export const pool = query({
       const out = active.find((loan) => loan.status === "checked_out") ?? null;
       const upcoming = active.filter((loan) => loan.status === "reserved");
       const reservedNow = upcoming.find((loan) => loan.startAt <= now && loan.endAt > now) ?? null;
+      const pmBlock = await isAssetBlockedByOverduePm(ctx, tenantId, asset, utcDateKey(now));
       loaners.push({
         assetId: asset._id,
         assetTag: asset.assetTag,
         name: asset.name,
         notes: row.notes ?? null,
+        pmBlocked: pmBlock.blocked,
+        pmBlockTitle: pmBlock.scheduleTitle,
         state: out ? (loanOverdue(out, now) ? "overdue" : "checked_out") : reservedNow ? "reserved" : "available",
         current: out ? presentLoan(out, now) : reservedNow ? presentLoan(reservedNow, now) : null,
         upcoming: upcoming.slice(0, 5).map((loan) => presentLoan(loan, now)),
@@ -283,6 +287,13 @@ export const reserve = mutation({
     const tenantId = access.company._id;
     const asset = await loanerAsset(ctx, tenantId, access.scope, args.assetId);
     const now = Date.now();
+    const pmBlock = await isAssetBlockedByOverduePm(ctx, tenantId, asset, utcDateKey(now));
+    if (pmBlock.blocked) {
+      throw itamError(
+        "BAD_REQUEST",
+        `This loaner has overdue preventive maintenance (${pmBlock.scheduleTitle}) and cannot be booked until serviced.`,
+      );
+    }
     assertWindow(args.startAt, args.endAt, now);
     await assertFree(ctx, asset._id, args.startAt, args.endAt);
     const borrower = await borrowerFor(ctx, access, { userId: args.userId, personId: args.personId });
@@ -347,6 +358,13 @@ export const checkOut = mutation({
       const found = await ctx.db.get(args.loanId);
       if (!found || found.tenantId !== tenantId) throw itamError("NOT_FOUND", "Reservation was not found.");
       const asset = await loanerAsset(ctx, tenantId, access.scope, found.assetId);
+      const pmBlock = await isAssetBlockedByOverduePm(ctx, tenantId, asset, utcDateKey(now));
+      if (pmBlock.blocked) {
+        throw itamError(
+          "BAD_REQUEST",
+          `This loaner has overdue preventive maintenance (${pmBlock.scheduleTitle}) and cannot be checked out until serviced.`,
+        );
+      }
       if (asset.scheduledCheckoutId) throw itamError("BAD_REQUEST", "That asset is held for a scheduled checkout.");
       if (found.status !== "reserved") throw itamError("BAD_REQUEST", "That reservation is not waiting to be picked up.");
       if (found.endAt <= now) throw itamError("BAD_REQUEST", "That reservation has expired.");
@@ -358,6 +376,13 @@ export const checkOut = mutation({
         throw itamError("BAD_REQUEST", "Choose the loaner, who takes it, and when it comes back.");
       }
       const asset = await loanerAsset(ctx, tenantId, access.scope, args.assetId);
+      const pmBlock = await isAssetBlockedByOverduePm(ctx, tenantId, asset, utcDateKey(now));
+      if (pmBlock.blocked) {
+        throw itamError(
+          "BAD_REQUEST",
+          `This loaner has overdue preventive maintenance (${pmBlock.scheduleTitle}) and cannot be checked out until serviced.`,
+        );
+      }
       if (asset.scheduledCheckoutId) throw itamError("BAD_REQUEST", "That asset is held for a scheduled checkout.");
       assertWindow(now, args.endAt, now);
       await assertFree(ctx, asset._id, now, args.endAt);

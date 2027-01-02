@@ -30,6 +30,10 @@ describe("linkTarget", () => {
     expect(linkTarget("/locations/l4")).toEqual({ kind: "route", href: routes.location("l4") });
     expect(linkTarget("/vendors")).toEqual({ kind: "route", href: routes.vendors });
     expect(linkTarget("/vendors/v-12")).toEqual({ kind: "route", href: routes.vendor("v-12") });
+    expect(linkTarget("/components")).toEqual({ kind: "route", href: routes.components });
+    expect(linkTarget("/components/comp-1")).toEqual({ kind: "route", href: routes.component("comp-1") });
+    expect(linkTarget("/shipments")).toEqual({ kind: "route", href: routes.shipments });
+    expect(linkTarget("/shipments/ship-1")).toEqual({ kind: "route", href: routes.shipment("ship-1") });
     expect(linkTarget("/categories/templates")).toEqual({ kind: "route", href: routes.categoryTemplates });
     expect(linkTarget("/categories/cat-1")).toEqual({ kind: "route", href: routes.category("cat-1") });
     expect(linkTarget("/purchase-orders")).toEqual({ kind: "route", href: routes.purchaseOrders() });
@@ -109,6 +113,7 @@ describe("linkTarget", () => {
     expect(linkTarget("/admin")).toEqual({ kind: "route", href: routes.admin });
     expect(linkTarget("/admin/billing")).toEqual({ kind: "route", href: routes.accountPage("billing") });
     expect(linkTarget("/admin/alerts")).toEqual({ kind: "route", href: routes.adminPage("alerts") });
+    expect(linkTarget("/admin/automation")).toEqual({ kind: "route", href: routes.adminPage("automation") });
     expect(linkTarget("/admin/ai")).toEqual({ kind: "route", href: routes.adminPage("ai") });
     expect(linkTarget("/admin/api")).toEqual({ kind: "route", href: routes.adminPage("api") });
     expect(linkTarget("/admin/features")).toEqual({ kind: "route", href: routes.adminPage("features") });
@@ -133,6 +138,9 @@ describe("systemLinkPath", () => {
   it("translates web paths, Universal Links, and custom-scheme deep links into Expo Router paths", () => {
     expect(systemLinkPath("https://acme.nidus.sh/assets/a123")).toBe("/asset/a123");
     expect(systemLinkPath("https://acme.nidus.sh/vendors/v-12")).toBe("/vendor/v-12");
+    expect(systemLinkPath("https://acme.nidus.sh/components/c-7")).toBe("/component/c-7");
+    expect(systemLinkPath("https://acme.nidus.sh/shipments/s-3")).toBe("/shipment/s-3");
+    expect(systemLinkPath("https://acme.nidus.sh/admin/automation")).toBe("/admin/automation");
     expect(systemLinkPath("https://acme.nidus.sh/repairs/rmas/rma-9")).toBe("/rma/rma-9");
     expect(systemLinkPath("https://acme.nidus.sh/inventory/s9")).toBe("/stock/s9");
     expect(systemLinkPath("https://acme.nidus.sh/inventory/forecast")).toBe("/stock-forecast");

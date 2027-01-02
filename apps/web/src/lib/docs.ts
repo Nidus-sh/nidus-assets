@@ -423,6 +423,21 @@ export const DOC_PAGES: readonly DocPage[] = [
         ],
       },
       {
+        id: "relations-components-shipments",
+        heading: "Relationships, components, and shipments",
+        blocks: [
+          p(
+            "Open an asset's **Relations & parts** tab to link parent and child hardware (such as a rack, switch, and access points), power feeds, or dependencies. Nidus prevents loops in directional hierarchies, warns you about active downstream assets before taking infrastructure offline, and lets you transfer a parent and its direct children together.",
+          ),
+          p(
+            "Track internal parts like RAM kits, NVMe drives, SFP+ optics, GPUs, and power supplies on **Components**. Installing a component into an asset reduces spare stock automatically; removing it returns the spare to available stock.",
+          ),
+          p(
+            "Use **Shipments** to track outbound employee deployments, vendor RMA packages, and inbound returns with UPS, FedEx, USPS, DHL, or custom HTTPS tracking links.",
+          ),
+        ],
+      },
+      {
         id: "archive",
         heading: "Archive and delete",
         blocks: [
@@ -1176,6 +1191,18 @@ export const DOC_PAGES: readonly DocPage[] = [
           ),
         ],
       },
+      {
+        id: "catalog-and-po-approvals",
+        heading: "Hardware catalog and purchase order approvals",
+        blocks: [
+          p(
+            "Managers can define standard hardware options under **Approvals → Hardware catalog**. Staff see active catalog items on **My equipment** and can prefill hardware requests in one click. Once a request is approved, IT can convert it directly into a linked purchase order.",
+          ),
+          p(
+            "Admins can set an optional **Purchase order approval threshold** under **Administration → Finance**. Any purchase order at or above that amount starts in **Pending approval** until an admin or finance approver signs off on **Approvals** or the purchase order page.",
+          ),
+        ],
+      },
     ],
   },
   {
@@ -1324,6 +1351,18 @@ export const DOC_PAGES: readonly DocPage[] = [
             "For a buyout or resale (**Resold**), pick a company person (including the last holder, even if they left) or enter an outside buyer, record the sale price and date, and tick the wipe confirmation box when the device was wiped. With **Staff receipts** on, you can create a signed [sale receipt](/doc/receipts) right away or later from the disposal record. You can also enter a personal email override for a departing employee, or have the buyer sign on your device.",
           ),
           p("The **Repairs & RMAs** page lists open RMAs, open repairs, disposals, buyers, proceeds, sale receipts, and counts disposals that claim a wipe but have no certificate number or file, so audit gaps stand out."),
+        ],
+      },
+      {
+        id: "preventive-schedules",
+        heading: "Preventive maintenance schedules",
+        blocks: [
+          p(
+            "Create recurring schedules on **Repairs & RMAs** for an individual asset or an entire asset category with day or month intervals, lead days, and checklist steps. A daily job opens maintenance records as each schedule enters its lead window, and the **Preventive maintenance due** alert rule summarizes overdue or upcoming cycles.",
+          ),
+          p(
+            "Schedules with **Pause loaner bookings while overdue** turned on stop new loaner reservations and checkouts for covered assets until IT marks the cycle complete.",
+          ),
         ],
       },
     ],
@@ -1557,6 +1596,18 @@ export const DOC_PAGES: readonly DocPage[] = [
           ),
           p(
             "These settings don't change approvals, scheduled reports, or vehicle service notices, and acknowledgment reminders can't be turned off. Teams and Slack posts go to shared channels, so your settings don't affect them.",
+          ),
+        ],
+      },
+      {
+        id: "automation-rules",
+        heading: "No-code automation rules",
+        blocks: [
+          p(
+            "Admins can build Trigger → Conditions → Actions rules under **Administration → Automation** to notify roles, open discrepancies for review, create project tasks, or send outbound webhooks when assets change status, stock falls low, loaners or audits go overdue, or preventive maintenance comes due.",
+          ),
+          p(
+            "Use **Dry run** on any rule to preview matching records without side effects, and review the execution log to audit every dry run and live run.",
           ),
         ],
       },

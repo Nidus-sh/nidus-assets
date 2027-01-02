@@ -179,9 +179,12 @@ function Create() {
 }
 
 function Detail({ id }: { id: Id<"purchaseOrders"> }) {
+  const { can } = useSession();
   const router = useRouter();
   const state = useLive(api.purchaseOrders.get, { orderId: id });
   const cancel = useMutation(api.purchaseOrders.cancel);
+  const approve = useMutation(api.purchaseOrders.approve);
+  const reject = useMutation(api.purchaseOrders.reject);
   const { run, busy } = useRun();
   const [receiving, setReceiving] = useState(false);
   if (!state.data)
@@ -194,6 +197,7 @@ function Detail({ id }: { id: Id<"purchaseOrders"> }) {
     );
   const order = state.data;
   const open = order.status === "ordered" || order.status === "partial";
+  const canApprovePo = can("admin.access") || can("reports.read");
   return (
     <>
       <SheetHeader title={order.number} cancelLabel="Close" />
@@ -214,7 +218,36 @@ function Detail({ id }: { id: Id<"purchaseOrders"> }) {
             />
           ))}
           {open && !receiving ? <ActionRow label="Receive delivery" onPress={() => setReceiving(true)} /> : null}
-          {!receiving && order.status === "ordered" && !order.invoiceId ? (
+          {!receiving && order.status === "pending_approval" && canApprovePo ? (
+            <>
+              <ActionRow
+                icon="check"
+                label="Approve purchase order"
+                disabled={busy}
+                onPress={() => void run(() => approve({ orderId: id, revision: order.revision }))}
+              />
+              <ActionRow
+                icon="cancel"
+                label="Decline purchase order"
+                destructive
+                disabled={busy}
+                onPress={() =>
+                  Alert.alert("Decline purchase order?", order.number, [
+                    { text: "Keep", style: "cancel" },
+                    {
+                      text: "Decline",
+                      style: "destructive",
+                      onPress: () =>
+                        void run(() =>
+                          reject({ orderId: id, revision: order.revision, note: "Declined on mobile." }),
+                        ),
+                    },
+                  ])
+                }
+              />
+            </>
+          ) : null}
+          {!receiving && (order.status === "ordered" || order.status === "pending_approval") && !order.invoiceId ? (
             <ActionRow
               label="Cancel order"
               destructive

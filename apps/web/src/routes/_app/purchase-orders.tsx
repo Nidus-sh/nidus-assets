@@ -92,7 +92,7 @@ type OrderSortKey = "number" | "vendor" | "costCenter" | "expectedDay" | "status
 
 function orderStatusTone(status: OrderStatus) {
   if (status === "received") return "good" as const;
-  if (status === "partial") return "warn" as const;
+  if (status === "partial" || status === "pending_approval") return "warn" as const;
   if (status === "ordered") return "info" as const;
   return "muted" as const;
 }
@@ -434,11 +434,20 @@ function NewOrder({ assets, stock }: { assets: boolean; stock: boolean }) {
 }
 
 function Detail({ id }: { id: Id<"purchaseOrders"> }) {
+  const access = useMyAccess();
   const order = useQuery(api.purchaseOrders.get, { orderId: id });
   const cancel = useMutation(api.purchaseOrders.cancel);
+  const approve = useMutation(api.purchaseOrders.approve);
+  const reject = useMutation(api.purchaseOrders.reject);
   const [receiving, setReceiving] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const [rejectNote, setRejectNote] = useState("");
+  const [busy, setBusy] = useState(false);
   if (!order) return <PageSkeleton variant="detail" label="Loading order…" />;
   const open = order.status === "ordered" || order.status === "partial";
+  const canApprovePo = Boolean(
+    access && (access.permissions.includes("admin.access") || access.permissions.includes("reports.read")),
+  );
   return (
     <Page>
       <PageHeader
@@ -457,7 +466,27 @@ function Detail({ id }: { id: Id<"purchaseOrders"> }) {
         }
         actions={
           <>
-            {order.status === "ordered" && !order.invoiceId ? (
+            {order.status === "pending_approval" && canApprovePo ? (
+              <>
+                <Button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    void approve({ orderId: id, revision: order.revision })
+                      .then(() => toast.success("Purchase order approved."))
+                      .catch((error: unknown) => toast.error(readConvexError(error, "Could not approve order.")))
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  Approve order
+                </Button>
+                <Button type="button" variant="outline" disabled={busy} onClick={() => setRejecting(true)}>
+                  Decline
+                </Button>
+              </>
+            ) : null}
+            {(order.status === "ordered" || order.status === "pending_approval") && !order.invoiceId ? (
               <ConfirmDialog
                 trigger={
                   <Button type="button" variant="outline">
@@ -484,6 +513,43 @@ function Detail({ id }: { id: Id<"purchaseOrders"> }) {
           </>
         }
       />
+      {rejecting ? (
+        <form
+          className="flex flex-col gap-3 rounded-lg border bg-card p-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setBusy(true);
+            void reject({ orderId: id, revision: order.revision, note: rejectNote })
+              .then(() => {
+                toast.success("Purchase order declined.");
+                setRejecting(false);
+                setRejectNote("");
+              })
+              .catch((error: unknown) => toast.error(readConvexError(error, "Could not decline order.")))
+              .finally(() => setBusy(false));
+          }}
+        >
+          <Field>
+            <FieldLabel htmlFor="po-reject-note">Reason for declining</FieldLabel>
+            <Input
+              id="po-reject-note"
+              required
+              maxLength={400}
+              value={rejectNote}
+              onChange={(e) => setRejectNote(e.target.value)}
+              placeholder="Explain what needs to change"
+            />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setRejecting(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="destructive" disabled={busy || !rejectNote.trim()}>
+              Decline order
+            </Button>
+          </div>
+        </form>
+      ) : null}
       <StatGrid>
         <StatTile label="Status" value={PURCHASE_STATUS[order.status]} />
         <StatTile label="Expected" value={order.expectedDay} />

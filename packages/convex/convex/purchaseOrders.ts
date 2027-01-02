@@ -2,6 +2,7 @@ import {
   comparePurchase,
   DELIVERY_ASSET_LIMIT,
   isDay,
+  needsPoApproval,
   normalizeCostCenter,
   normalizeSerial,
   orderNumber,
@@ -41,6 +42,8 @@ const summary = v.object({
   status: purchaseStatus,
   revision: v.number(),
   invoiceId: v.optional(invoiceId),
+  approvedAt: v.optional(v.number()),
+  approvalNote: v.optional(v.string()),
 });
 const comparison = v.object({ suggested: v.boolean(), issues: v.array(v.string()) });
 
@@ -60,8 +63,22 @@ async function load(ctx: Reader, access: Buyer, id: Id<"purchaseOrders">) {
   return row;
 }
 function describe(row: Order) {
-  const { _id: id, number, vendor, vendorId, costCenter, expectedDay, currency, totalMinor, status, revision, invoiceId } = row;
-  return { id, number, vendor, ...(vendorId ? { vendorId } : {}), costCenter, expectedDay, currency, totalMinor, status, revision, invoiceId };
+  const { _id: id, number, vendor, vendorId, costCenter, expectedDay, currency, totalMinor, status, revision, invoiceId, approvedAt, approvalNote } = row;
+  return {
+    id,
+    number,
+    vendor,
+    ...(vendorId ? { vendorId } : {}),
+    costCenter,
+    expectedDay,
+    currency,
+    totalMinor,
+    status,
+    revision,
+    invoiceId,
+    ...(approvedAt !== undefined ? { approvedAt } : {}),
+    ...(approvalNote ? { approvalNote } : {}),
+  };
 }
 function byNumber(ctx: Reader, tenantId: Id<"tenants">, number: string) {
   return ctx.db
@@ -242,6 +259,9 @@ export const create = mutation({
     if (assets > 250 || !Number.isSafeInteger(totalMinor))
       throw itamError("BAD_REQUEST", "Split the order into smaller orders of up to 250 tagged assets.");
     const now = Date.now();
+    const initialStatus = needsPoApproval(totalMinor, access.company.poApprovalThresholdMinor)
+      ? ("pending_approval" as const)
+      : ("ordered" as const);
     const id = await ctx.db.insert("purchaseOrders", {
       tenantId,
       number,
@@ -252,14 +272,199 @@ export const create = mutation({
       currency,
       totalMinor,
       lines,
-      status: "ordered",
+      status: initialStatus,
       revision: 1,
       createdByUserId: access.user._id,
       createdAt: now,
       updatedAt: now,
     });
-    await audit(ctx, access, id, "ordered", { number, vendor, totalMinor, currency });
+    await audit(ctx, access, id, initialStatus === "pending_approval" ? "submitted_for_approval" : "ordered", {
+      number,
+      vendor,
+      totalMinor,
+      currency,
+      status: initialStatus,
+    });
     return id;
+  },
+});
+
+function requirePoApprover(access: Buyer) {
+  if (!access.permissions.includes("admin.access") && !access.permissions.includes("reports.read")) {
+    throw itamError("FORBIDDEN", "Only admins or report approvers can approve purchase orders.");
+  }
+}
+
+export const approve = mutation({
+  args: { orderId, revision: v.number(), note: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const access = await buyer(ctx);
+    requirePoApprover(access);
+    const order = await load(ctx, access, args.orderId);
+    if (order.status !== "pending_approval") {
+      throw itamError("BAD_REQUEST", "Only a purchase order waiting for approval can be approved.");
+    }
+    if (order.revision !== args.revision) {
+      throw itamError("CONFLICT", "The order has changed. Reload and try again.");
+    }
+    const now = Date.now();
+    const approvalNote = args.note?.trim().slice(0, 400) || undefined;
+    await ctx.db.patch(order._id, {
+      status: "ordered",
+      approvedByUserId: access.user._id,
+      approvedAt: now,
+      ...(approvalNote ? { approvalNote } : {}),
+      revision: order.revision + 1,
+      updatedAt: now,
+    });
+    await audit(ctx, access, order._id, "approved", { number: order.number, note: approvalNote ?? null });
+    return null;
+  },
+});
+
+export const reject = mutation({
+  args: { orderId, revision: v.number(), note: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const access = await buyer(ctx);
+    requirePoApprover(access);
+    const order = await load(ctx, access, args.orderId);
+    if (order.status !== "pending_approval") {
+      throw itamError("BAD_REQUEST", "Only a purchase order waiting for approval can be declined.");
+    }
+    if (order.revision !== args.revision) {
+      throw itamError("CONFLICT", "The order has changed. Reload and try again.");
+    }
+    const approvalNote = args.note.trim().slice(0, 400);
+    if (!approvalNote) {
+      throw itamError("BAD_REQUEST", "Add a short reason when declining a purchase order.");
+    }
+    const now = Date.now();
+    await ctx.db.patch(order._id, {
+      status: "cancelled",
+      approvedByUserId: access.user._id,
+      approvedAt: now,
+      approvalNote,
+      revision: order.revision + 1,
+      updatedAt: now,
+    });
+    await audit(ctx, access, order._id, "rejected", { number: order.number, note: approvalNote });
+    return null;
+  },
+});
+
+export const createFromRequest = mutation({
+  args: {
+    requestId: v.id("equipmentRequests"),
+    number: v.string(),
+    vendor: v.string(),
+    vendorId: v.optional(v.id("vendors")),
+    expectedDay: v.string(),
+    costCenter: v.string(),
+    currency: v.string(),
+    categoryId: v.optional(v.id("categories")),
+    model: v.optional(v.string()),
+    stockItemId: v.optional(v.id("stockItems")),
+    quantity: v.number(),
+    unitCostMinor: v.number(),
+  },
+  returns: v.object({ orderId, status: purchaseStatus }),
+  handler: async (ctx, args) => {
+    const access = await buyer(ctx);
+    const tenantId = access.company._id;
+    const req = await requireCompanyDoc(await ctx.db.get(args.requestId), tenantId, "Hardware request was not found.");
+    if (req.status !== "approved") {
+      throw itamError("BAD_REQUEST", "Only an approved hardware request can be converted to a purchase order.");
+    }
+    if (req.purchaseOrderId) {
+      throw itamError("CONFLICT", "This hardware request already has a linked purchase order.");
+    }
+    const number = orderNumber(args.number);
+    const resolvedVendor = await resolveVendorRef(ctx, tenantId, { vendorId: args.vendorId, vendor: args.vendor });
+    const vendor = resolvedVendor.vendor ?? "";
+    const costCenter = normalizeCostCenter(args.costCenter);
+    const currency = args.currency.trim().toUpperCase();
+    if (!number || number.length > 64 || !vendor || vendor.length > 120 || !costCenter || !isDay(args.expectedDay)) {
+      throw itamError("BAD_REQUEST", "Check the order number, vendor, cost center and expected date.");
+    }
+    if (await byNumber(ctx, tenantId, number)) {
+      throw itamError("CONFLICT", "That purchase order number is already in use.");
+    }
+    if (!Number.isSafeInteger(args.quantity) || args.quantity < 1 || args.quantity > 250) {
+      throw itamError("BAD_REQUEST", "Enter a whole quantity from 1 to 250.");
+    }
+    const moneyErr = validateMoney(args.unitCostMinor, currency);
+    if (moneyErr) throw itamError("BAD_REQUEST", moneyErr);
+
+    const totalMinor = args.quantity * args.unitCostMinor;
+    if (!Number.isSafeInteger(totalMinor)) {
+      throw itamError("BAD_REQUEST", "Order total is too large.");
+    }
+
+    const lines: Order["lines"] = [];
+    if (args.stockItemId) {
+      if (!access.permissions.includes("inventory.write")) throw itamError("FORBIDDEN", "Stock access required.");
+      const item = await requireCompanyDoc(await ctx.db.get(args.stockItemId), tenantId, "Stock item was not found.");
+      if (item.isArchived) throw itamError("BAD_REQUEST", "Choose an active stock item.");
+      lines.push({
+        name: item.name,
+        stockItemId: item._id,
+        sku: item.sku,
+        quantity: args.quantity,
+        unitCostMinor: args.unitCostMinor,
+        received: 0,
+        assetIds: [],
+      });
+    } else {
+      if (!access.permissions.includes("assets.write")) throw itamError("FORBIDDEN", "Asset access required.");
+      const catId = args.categoryId ?? req.categoryId;
+      if (!catId) throw itamError("BAD_REQUEST", "Choose an asset category for this order line.");
+      const category = await requireCompanyDoc(await ctx.db.get(catId), tenantId, "Category was not found.");
+      if (category.isArchived || category.kind === "stock") {
+        throw itamError("BAD_REQUEST", "Choose an active asset category.");
+      }
+      const model = (args.model?.trim() || req.title).slice(0, 120);
+      lines.push({
+        name: model,
+        categoryId: category._id,
+        quantity: args.quantity,
+        unitCostMinor: args.unitCostMinor,
+        received: 0,
+        assetIds: [],
+      });
+    }
+
+    const now = Date.now();
+    const initialStatus = needsPoApproval(totalMinor, access.company.poApprovalThresholdMinor)
+      ? ("pending_approval" as const)
+      : ("ordered" as const);
+    const id = await ctx.db.insert("purchaseOrders", {
+      tenantId,
+      number,
+      vendor,
+      ...(resolvedVendor.vendorId ? { vendorId: resolvedVendor.vendorId } : {}),
+      costCenter,
+      expectedDay: args.expectedDay,
+      currency,
+      totalMinor,
+      lines,
+      status: initialStatus,
+      revision: 1,
+      createdByUserId: access.user._id,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await ctx.db.patch(req._id, { purchaseOrderId: id, updatedAt: now });
+    await audit(ctx, access, id, "created_from_request", {
+      requestId: req._id,
+      number,
+      vendor,
+      totalMinor,
+      currency,
+      status: initialStatus,
+    });
+    return { orderId: id, status: initialStatus };
   },
 });
 
@@ -275,7 +480,7 @@ export const cancel = mutation({
     const access = await buyer(ctx);
     const order = await load(ctx, access, args.orderId);
     requireOpen(order, args.revision);
-    if (order.status !== "ordered" || order.invoiceId)
+    if ((order.status !== "ordered" && order.status !== "pending_approval") || order.invoiceId)
       throw itamError("BAD_REQUEST", "Only unreceived orders without an invoice can be cancelled.");
     await ctx.db.patch(order._id, { status: "cancelled", updatedAt: Date.now(), revision: order.revision + 1 });
     await audit(ctx, access, order._id, "cancelled", { number: order.number });
@@ -301,6 +506,9 @@ export const receive = mutation({
     const access = await buyer(ctx);
     const order = await load(ctx, access, args.orderId);
     requireOpen(order, args.revision);
+    if (order.status === "pending_approval") {
+      throw itamError("BAD_REQUEST", "Approve this purchase order before receiving deliveries.");
+    }
     const { tenantId, lines } = order;
     if (args.lines.length !== lines.length) throw itamError("BAD_REQUEST", "Check the delivery lines.");
     let count = 0,
