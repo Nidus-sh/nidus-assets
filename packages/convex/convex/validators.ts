@@ -117,6 +117,15 @@ import {
   AI_TOOL_RISK_LEVELS,
   AI_DATA_CLASSIFICATIONS,
   HYGIENE_DECISIONS,
+  ASSET_RELATION_KINDS,
+  COMPONENT_CATEGORIES,
+  PM_INTERVAL_UNITS,
+  SHIPMENT_DIRECTIONS,
+  SHIPMENT_STATUSES,
+  SHIPMENT_CARRIERS,
+  AUTOMATION_TRIGGERS,
+  AUTOMATION_OPERATORS,
+  AUTOMATION_ACTION_KINDS,
   type VendorKind,
   type RmaKind,
   type RmaStatus,
@@ -129,6 +138,15 @@ import {
   type AiToolRiskLevel,
   type AiDataClassification,
   type HygieneDecision,
+  type AssetRelationKind,
+  type ComponentCategory,
+  type PmIntervalUnit,
+  type ShipmentDirection,
+  type ShipmentStatus,
+  type ShipmentCarrier,
+  type AutomationTrigger,
+  type AutomationOperator,
+  type AutomationActionKind,
 } from "@itam/shared";
 import { EXPORT_FORMATS, EXPORT_KINDS, PERMISSIONS, REPORT_FREQUENCIES, ROLE_KEYS, type ExportKind, type Permission, type RoleKey } from "@itam/shared";
 import { v, type Infer, type Validator } from "convex/values";
@@ -221,6 +239,31 @@ export const aiToolCategory = literals(AI_TOOL_CATEGORIES);
 export const aiToolRiskLevel = literals(AI_TOOL_RISK_LEVELS);
 export const aiDataClassification = literals(AI_DATA_CLASSIFICATIONS);
 export const hygieneDecision = literals(HYGIENE_DECISIONS);
+export const assetRelationKind = literals(ASSET_RELATION_KINDS);
+export const componentCategory = literals(COMPONENT_CATEGORIES);
+export const pmIntervalUnit = literals(PM_INTERVAL_UNITS);
+export const shipmentDirection = literals(SHIPMENT_DIRECTIONS);
+export const shipmentStatus = literals(SHIPMENT_STATUSES);
+export const shipmentCarrier = literals(SHIPMENT_CARRIERS);
+export const automationTrigger = literals(AUTOMATION_TRIGGERS);
+export const automationOperator = literals(AUTOMATION_OPERATORS);
+export const automationActionKind = literals(AUTOMATION_ACTION_KINDS);
+
+export const automationCondition = v.object({
+  field: v.string(),
+  op: automationOperator,
+  value: v.string(),
+});
+
+export const automationAction = v.object({
+  kind: automationActionKind,
+  targetRole: v.optional(v.union(v.literal("admin"), v.literal("manager"), v.literal("tech"))),
+  severity: v.optional(v.union(v.literal("info"), v.literal("warn"), v.literal("urgent"))),
+  titleTemplate: v.optional(v.string()),
+  messageTemplate: v.optional(v.string()),
+  projectId: v.optional(v.string()),
+  webhookEvent: v.optional(v.string()),
+});
 export const distanceUnit = literals(DISTANCE_UNITS);
 export const entryStatus = literals(ENTRY_STATUSES);
 export const projectStatus = literals(PROJECT_STATUSES);
@@ -307,6 +350,15 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof aiToolRiskLevel>, AiToolRiskLevel>>,
   Expect<Equal<Infer<typeof aiDataClassification>, AiDataClassification>>,
   Expect<Equal<Infer<typeof hygieneDecision>, HygieneDecision>>,
+  Expect<Equal<Infer<typeof assetRelationKind>, AssetRelationKind>>,
+  Expect<Equal<Infer<typeof componentCategory>, ComponentCategory>>,
+  Expect<Equal<Infer<typeof pmIntervalUnit>, PmIntervalUnit>>,
+  Expect<Equal<Infer<typeof shipmentDirection>, ShipmentDirection>>,
+  Expect<Equal<Infer<typeof shipmentStatus>, ShipmentStatus>>,
+  Expect<Equal<Infer<typeof shipmentCarrier>, ShipmentCarrier>>,
+  Expect<Equal<Infer<typeof automationTrigger>, AutomationTrigger>>,
+  Expect<Equal<Infer<typeof automationOperator>, AutomationOperator>>,
+  Expect<Equal<Infer<typeof automationActionKind>, AutomationActionKind>>,
 ];
 
 export const recordKind = v.union(
@@ -320,7 +372,13 @@ export const recordKind = v.union(
   v.literal("stockItems"),
 );
 
-export const purchaseStatus = v.union(v.literal("ordered"), v.literal("partial"), v.literal("received"), v.literal("cancelled"));
+export const purchaseStatus = v.union(
+  v.literal("pending_approval"),
+  v.literal("ordered"),
+  v.literal("partial"),
+  v.literal("received"),
+  v.literal("cancelled"),
+);
 export const purchaseLine = v.object({
   name: v.string(),
   categoryId: v.optional(v.id("categories")),

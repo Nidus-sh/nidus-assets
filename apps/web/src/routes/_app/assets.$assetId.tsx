@@ -78,6 +78,7 @@ import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { AssetCoverage } from "~/components/asset-coverage";
+import { AssetRelationsAndComponents } from "~/components/asset-relations-components";
 import { LeaseReturn } from "~/components/lease-return";
 import { AssetMaintenance } from "~/components/asset-maintenance";
 import { formatDay, shiftDay, todayDay } from "~/components/projects-kit";
@@ -482,6 +483,7 @@ function AssetDetailContent({ assetId }: { assetId: string }) {
       <Tabs value={tab} onValueChange={setTab} className="gap-4">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="relations">Relations & parts</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
           <TabsTrigger value="files">Photos and invoices</TabsTrigger>
           {maintenanceOn ? <TabsTrigger value="repairs">Repairs</TabsTrigger> : null}
@@ -1230,6 +1232,10 @@ function AssetDetailContent({ assetId }: { assetId: string }) {
             )}
           </TabsContent>
         ) : null}
+
+        <TabsContent value="relations">
+          <AssetRelationsAndComponents assetId={asset.id} assetArchived={asset.isArchived} />
+        </TabsContent>
       </Tabs>
 
       {canTransfer ? (

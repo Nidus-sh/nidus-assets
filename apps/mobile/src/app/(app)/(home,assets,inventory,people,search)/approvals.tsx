@@ -17,6 +17,7 @@ export { RouteError as ErrorBoundary } from "~/components/ui";
 
 type RejectTarget =
   | { kind: "hardware"; id: Id<"equipmentRequests">; title: string; decision: "approve" | "reject" }
+  | { kind: "po"; id: Id<"purchaseOrders">; number: string; revision: number }
   | { kind: "trip"; id: Id<"mileageTrips">; title: string }
   | { kind: "time"; id: Id<"timeEntries">; title: string };
 
@@ -30,10 +31,16 @@ export default function ApprovalsScreen() {
 
   const canHardware = can("assets.assign");
   const canTimesheets = has("approvals") && can("timesheets.approve");
-  const allowed = canHardware || canTimesheets;
+  const canPo =
+    has("invoices") &&
+    (can("admin.access") || can("reports.read")) &&
+    (can("assets.write") || can("inventory.write"));
+  const allowed = canHardware || canTimesheets || canPo;
 
   const queue = useLive(api.approvals.queue, allowed ? { status } : "skip");
   const decideHardware = useMutation(api.selfService.decideRequest);
+  const approvePo = useMutation(api.purchaseOrders.approve);
+  const rejectPo = useMutation(api.purchaseOrders.reject);
   const decideTrips = useMutation(api.mileage.decide);
   const decideTime = useMutation(api.timeEntries.decide);
 
@@ -52,9 +59,10 @@ export default function ApprovalsScreen() {
 
   const data = queue.data;
   const hardware = data?.hardwareRequests ?? [];
+  const purchaseOrders = data?.purchaseOrders ?? [];
   const trips = data?.trips ?? [];
   const entries = data?.entries ?? [];
-  const isEmpty = hardware.length === 0 && trips.length === 0 && entries.length === 0;
+  const isEmpty = hardware.length === 0 && purchaseOrders.length === 0 && trips.length === 0 && entries.length === 0;
 
   return (
     <>
@@ -141,6 +149,14 @@ export default function ApprovalsScreen() {
                               },
                             ]
                           : []),
+                        ...(req.purchaseOrderId
+                          ? [
+                              {
+                                text: "Open linked PO",
+                                onPress: () => router.push(routes.purchaseOrders(req.purchaseOrderId!)),
+                              },
+                            ]
+                          : []),
                         ...(req.assetId
                           ? [{ text: "Open asset", onPress: () => router.push(routes.asset(req.assetId!)) }]
                           : []),
@@ -150,6 +166,40 @@ export default function ApprovalsScreen() {
                   />
                 );
               })}
+            </Section>
+          ) : null}
+
+          {data?.canApprovePurchaseOrders && purchaseOrders.length > 0 ? (
+            <Section title={`Purchase orders (${purchaseOrders.length})`}>
+              {purchaseOrders.map((po) => (
+                <NavRow
+                  key={po.id}
+                  icon="document"
+                  title={`${po.number} · ${po.vendor}`}
+                  subtitle={`${po.costCenter} · by ${po.createdByName} · expected ${formatDay(po.expectedDay)}`}
+                  value={formatMoney(po.totalMinor, po.currency)}
+                  onPress={() =>
+                    Alert.alert(`${po.number} · ${po.vendor}`, formatMoney(po.totalMinor, po.currency), [
+                      ...(status === "submitted"
+                        ? [
+                            {
+                              text: "Approve",
+                              onPress: () => void run(() => approvePo({ orderId: po.id, revision: po.revision })),
+                            },
+                            {
+                              text: "Decline…",
+                              style: "destructive" as const,
+                              onPress: () =>
+                                setPrompt({ kind: "po", id: po.id, number: po.number, revision: po.revision }),
+                            },
+                          ]
+                        : []),
+                      { text: "Open PO", onPress: () => router.push(routes.purchaseOrders(po.id)) },
+                      { text: "Cancel", style: "cancel" as const },
+                    ])
+                  }
+                />
+              ))}
             </Section>
           ) : null}
 
@@ -312,9 +362,11 @@ export default function ApprovalsScreen() {
             ? prompt.decision === "approve"
               ? "Approve request"
               : "Decline request"
-            : "Reject entry"
+            : prompt?.kind === "po"
+              ? `Decline ${prompt.number}`
+              : "Reject entry"
         }
-        message={prompt?.title}
+        message={prompt?.kind === "po" ? prompt.number : prompt?.title}
         placeholder={
           prompt?.kind === "hardware" && prompt.decision === "approve"
             ? "Optional note for requester"
@@ -325,7 +377,9 @@ export default function ApprovalsScreen() {
             ? prompt.decision === "approve"
               ? "Approve"
               : "Decline"
-            : "Reject"
+            : prompt?.kind === "po"
+              ? "Decline PO"
+              : "Reject"
         }
         destructive={!(prompt?.kind === "hardware" && prompt.decision === "approve")}
         onCancel={() => setPrompt(null)}
@@ -346,6 +400,8 @@ export default function ApprovalsScreen() {
                 note: trimmed || undefined,
               }),
             );
+          } else if (target.kind === "po") {
+            void run(() => rejectPo({ orderId: target.id, revision: target.revision, note: trimmed }));
           } else if (target.kind === "trip") {
             void run(() => decideTrips({ tripIds: [target.id], decision: "reject", reason: trimmed }));
           } else {

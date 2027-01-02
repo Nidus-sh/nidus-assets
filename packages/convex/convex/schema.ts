@@ -85,6 +85,15 @@ import {
   aiToolCategory,
   aiToolRiskLevel,
   aiDataClassification,
+  assetRelationKind,
+  componentCategory,
+  pmIntervalUnit,
+  shipmentDirection,
+  shipmentStatus,
+  shipmentCarrier,
+  automationTrigger,
+  automationCondition,
+  automationAction,
 } from "./validators";
 
 /**
@@ -160,6 +169,8 @@ export default defineSchema({
     depreciationMonths: v.optional(v.number()),
     /** First month (1-12) of the fiscal year for budgets (#70). Unset means January. */
     fiscalYearStartMonth: v.optional(v.number()),
+    /** Optional PO approval threshold in minor units; POs >= threshold start in pending_approval. */
+    poApprovalThresholdMinor: v.optional(v.number()),
     /**
      * IANA time zone, e.g. "America/Chicago". Unset means UTC. Sets where a
      * month starts for the month-end report and when scheduled reports run.
@@ -630,6 +641,9 @@ export default defineSchema({
     status: purchaseStatus,
     revision: v.number(),
     invoiceId: v.optional(v.id("invoices")),
+    approvedByUserId: v.optional(v.id("users")),
+    approvedAt: v.optional(v.number()),
+    approvalNote: v.optional(v.string()),
     createdByUserId: v.id("users"),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -1129,6 +1143,8 @@ export default defineSchema({
     freshdeskTicketId: v.string(),
     subject: v.string(),
     status: v.string(),
+    /** Optional preventive maintenance schedule that generated this record. */
+    scheduleId: v.optional(v.id("maintenanceSchedules")),
     openedAt: v.number(),
     url: v.optional(v.string()),
     requesterEmail: v.optional(v.string()),
@@ -1152,6 +1168,8 @@ export default defineSchema({
     assetId: v.id("assets"),
     linkSource: ticketLinkSource,
     /** Copied from the ticket so the 90-day window can use this index. */
+    /** Optional preventive maintenance schedule that generated this record. */
+    scheduleId: v.optional(v.id("maintenanceSchedules")),
     openedAt: v.number(),
     qualifying: v.boolean(),
     linkedAt: v.number(),
@@ -1170,6 +1188,8 @@ export default defineSchema({
     qualifyingTicketCount: v.number(),
     recurringIncidentCount: v.optional(v.number()),
     status: reliabilityStatus,
+    /** Optional preventive maintenance schedule that generated this record. */
+    scheduleId: v.optional(v.id("maintenanceSchedules")),
     openedAt: v.number(),
     resolvedAt: v.optional(v.number()),
   })
@@ -2133,6 +2153,8 @@ export default defineSchema({
     status: v.union(v.literal("open"), v.literal("synced")),
     note: v.optional(v.string()),
     startedByUserId: v.id("users"),
+    /** Optional preventive maintenance schedule that generated this record. */
+    scheduleId: v.optional(v.id("maintenanceSchedules")),
     openedAt: v.number(),
     syncedAt: v.optional(v.number()),
   })
@@ -2929,6 +2951,8 @@ export default defineSchema({
     resolution: v.optional(v.string()),
     /** Asset status before this RMA set it to in_repair; restored on close/cancel. */
     previousAssetStatus: v.optional(v.string()),
+    /** Optional preventive maintenance schedule that generated this record. */
+    scheduleId: v.optional(v.id("maintenanceSchedules")),
     openedAt: v.number(),
     openedByUserId: v.id("users"),
     approvedAt: v.optional(v.number()),
@@ -2959,6 +2983,8 @@ export default defineSchema({
     /** Asset status before this record set it to in_repair; restored on close. */
     previousStatus: v.optional(v.string()),
     resolution: v.optional(v.string()),
+    /** Optional preventive maintenance schedule that generated this record. */
+    scheduleId: v.optional(v.id("maintenanceSchedules")),
     openedAt: v.number(),
     openedByUserId: v.id("users"),
     closedAt: v.optional(v.number()),
@@ -3295,6 +3321,10 @@ export default defineSchema({
     assetId: v.optional(v.id("assets")),
     /** Optional category requested. */
     categoryId: v.optional(v.id("categories")),
+    /** Optional curated catalog item chosen by the requester. */
+    catalogItemId: v.optional(v.id("catalogItems")),
+    /** Optional PO created from this approved hardware request. */
+    purchaseOrderId: v.optional(v.id("purchaseOrders")),
     status: equipmentRequestStatus,
     decidedByUserId: v.optional(v.id("users")),
     decidedAt: v.optional(v.number()),
@@ -3533,4 +3563,169 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_company_created", ["tenantId", "createdAt"]),
+
+  /** Asset-to-asset relationships (parent/child hierarchy, dependencies, power/network links). */
+  assetRelations: defineTable({
+    tenantId: v.id("tenants"),
+    sourceAssetId: v.id("assets"),
+    targetAssetId: v.id("assets"),
+    kind: assetRelationKind,
+    note: v.optional(v.string()),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+  })
+    .index("by_company", ["tenantId"])
+    .index("by_source", ["sourceAssetId"])
+    .index("by_target", ["targetAssetId"]),
+
+  /** Internal/installed hardware components (RAM, NVMe, optics, GPUs) tracked by quantity. */
+  assetComponents: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    category: componentCategory,
+    partNumber: v.optional(v.string()),
+    vendor: v.optional(v.string()),
+    vendorId: v.optional(v.id("vendors")),
+    locationId: v.optional(v.id("locations")),
+    totalQty: v.number(),
+    availableQty: v.number(),
+    unitCostMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    isArchived: v.boolean(),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_and_archived", ["tenantId", "isArchived"])
+    .index("by_company_and_vendor", ["tenantId", "vendorId"]),
+
+  /** Components installed inside a specific parent asset. */
+  componentAssignments: defineTable({
+    tenantId: v.id("tenants"),
+    componentId: v.id("assetComponents"),
+    assetId: v.id("assets"),
+    quantity: v.number(),
+    serialNumber: v.optional(v.string()),
+    note: v.optional(v.string()),
+    installedByUserId: v.id("users"),
+    installedAt: v.number(),
+    removedAt: v.optional(v.number()),
+    removedByUserId: v.optional(v.id("users")),
+  })
+    .index("by_company", ["tenantId"])
+    .index("by_component", ["componentId"])
+    .index("by_asset", ["assetId"]),
+
+  /** Preventive / recurring maintenance schedules for an asset or an entire category. */
+  maintenanceSchedules: defineTable({
+    tenantId: v.id("tenants"),
+    title: v.string(),
+    targetType: v.union(v.literal("asset"), v.literal("category")),
+    assetId: v.optional(v.id("assets")),
+    categoryId: v.optional(v.id("categories")),
+    intervalValue: v.number(),
+    intervalUnit: pmIntervalUnit,
+    leadDays: v.number(),
+    nextDueDay: v.string(),
+    checklistSteps: v.array(v.string()),
+    defaultVendor: v.optional(v.string()),
+    defaultVendorId: v.optional(v.id("vendors")),
+    blockLoanersWhenOverdue: v.boolean(),
+    isActive: v.boolean(),
+    lastCompletedAt: v.optional(v.number()),
+    lastGeneratedDay: v.optional(v.string()),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_active", ["tenantId", "isActive"])
+    .index("by_asset", ["assetId"])
+    .index("by_category", ["categoryId"]),
+
+  /** Curated standard hardware catalog for staff self-service requests. */
+  catalogItems: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    description: v.optional(v.string()),
+    specs: v.optional(v.string()),
+    kind: equipmentRequestKind,
+    categoryId: v.optional(v.id("categories")),
+    vendor: v.optional(v.string()),
+    vendorId: v.optional(v.id("vendors")),
+    estimatedCostMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    kitId: v.optional(v.id("kits")),
+    stockItemId: v.optional(v.id("stockItems")),
+    departmentTag: v.optional(v.string()),
+    isActive: v.boolean(),
+    isArchived: v.boolean(),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company_and_archived", ["tenantId", "isArchived"]),
+
+  /** Unified outbound deployment, vendor RMA, and inbound return shipments. */
+  shipments: defineTable({
+    tenantId: v.id("tenants"),
+    direction: shipmentDirection,
+    status: shipmentStatus,
+    carrier: shipmentCarrier,
+    trackingNumber: v.optional(v.string()),
+    trackingUrl: v.optional(v.string()),
+    recipientName: v.string(),
+    recipientEmail: v.optional(v.string()),
+    recipientAddress: v.optional(v.string()),
+    recipientUserId: v.optional(v.id("users")),
+    recipientPersonId: v.optional(v.id("directoryPeople")),
+    vendorId: v.optional(v.id("vendors")),
+    rmaId: v.optional(v.id("rmaClaims")),
+    lifecycleChecklistId: v.optional(v.id("lifecycleChecklists")),
+    assetIds: v.array(v.id("assets")),
+    stockLines: v.array(v.object({ stockItemId: v.id("stockItems"), quantity: v.number() })),
+    notes: v.optional(v.string()),
+    shippedAt: v.optional(v.number()),
+    deliveredAt: v.optional(v.number()),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_created", ["tenantId", "createdAt"])
+    .index("by_company_status", ["tenantId", "status"])
+    .index("by_company_vendor", ["tenantId", "vendorId"]),
+
+  /** No-code IT automation rules (Trigger -> Conditions -> Actions). */
+  automationRules: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    trigger: automationTrigger,
+    conditions: v.array(automationCondition),
+    actions: v.array(automationAction),
+    enabled: v.boolean(),
+    runCount: v.number(),
+    lastRunAt: v.optional(v.number()),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company", ["tenantId"])
+    .index("by_company_trigger_enabled", ["tenantId", "trigger", "enabled"]),
+
+  /** Execution log for automation rules (live runs and dry runs). */
+  automationRuns: defineTable({
+    tenantId: v.id("tenants"),
+    ruleId: v.id("automationRules"),
+    ruleName: v.string(),
+    trigger: automationTrigger,
+    mode: v.union(v.literal("live"), v.literal("dry_run")),
+    matchedCount: v.number(),
+    actionsExecuted: v.number(),
+    status: v.union(v.literal("ok"), v.literal("failed")),
+    summary: v.string(),
+    error: v.optional(v.string()),
+    triggeredByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+  })
+    .index("by_company_created", ["tenantId", "createdAt"])
+    .index("by_rule_created", ["ruleId", "createdAt"]),
 });

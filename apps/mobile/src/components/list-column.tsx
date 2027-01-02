@@ -5,6 +5,7 @@ import ApprovalsScreen from "~/app/(app)/(home,assets,inventory,people,search)/a
 import AssetsScreen from "~/app/(app)/(home,assets,inventory,people,search)/assets";
 import AuditsScreen from "~/app/(app)/(home,assets,inventory,people,search)/audits";
 import CategoriesScreen from "~/app/(app)/(home,assets,inventory,people,search)/categories";
+import ComponentsScreen from "~/app/(app)/(home,assets,inventory,people,search)/components";
 import ContractsScreen from "~/app/(app)/(home,assets,inventory,people,search)/contracts";
 import DiscoveryScreen from "~/app/(app)/(home,assets,inventory,people,search)/discovery";
 import InboxScreen from "~/app/(app)/(home,assets,inventory,people,search)/inbox";
@@ -21,6 +22,7 @@ import ProjectsScreen from "~/app/(app)/(home,assets,inventory,people,search)/pr
 import ReceiptsScreen from "~/app/(app)/(home,assets,inventory,people,search)/receipts";
 import RepairsScreen from "~/app/(app)/(home,assets,inventory,people,search)/repairs";
 import SearchScreen from "~/app/(app)/(home,assets,inventory,people,search)/search";
+import ShipmentsScreen from "~/app/(app)/(home,assets,inventory,people,search)/shipments";
 import SupportScreen from "~/app/(app)/(home,assets,inventory,people,search)/support";
 import VehiclesScreen from "~/app/(app)/(home,assets,inventory,people,search)/vehicles";
 import VendorsScreen from "~/app/(app)/(home,assets,inventory,people,search)/vendors";
@@ -32,6 +34,7 @@ const LISTS: Record<string, ComponentType> = {
   search: SearchScreen,
   inbox: InboxScreen,
   assets: AssetsScreen,
+  components: ComponentsScreen,
   audits: AuditsScreen,
   inventory: InventoryScreen,
   people: PeopleScreen,
@@ -39,6 +42,7 @@ const LISTS: Record<string, ComponentType> = {
   approvals: ApprovalsScreen,
   loaners: LoanersScreen,
   repairs: RepairsScreen,
+  shipments: ShipmentsScreen,
   lifecycle: LifecycleScreen,
   discovery: DiscoveryScreen,
   support: SupportScreen,
@@ -93,12 +97,14 @@ const SIDEBAR_ROOT_PATHS = new Set([
   "/search",
   "/inbox",
   "/assets",
+  "/components",
   "/inventory",
   "/people",
   "/receipts",
   "/approvals",
   "/loaners",
   "/repairs",
+  "/shipments",
   "/lifecycle",
   "/counts",
   "/audits",

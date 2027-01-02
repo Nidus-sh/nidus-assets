@@ -50,6 +50,12 @@ export default function AssetDetailScreen() {
   const leases = useLive(api.leaseReturns.forAsset, { assetId });
   const maintenance = useLive(api.maintenance.forAsset, has("maintenance") ? { assetId } : "skip");
   const rmas = useLive(api.rmas.forAsset, has("maintenance") ? { assetId } : "skip");
+  const relations = useLive(api.assetRelations.forAsset, { assetId });
+  const installedComponents = useLive(api.assetComponents.forAsset, { assetId });
+  const pmSchedules = useLive(api.preventiveMaintenance.forAsset, has("maintenance") ? { assetId } : "skip");
+  const unlinkRelation = useMutation(api.assetRelations.unlink);
+  const removeInstalledComponent = useMutation(api.assetComponents.remove);
+  const completePmSchedule = useMutation(api.preventiveMaintenance.completeNow);
   const categoryDetail = useLive(api.categories.get, data?.categoryId ? { categoryId: data.categoryId } : "skip");
   const coveredContracts = useLive(api.contracts.forAsset, has("contracts") ? { assetId } : "skip");
   const deviceLicenses = useLive(api.licenses.forHolder, has("licenses") ? { assetId } : "skip");
@@ -814,6 +820,109 @@ export default function AssetDetailScreen() {
                 </Note>
               </SectionFooter>
             ) : null}
+          </Section>
+        ) : null}
+
+        {relations.data &&
+        (relations.data.downstreamImpact.length > 0 ||
+          relations.data.outgoing.length > 0 ||
+          relations.data.incoming.length > 0) ? (
+          <Section title="Relationships & hierarchy">
+            {relations.data.downstreamImpact.length > 0 ? (
+              <Note tone="secondary">
+                {`Downstream impact: ${relations.data.downstreamImpact.length} active asset${relations.data.downstreamImpact.length === 1 ? "" : "s"} depend on this device (${relations.data.downstreamImpact
+                  .slice(0, 4)
+                  .map((d) => d.assetTag)
+                  .join(", ")}).`}
+              </Note>
+            ) : null}
+            {[
+              ...relations.data.outgoing.map((r) => ({ ...r, key: `out:${r.id}` })),
+              ...relations.data.incoming.map((r) => ({ ...r, key: `in:${r.id}` })),
+            ].map((row) => (
+              <NavRow
+                key={row.key}
+                icon="link"
+                title={`${row.peer.assetTag} · ${row.peer.name}`}
+                subtitle={[row.label, row.note].filter(Boolean).join(" · ")}
+                onPress={() =>
+                  Alert.alert(`${row.peer.assetTag} · ${row.peer.name}`, row.label, [
+                    { text: "Open related asset", onPress: () => router.push(routes.asset(row.peer.id)) },
+                    ...(relations.data!.canManage
+                      ? [
+                          {
+                            text: "Unlink",
+                            style: "destructive" as const,
+                            onPress: () => void run(() => unlinkRelation({ relationId: row.id })),
+                          },
+                        ]
+                      : []),
+                    { text: "Cancel", style: "cancel" },
+                  ])
+                }
+              />
+            ))}
+          </Section>
+        ) : null}
+
+        {installedComponents.data && installedComponents.data.installed.length > 0 ? (
+          <Section title={`Installed components (${installedComponents.data.installed.length})`}>
+            {installedComponents.data.installed.map((item) => (
+              <NavRow
+                key={item.assignmentId}
+                icon="puzzle"
+                title={item.name}
+                subtitle={[item.categoryLabel, `${item.quantity} unit${item.quantity === 1 ? "" : "s"}`, item.serialNumber ? `S/N ${item.serialNumber}` : null]
+                  .filter(Boolean)
+                  .join(" · ")}
+                onPress={() =>
+                  Alert.alert(item.name, item.categoryLabel, [
+                    { text: "Open component", onPress: () => router.push(routes.component(item.componentId)) },
+                    ...(installedComponents.data!.canManage
+                      ? [
+                          {
+                            text: "Remove back to spares",
+                            style: "destructive" as const,
+                            onPress: () =>
+                              void run(() => removeInstalledComponent({ assignmentId: item.assignmentId })),
+                          },
+                        ]
+                      : []),
+                    { text: "Cancel", style: "cancel" },
+                  ])
+                }
+              />
+            ))}
+          </Section>
+        ) : null}
+
+        {has("maintenance") && pmSchedules.data && pmSchedules.data.schedules.length > 0 ? (
+          <Section title={`Preventive schedules (${pmSchedules.data.schedules.length})`}>
+            {pmSchedules.data.loanerBlocked ? (
+              <Note tone="secondary">{`Loaner bookings paused until "${pmSchedules.data.loanerBlockTitle}" is serviced.`}</Note>
+            ) : null}
+            {pmSchedules.data.schedules.map((sched) => (
+              <NavRow
+                key={sched.id}
+                icon={sched.overdue ? "warning" : "calendar"}
+                iconColor={sched.overdue ? theme.danger : sched.dueSoon ? theme.warning : undefined}
+                title={sched.title}
+                subtitle={`Every ${sched.intervalValue} ${sched.intervalUnit}`}
+                value={sched.overdue ? `Overdue · ${formatDay(sched.nextDueDay)}` : formatDay(sched.nextDueDay)}
+                onPress={
+                  pmSchedules.data!.canManage && sched.isActive
+                    ? () =>
+                        Alert.alert(sched.title, `Next due ${formatDay(sched.nextDueDay)}`, [
+                          {
+                            text: "Mark complete now",
+                            onPress: () => void run(() => completePmSchedule({ scheduleId: sched.id, assetId })),
+                          },
+                          { text: "Cancel", style: "cancel" },
+                        ])
+                    : undefined
+                }
+              />
+            ))}
           </Section>
         ) : null}
 

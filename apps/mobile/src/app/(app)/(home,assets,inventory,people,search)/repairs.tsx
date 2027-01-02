@@ -16,7 +16,7 @@ import { Alert, Linking } from "react-native";
 import { HeaderButton } from "~/components/header";
 import { toolbarIcons } from "~/components/toolbar";
 import { ActionRow, EmptyState, FormScreen, InfoRow, Loading, Message, NavRow, Section } from "~/components/ui";
-import { useLive } from "~/lib/data";
+import { useLive, useMutation, useRun } from "~/lib/data";
 import { formatDate, formatDay, formatMoney, whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
@@ -33,6 +33,10 @@ export default function RepairsScreen() {
   const enabled = has("maintenance");
   const overview = useLive(api.maintenance.overview, enabled && can("assets.read") ? {} : "skip");
   const rmaOverview = useLive(api.rmas.overview, enabled && can("assets.read") ? { includeClosed: true } : "skip");
+  const pmOverview = useLive(api.preventiveMaintenance.list, enabled && can("assets.read") ? { includeInactive: false } : "skip");
+  const completePm = useMutation(api.preventiveMaintenance.completeNow);
+  const togglePm = useMutation(api.preventiveMaintenance.setActive);
+  const { run } = useRun();
 
   if (!enabled) {
     return (
@@ -90,6 +94,12 @@ export default function RepairsScreen() {
               <InfoRow label="Overdue RMAs" value={whole(rmaOverview.data!.overdueCount)} />
             ) : null}
             <InfoRow label="Open repairs" value={whole(overview.data.records.length)} />
+            {pmOverview.data ? (
+              <InfoRow
+                label="PM compliance"
+                value={`${pmOverview.data.summary.compliantPct}% (${whole(pmOverview.data.summary.overdue)} overdue)`}
+              />
+            ) : null}
             <InfoRow label="Recorded disposals" value={whole(overview.data.disposals.length)} />
             {overview.data.missingWipeEvidence > 0 ? (
               <InfoRow label="Missing wipe evidence" value={whole(overview.data.missingWipeEvidence)} />
@@ -120,6 +130,45 @@ export default function RepairsScreen() {
             ))}
             {canWrite ? <ActionRow icon="add" label="Start RMA" onPress={openStartRma} /> : null}
           </Section>
+
+          {pmOverview.data && pmOverview.data.schedules.length > 0 ? (
+            <Section title={`Preventive schedules (${pmOverview.data.schedules.length})`}>
+              {pmOverview.data.schedules.map((sched) => (
+                <NavRow
+                  key={sched.id}
+                  icon={sched.overdue ? "warning" : "calendar"}
+                  iconColor={sched.overdue ? theme.danger : sched.dueSoon ? theme.warning : undefined}
+                  title={sched.title}
+                  subtitle={[
+                    sched.targetType === "asset" ? (sched.assetTag ?? "Asset") : `Category: ${sched.categoryName ?? ""}`,
+                    `Every ${sched.intervalValue} ${sched.intervalUnit}`,
+                    sched.blockLoanersWhenOverdue ? "Blocks overdue loaners" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  value={sched.overdue ? `Overdue · ${formatDay(sched.nextDueDay)}` : formatDay(sched.nextDueDay)}
+                  onPress={() =>
+                    Alert.alert(sched.title, `Next due ${formatDay(sched.nextDueDay)}`, [
+                      ...(canWrite
+                        ? [
+                            {
+                              text: "Mark cycle complete",
+                              onPress: () => void run(() => completePm({ scheduleId: sched.id })),
+                            },
+                            {
+                              text: "Pause schedule",
+                              onPress: () => void run(() => togglePm({ scheduleId: sched.id, isActive: false })),
+                            },
+                          ]
+                        : []),
+                      ...(sched.assetId ? [{ text: "Open asset", onPress: () => router.push(routes.asset(sched.assetId!)) }] : []),
+                      { text: "Cancel", style: "cancel" },
+                    ])
+                  }
+                />
+              ))}
+            </Section>
+          ) : null}
 
           <Section title={`Open work (${overview.data.records.length})`}>
             {overview.data.records.length === 0 ? (

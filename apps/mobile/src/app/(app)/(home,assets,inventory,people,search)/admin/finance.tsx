@@ -67,11 +67,13 @@ export default function AdminFinanceScreen() {
   const { busy, run } = useRun();
   const policy = useLive(api.fiscal.policy, can("admin.access") ? {} : "skip");
   const setPolicy = useMutation(api.fiscal.setPolicy);
+  const savePoThreshold = useMutation(api.fiscal.setPoApprovalThreshold);
   const setTimeZone = useMutation(api.fiscal.setTimeZone);
   const setCategoryDep = useMutation(api.fiscal.setCategoryDepreciation);
   const setRefreshPolicy = useMutation(api.fiscal.setRefreshPolicy);
 
   const [depMonths, setDepMonths] = useState("");
+  const [poThreshold, setPoThreshold] = useState("");
   const [startMonth, setStartMonth] = useState(1);
   const [zone, setZone] = useState("UTC");
   const [customZoneOpen, setCustomZoneOpen] = useState(false);
@@ -93,6 +95,11 @@ export default function AdminFinanceScreen() {
   useEffect(() => {
     if (!policy.data) return;
     setDepMonths(policy.data.companyMonths ? String(policy.data.companyMonths) : "");
+    setPoThreshold(
+      policy.data.poApprovalThresholdMinor != null
+        ? minorToInput(policy.data.poApprovalThresholdMinor)
+        : "",
+    );
     setStartMonth(policy.data.fiscalYearStartMonth);
     setZone(policy.data.timeZone);
     setFormKey((k) => k + 1);
@@ -247,6 +254,46 @@ export default function AdminFinanceScreen() {
           />
           <SectionFooter>
             <Note>{`Assets without a category override depreciate straight-line over ${p.effectiveMonths} months.`}</Note>
+          </SectionFooter>
+        </Section>
+
+        <Section title="Purchase order approvals">
+          <Field
+            key={`poth-${formKey}`}
+            label="Approval threshold (blank = off)"
+            placeholder="e.g. 2500"
+            defaultValue={poThreshold}
+            keyboardType="decimal-pad"
+            onChangeText={setPoThreshold}
+          />
+          <ActionRow
+            icon="check"
+            label="Save PO approval threshold"
+            disabled={busy}
+            onPress={() => {
+              setError(null);
+              setNotice(null);
+              const trimmed = poThreshold.trim();
+              if (!trimmed) {
+                void run(async () => {
+                  await savePoThreshold({ thresholdMinor: null });
+                  setNotice("Purchase order approval threshold turned off.");
+                });
+                return;
+              }
+              const minor = parseMoneyToMinor(trimmed);
+              if (minor === null || minor < 0) {
+                setError("Enter a valid non-negative amount, or leave blank to turn off.");
+                return;
+              }
+              void run(async () => {
+                await savePoThreshold({ thresholdMinor: minor });
+                setNotice("Purchase order approval threshold saved.");
+              });
+            }}
+          />
+          <SectionFooter>
+            <Note>Purchase orders at or above this amount wait in Approvals before receiving.</Note>
           </SectionFooter>
         </Section>
 

@@ -21,7 +21,7 @@ import { useState } from "react";
 import { Alert } from "react-native";
 import { ActionRow, Field, FormScreen, InfoRow, Loading, Message, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { useAction, useLive, useMutation, useRun } from "~/lib/data";
-import { formatDate, relativeTime } from "~/lib/format";
+import { formatDate, formatMoney, relativeTime } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useTheme } from "~/lib/theme";
 import {
@@ -52,6 +52,7 @@ export default function MyEquipmentScreen() {
   const [reqUrgency, setReqUrgency] = useState<EquipmentRequestUrgency>("normal");
   const [reqAssetId, setReqAssetId] = useState("");
   const [reqCategoryId, setReqCategoryId] = useState("");
+  const [reqCatalogItemId, setReqCatalogItemId] = useState("");
 
   const [problemTarget, setProblemTarget] = useState<{ assetId: Id<"assets">; assetTag: string; name: string } | null>(null);
   const [problemChannel, setProblemChannel] = useState<ProblemReportChannel>("repair");
@@ -65,13 +66,21 @@ export default function MyEquipmentScreen() {
   const ticketingProviders = data.problemReporting.ticketingProviders ?? [];
   const ticketingAvailable = isProblemTicketingAvailable(data.problemReporting);
 
-  function openRequest(preset?: { kind: EquipmentRequestKind; assetId?: Id<"assets">; title?: string }) {
+  function openRequest(preset?: {
+    kind: EquipmentRequestKind;
+    assetId?: Id<"assets">;
+    categoryId?: Id<"categories"> | null;
+    catalogItemId?: Id<"catalogItems">;
+    title?: string;
+    details?: string;
+  }) {
     setReqKind(preset?.kind ?? "new_hardware");
     setReqAssetId(preset?.assetId ?? "");
     setReqTitle(preset?.title ?? "");
-    setReqDetails("");
+    setReqDetails(preset?.details ?? "");
     setReqUrgency("normal");
-    setReqCategoryId("");
+    setReqCategoryId(preset?.categoryId ?? "");
+    setReqCatalogItemId(preset?.catalogItemId ?? "");
     setProblemTarget(null);
     setRequestOpen(true);
   }
@@ -99,6 +108,7 @@ export default function MyEquipmentScreen() {
         ...(reqDetails.trim() ? { details: reqDetails.trim() } : {}),
         ...(reqKind === "replacement" && reqAssetId ? { assetId: reqAssetId as Id<"assets"> } : {}),
         ...(reqCategoryId ? { categoryId: reqCategoryId as Id<"categories"> } : {}),
+        ...(reqCatalogItemId ? { catalogItemId: reqCatalogItemId as Id<"catalogItems"> } : {}),
       });
       setRequestOpen(false);
       Alert.alert("Request submitted", "Your request was sent to IT Approvals.");
@@ -207,6 +217,33 @@ export default function MyEquipmentScreen() {
                   router.push({
                     pathname: "/acknowledge/[id]",
                     params: { id: ack.acknowledgmentId, name: ack.name, tag: ack.assetTag },
+                  })
+                }
+              />
+            ))}
+          </Section>
+        ) : null}
+
+        {data.catalogItems.length > 0 ? (
+          <Section title={`Standard hardware catalog (${data.catalogItems.length})`}>
+            {data.catalogItems.map((item) => (
+              <NavRow
+                key={item.id}
+                icon="assets"
+                title={item.name}
+                subtitle={[item.specs, item.vendor, item.departmentTag].filter(Boolean).join(" · ") || item.description || undefined}
+                value={
+                  item.estimatedCostMinor != null && item.currency
+                    ? formatMoney(item.estimatedCostMinor, item.currency)
+                    : "Request"
+                }
+                onPress={() =>
+                  openRequest({
+                    kind: item.kind,
+                    categoryId: item.categoryId,
+                    catalogItemId: item.id,
+                    title: item.name,
+                    details: item.specs ?? undefined,
                   })
                 }
               />

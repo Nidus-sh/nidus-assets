@@ -1,15 +1,16 @@
 import { api } from "@itam/convex/api";
 import { useMyAccess } from "~/components/access-gate";
 import type { Id } from "@itam/convex/dataModel";
-import { EQUIPMENT_REQUEST_URGENCY_LABELS, readConvexError } from "@itam/shared";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { EQUIPMENT_REQUEST_URGENCY_LABELS, formatMinor, readConvexError } from "@itam/shared";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { Check, CheckCircle2, Wallet, X } from "lucide-react";
+import { Check, CheckCircle2, ShoppingCart, Wallet, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { TimeTable, TripTable } from "~/components/entry-tables";
 import { PageSkeleton } from "~/components/loading";
 import { Page, PageHeader, Section, TableFrame, TableMessage, formatDate } from "~/components/page-kit";
+import { CreatePoFromRequestDialog, HardwareCatalogPanel } from "~/components/procurement-catalog-panel";
 import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -27,11 +28,19 @@ export const Route = createFileRoute("/_app/approvals")({
 
 function ApprovalsPage() {
   const timesheetsOn = useFeature("approvals");
+  const invoicesOn = useFeature("invoices");
   const access = useMyAccess();
-  if (timesheetsOn === undefined || access === undefined) return <PageSkeleton variant="list" label="Loading approvals…" />;
+  if (timesheetsOn === undefined || invoicesOn === undefined || access === undefined) {
+    return <PageSkeleton variant="list" label="Loading approvals…" />;
+  }
   const canHardware = access?.permissions.includes("assets.assign") ?? false;
   const canTimesheets = Boolean(timesheetsOn && access?.permissions.includes("timesheets.approve"));
-  if (!canHardware && !canTimesheets) {
+  const canPo = Boolean(
+    invoicesOn &&
+      (access?.permissions.includes("admin.access") || access?.permissions.includes("reports.read")) &&
+      (access?.permissions.includes("assets.write") || access?.permissions.includes("inventory.write")),
+  );
+  if (!canHardware && !canTimesheets && !canPo) {
     return (
       <Alert>
         <AlertTitle>Approvals are closed</AlertTitle>
@@ -47,14 +56,23 @@ function ApprovalsPage() {
 type EntryKind = "trips" | "time";
 
 function Queue() {
+  const navigate = useNavigate();
   const [status, setStatus] = useState<"submitted" | "approved">("submitted");
   const queue = useQuery(api.approvals.queue, { status });
   const decideTrips = useMutation(api.mileage.decide);
   const decideTime = useMutation(api.timeEntries.decide);
   const decideRequest = useMutation(api.selfService.decideRequest);
+  const approvePo = useMutation(api.purchaseOrders.approve);
+  const rejectPo = useMutation(api.purchaseOrders.reject);
   const [selected, setSelected] = useState<Record<EntryKind, Set<string>>>({ trips: new Set(), time: new Set() });
   const [rejecting, setRejecting] = useState<EntryKind | null>(null);
   const [decliningReq, setDecliningReq] = useState<{ id: Id<"equipmentRequests">; title: string } | null>(null);
+  const [decliningPo, setDecliningPo] = useState<{ id: Id<"purchaseOrders">; number: string; revision: number } | null>(null);
+  const [poFromReq, setPoFromReq] = useState<{
+    id: Id<"equipmentRequests">;
+    title: string;
+    categoryId: Id<"categories"> | null;
+  } | null>(null);
   const [reason, setReason] = useState("");
   const [busyReq, setBusyReq] = useState<string | null>(null);
 
@@ -233,18 +251,133 @@ function Queue() {
                               </Button>
                             </>
                           ) : (
+                            <>
+                              {req.purchaseOrderId ? (
+                                <Button asChild size="sm" variant="outline">
+                                  <Link to="/purchase-orders" search={{ order: req.purchaseOrderId }}>
+                                    View PO
+                                  </Link>
+                                </Button>
+                              ) : queue.canApprovePurchaseOrders ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setPoFromReq({
+                                      id: req.id,
+                                      title: req.title,
+                                      categoryId: req.categoryId,
+                                    })
+                                  }
+                                >
+                                  <ShoppingCart />
+                                  Create PO
+                                </Button>
+                              ) : null}
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={busyReq === req.id}
+                                onClick={() => void actRequest(req.id, "fulfill")}
+                              >
+                                <CheckCircle2 />
+                                Mark fulfilled
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </TableFrame>
+        </Section>
+      ) : null}
+
+      {queue.purchaseOrders ? (
+        <Section title={`Purchase orders (${queue.purchaseOrders.length})`}>
+          <TableFrame>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>PO #</TableHead>
+                  <TableHead>Vendor & cost center</TableHead>
+                  <TableHead className="text-right">Total</TableHead>
+                  <TableHead>Expected</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {queue.purchaseOrders.length === 0 ? (
+                  <TableMessage colSpan={5}>
+                    {status === "submitted"
+                      ? "No purchase orders waiting for approval."
+                      : "No recently approved purchase orders."}
+                  </TableMessage>
+                ) : (
+                  queue.purchaseOrders.map((po) => (
+                    <TableRow key={po.id}>
+                      <TableCell>
+                        <Link
+                          to="/purchase-orders"
+                          search={{ order: po.id }}
+                          className="font-mono text-sm font-medium text-primary hover:underline"
+                        >
+                          {po.number}
+                        </Link>
+                        <div className="text-xs text-muted-foreground">By {po.createdByName}</div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="font-medium">{po.vendor}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {po.costCenter} · {po.lineCount} line{po.lineCount === 1 ? "" : "s"}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{formatMinor(po.totalMinor, po.currency)}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{po.expectedDay}</TableCell>
+                      <TableCell className="text-right">
+                        {status === "submitted" ? (
+                          <div className="flex flex-wrap justify-end gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={busyReq === po.id}
+                              onClick={() => {
+                                setBusyReq(po.id);
+                                void approvePo({ orderId: po.id, revision: po.revision })
+                                  .then(() => toast.success(`Approved ${po.number}.`))
+                                  .catch((e: unknown) => toast.error(readConvexError(e, "Could not approve PO.")))
+                                  .finally(() => setBusyReq(null));
+                              }}
+                            >
+                              <Check />
+                              Approve
+                            </Button>
                             <Button
                               type="button"
                               size="sm"
                               variant="outline"
-                              disabled={busyReq === req.id}
-                              onClick={() => void actRequest(req.id, "fulfill")}
+                              disabled={busyReq === po.id}
+                              onClick={() => {
+                                setDecliningPo({ id: po.id, number: po.number, revision: po.revision });
+                                setReason("");
+                              }}
                             >
-                              <CheckCircle2 />
-                              Mark fulfilled
+                              <X />
+                              Decline
                             </Button>
-                          )}
-                        </div>
+                          </div>
+                        ) : (
+                          <Button asChild size="sm" variant="outline">
+                            <Link to="/purchase-orders" search={{ order: po.id }}>
+                              Open PO
+                            </Link>
+                          </Button>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))
@@ -277,6 +410,62 @@ function Queue() {
           />
         </Section>
       ) : null}
+
+      <HardwareCatalogPanel />
+
+      <CreatePoFromRequestDialog
+        request={poFromReq}
+        onClose={() => setPoFromReq(null)}
+        onCreated={(orderId) => {
+          setPoFromReq(null);
+          void navigate({ to: "/purchase-orders", search: { order: orderId } });
+        }}
+      />
+
+      <Dialog open={decliningPo !== null} onOpenChange={(open) => (open ? null : setDecliningPo(null))}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Decline purchase order {decliningPo?.number}</DialogTitle>
+            <DialogDescription>This marks the purchase order as cancelled with your note.</DialogDescription>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!decliningPo) return;
+              setBusyReq(decliningPo.id);
+              void rejectPo({ orderId: decliningPo.id, revision: decliningPo.revision, note: reason })
+                .then(() => {
+                  toast.success(`Declined ${decliningPo.number}.`);
+                  setDecliningPo(null);
+                  setReason("");
+                })
+                .catch((e: unknown) => toast.error(readConvexError(e, "Could not decline purchase order.")))
+                .finally(() => setBusyReq(null));
+            }}
+          >
+            <Field>
+              <FieldLabel htmlFor="po-decline-reason">Reason</FieldLabel>
+              <Input
+                id="po-decline-reason"
+                required
+                maxLength={400}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                placeholder="Explain why this purchase order was declined"
+              />
+            </Field>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setDecliningPo(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="destructive">
+                Decline PO
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={rejecting !== null} onOpenChange={(open) => (open ? null : setRejecting(null))}>
         <DialogContent>

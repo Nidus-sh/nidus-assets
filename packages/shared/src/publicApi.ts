@@ -72,6 +72,7 @@ export const WEBHOOK_EVENTS = [
   "maintenance.closed",
   "person.left",
   "receipt.signed",
+  "automation.triggered",
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 

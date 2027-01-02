@@ -56,6 +56,7 @@ export const ALERT_RULE_KEYS = [
   "renewals_due",
   "loans_overdue",
   "audit_overdue",
+  "maintenance_due",
 ] as const;
 export type AlertRuleKey = (typeof ALERT_RULE_KEYS)[number];
 
@@ -171,6 +172,16 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
     slack: false,
     push: false,
   },
+  {
+    key: "maintenance_due",
+    label: "Preventive maintenance due",
+    description: "Daily summary when preventive maintenance schedules are overdue or approaching their due date.",
+    severity: "info",
+    email: true,
+    teams: false,
+    slack: false,
+    push: false,
+  },
 ];
 
 /**
@@ -229,6 +240,7 @@ export const ALERT_RULE_AUDIENCE: Partial<Record<AlertRuleKey, Permission>> = {
   renewals_due: "assets.write",
   loans_overdue: "assets.assign",
   audit_overdue: "assets.write",
+  maintenance_due: "assets.write",
 };
 
 /** Rules a person can mute for themselves. */

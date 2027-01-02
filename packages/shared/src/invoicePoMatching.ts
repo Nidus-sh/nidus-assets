@@ -114,7 +114,7 @@ export type InvoicePoCandidateOrder = {
   expectedDay: string;
   currency: string;
   totalMinor: number;
-  status: "ordered" | "partial" | "received" | "cancelled";
+  status: "pending_approval" | "ordered" | "partial" | "received" | "cancelled";
   revision: number;
   lines: InvoicePoCandidateLine[];
   linkedInvoices: InvoicePoLinkedSibling[];

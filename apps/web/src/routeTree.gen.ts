@@ -50,6 +50,7 @@ import { Route as AppAuditsRouteImport } from './routes/_app/audits'
 import { Route as AppBudgetsRouteImport } from './routes/_app/budgets'
 import { Route as AppBugReportsRouteImport } from './routes/_app/bug-reports'
 import { Route as AppCategoriesRouteImport } from './routes/_app/categories'
+import { Route as AppComponentsRouteImport } from './routes/_app/components'
 import { Route as AppContractsRouteImport } from './routes/_app/contracts'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppDiscoveryRouteImport } from './routes/_app/discovery'
@@ -73,6 +74,7 @@ import { Route as AppReceiptsRouteImport } from './routes/_app/receipts'
 import { Route as AppRepairsRouteImport } from './routes/_app/repairs'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppScanRouteImport } from './routes/_app/scan'
+import { Route as AppShipmentsRouteImport } from './routes/_app/shipments'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
 import { Route as AppTimeRouteImport } from './routes/_app/time'
 import { Route as AppVehiclesRouteImport } from './routes/_app/vehicles'
@@ -103,6 +105,7 @@ import { Route as AppAdminAiRouteImport } from './routes/_app/admin/ai'
 import { Route as AppAdminAlertsRouteImport } from './routes/_app/admin/alerts'
 import { Route as AppAdminApiRouteImport } from './routes/_app/admin/api'
 import { Route as AppAdminAuditRouteImport } from './routes/_app/admin/audit'
+import { Route as AppAdminAutomationRouteImport } from './routes/_app/admin/automation'
 import { Route as AppAdminBillingRouteImport } from './routes/_app/admin/billing'
 import { Route as AppAdminBrandingRouteImport } from './routes/_app/admin/branding'
 import { Route as AppAdminEntraRouteImport } from './routes/_app/admin/entra'
@@ -119,6 +122,7 @@ import { Route as AppAssetsNewRouteImport } from './routes/_app/assets.new'
 import { Route as AppAuditsCampaignIdRouteImport } from './routes/_app/audits_.$campaignId'
 import { Route as AppCategoriesCategoryIdRouteImport } from './routes/_app/categories.$categoryId'
 import { Route as AppCategoriesTemplatesRouteImport } from './routes/_app/categories_.templates'
+import { Route as AppComponentsComponentIdRouteImport } from './routes/_app/components_.$componentId'
 import { Route as AppContractsContractIdRouteImport } from './routes/_app/contracts_.$contractId'
 import { Route as AppContractsReadRouteImport } from './routes/_app/contracts_.read'
 import { Route as AppInventoryItemIdRouteImport } from './routes/_app/inventory.$itemId'
@@ -136,6 +140,7 @@ import { Route as AppProjectsProjectIdRouteImport } from './routes/_app/projects
 import { Route as AppReceiptsReceiptIdRouteImport } from './routes/_app/receipts.$receiptId'
 import { Route as AppReportsHygieneRouteImport } from './routes/_app/reports_.hygiene'
 import { Route as AppReportsMonthlyRouteImport } from './routes/_app/reports_.monthly'
+import { Route as AppShipmentsShipmentIdRouteImport } from './routes/_app/shipments_.$shipmentId'
 import { Route as AppVehiclesVehicleIdRouteImport } from './routes/_app/vehicles_.$vehicleId'
 import { Route as AppVendorsVendorIdRouteImport } from './routes/_app/vendors_.$vendorId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -371,6 +376,11 @@ const AppCategoriesRoute = AppCategoriesRouteImport.update({
   path: '/categories',
   getParentRoute: () => AppRoute,
 } as any)
+const AppComponentsRoute = AppComponentsRouteImport.update({
+  id: '/components',
+  path: '/components',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppContractsRoute = AppContractsRouteImport.update({
   id: '/contracts',
   path: '/contracts',
@@ -484,6 +494,11 @@ const AppReportsRoute = AppReportsRouteImport.update({
 const AppScanRoute = AppScanRouteImport.update({
   id: '/scan',
   path: '/scan',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppShipmentsRoute = AppShipmentsRouteImport.update({
+  id: '/shipments',
+  path: '/shipments',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSupportRoute = AppSupportRouteImport.update({
@@ -637,6 +652,11 @@ const AppAdminAuditRoute = AppAdminAuditRouteImport.update({
   path: '/audit',
   getParentRoute: () => AppAdminRouteRoute,
 } as any)
+const AppAdminAutomationRoute = AppAdminAutomationRouteImport.update({
+  id: '/automation',
+  path: '/automation',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
 const AppAdminBillingRoute = AppAdminBillingRouteImport.update({
   id: '/billing',
   path: '/billing',
@@ -717,6 +737,12 @@ const AppCategoriesTemplatesRoute = AppCategoriesTemplatesRouteImport.update({
   path: '/categories/templates',
   getParentRoute: () => AppRoute,
 } as any)
+const AppComponentsComponentIdRoute =
+  AppComponentsComponentIdRouteImport.update({
+    id: '/components_/$componentId',
+    path: '/components/$componentId',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppContractsContractIdRoute = AppContractsContractIdRouteImport.update({
   id: '/contracts_/$contractId',
   path: '/contracts/$contractId',
@@ -800,6 +826,11 @@ const AppReportsHygieneRoute = AppReportsHygieneRouteImport.update({
 const AppReportsMonthlyRoute = AppReportsMonthlyRouteImport.update({
   id: '/reports_/monthly',
   path: '/reports/monthly',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppShipmentsShipmentIdRoute = AppShipmentsShipmentIdRouteImport.update({
+  id: '/shipments_/$shipmentId',
+  path: '/shipments/$shipmentId',
   getParentRoute: () => AppRoute,
 } as any)
 const AppVehiclesVehicleIdRoute = AppVehiclesVehicleIdRouteImport.update({
@@ -974,6 +1005,7 @@ export interface FileRoutesByFullPath {
   '/budgets': typeof AppBudgetsRoute
   '/bug-reports': typeof AppBugReportsRoute
   '/categories': typeof AppCategoriesRouteWithChildren
+  '/components': typeof AppComponentsRoute
   '/contracts': typeof AppContractsRoute
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
@@ -997,6 +1029,7 @@ export interface FileRoutesByFullPath {
   '/repairs': typeof AppRepairsRoute
   '/reports': typeof AppReportsRoute
   '/scan': typeof AppScanRoute
+  '/shipments': typeof AppShipmentsRoute
   '/support': typeof AppSupportRoute
   '/time': typeof AppTimeRoute
   '/vehicles': typeof AppVehiclesRoute
@@ -1027,6 +1060,7 @@ export interface FileRoutesByFullPath {
   '/admin/alerts': typeof AppAdminAlertsRoute
   '/admin/api': typeof AppAdminApiRoute
   '/admin/audit': typeof AppAdminAuditRoute
+  '/admin/automation': typeof AppAdminAutomationRoute
   '/admin/billing': typeof AppAdminBillingRoute
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
@@ -1043,6 +1077,7 @@ export interface FileRoutesByFullPath {
   '/audits/$campaignId': typeof AppAuditsCampaignIdRoute
   '/categories/$categoryId': typeof AppCategoriesCategoryIdRoute
   '/categories/templates': typeof AppCategoriesTemplatesRoute
+  '/components/$componentId': typeof AppComponentsComponentIdRoute
   '/contracts/$contractId': typeof AppContractsContractIdRoute
   '/contracts/read': typeof AppContractsReadRoute
   '/inventory/$itemId': typeof AppInventoryItemIdRoute
@@ -1060,6 +1095,7 @@ export interface FileRoutesByFullPath {
   '/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
   '/reports/hygiene': typeof AppReportsHygieneRoute
   '/reports/monthly': typeof AppReportsMonthlyRoute
+  '/shipments/$shipmentId': typeof AppShipmentsShipmentIdRoute
   '/vehicles/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/vendors/$vendorId': typeof AppVendorsVendorIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -1126,6 +1162,7 @@ export interface FileRoutesByTo {
   '/budgets': typeof AppBudgetsRoute
   '/bug-reports': typeof AppBugReportsRoute
   '/categories': typeof AppCategoriesRouteWithChildren
+  '/components': typeof AppComponentsRoute
   '/contracts': typeof AppContractsRoute
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
@@ -1149,6 +1186,7 @@ export interface FileRoutesByTo {
   '/repairs': typeof AppRepairsRoute
   '/reports': typeof AppReportsRoute
   '/scan': typeof AppScanRoute
+  '/shipments': typeof AppShipmentsRoute
   '/support': typeof AppSupportRoute
   '/time': typeof AppTimeRoute
   '/vehicles': typeof AppVehiclesRoute
@@ -1178,6 +1216,7 @@ export interface FileRoutesByTo {
   '/admin/alerts': typeof AppAdminAlertsRoute
   '/admin/api': typeof AppAdminApiRoute
   '/admin/audit': typeof AppAdminAuditRoute
+  '/admin/automation': typeof AppAdminAutomationRoute
   '/admin/billing': typeof AppAdminBillingRoute
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
@@ -1194,6 +1233,7 @@ export interface FileRoutesByTo {
   '/audits/$campaignId': typeof AppAuditsCampaignIdRoute
   '/categories/$categoryId': typeof AppCategoriesCategoryIdRoute
   '/categories/templates': typeof AppCategoriesTemplatesRoute
+  '/components/$componentId': typeof AppComponentsComponentIdRoute
   '/contracts/$contractId': typeof AppContractsContractIdRoute
   '/contracts/read': typeof AppContractsReadRoute
   '/inventory/$itemId': typeof AppInventoryItemIdRoute
@@ -1211,6 +1251,7 @@ export interface FileRoutesByTo {
   '/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
   '/reports/hygiene': typeof AppReportsHygieneRoute
   '/reports/monthly': typeof AppReportsMonthlyRoute
+  '/shipments/$shipmentId': typeof AppShipmentsShipmentIdRoute
   '/vehicles/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/vendors/$vendorId': typeof AppVendorsVendorIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -1279,6 +1320,7 @@ export interface FileRoutesById {
   '/_app/budgets': typeof AppBudgetsRoute
   '/_app/bug-reports': typeof AppBugReportsRoute
   '/_app/categories': typeof AppCategoriesRouteWithChildren
+  '/_app/components': typeof AppComponentsRoute
   '/_app/contracts': typeof AppContractsRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/discovery': typeof AppDiscoveryRoute
@@ -1302,6 +1344,7 @@ export interface FileRoutesById {
   '/_app/repairs': typeof AppRepairsRoute
   '/_app/reports': typeof AppReportsRoute
   '/_app/scan': typeof AppScanRoute
+  '/_app/shipments': typeof AppShipmentsRoute
   '/_app/support': typeof AppSupportRoute
   '/_app/time': typeof AppTimeRoute
   '/_app/vehicles': typeof AppVehiclesRoute
@@ -1332,6 +1375,7 @@ export interface FileRoutesById {
   '/_app/admin/alerts': typeof AppAdminAlertsRoute
   '/_app/admin/api': typeof AppAdminApiRoute
   '/_app/admin/audit': typeof AppAdminAuditRoute
+  '/_app/admin/automation': typeof AppAdminAutomationRoute
   '/_app/admin/billing': typeof AppAdminBillingRoute
   '/_app/admin/branding': typeof AppAdminBrandingRoute
   '/_app/admin/entra': typeof AppAdminEntraRoute
@@ -1348,6 +1392,7 @@ export interface FileRoutesById {
   '/_app/audits_/$campaignId': typeof AppAuditsCampaignIdRoute
   '/_app/categories/$categoryId': typeof AppCategoriesCategoryIdRoute
   '/_app/categories_/templates': typeof AppCategoriesTemplatesRoute
+  '/_app/components_/$componentId': typeof AppComponentsComponentIdRoute
   '/_app/contracts_/$contractId': typeof AppContractsContractIdRoute
   '/_app/contracts_/read': typeof AppContractsReadRoute
   '/_app/inventory/$itemId': typeof AppInventoryItemIdRoute
@@ -1365,6 +1410,7 @@ export interface FileRoutesById {
   '/_app/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
   '/_app/reports_/hygiene': typeof AppReportsHygieneRoute
   '/_app/reports_/monthly': typeof AppReportsMonthlyRoute
+  '/_app/shipments_/$shipmentId': typeof AppShipmentsShipmentIdRoute
   '/_app/vehicles_/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/_app/vendors_/$vendorId': typeof AppVendorsVendorIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -1433,6 +1479,7 @@ export interface FileRouteTypes {
     | '/budgets'
     | '/bug-reports'
     | '/categories'
+    | '/components'
     | '/contracts'
     | '/dashboard'
     | '/discovery'
@@ -1456,6 +1503,7 @@ export interface FileRouteTypes {
     | '/repairs'
     | '/reports'
     | '/scan'
+    | '/shipments'
     | '/support'
     | '/time'
     | '/vehicles'
@@ -1486,6 +1534,7 @@ export interface FileRouteTypes {
     | '/admin/alerts'
     | '/admin/api'
     | '/admin/audit'
+    | '/admin/automation'
     | '/admin/billing'
     | '/admin/branding'
     | '/admin/entra'
@@ -1502,6 +1551,7 @@ export interface FileRouteTypes {
     | '/audits/$campaignId'
     | '/categories/$categoryId'
     | '/categories/templates'
+    | '/components/$componentId'
     | '/contracts/$contractId'
     | '/contracts/read'
     | '/inventory/$itemId'
@@ -1519,6 +1569,7 @@ export interface FileRouteTypes {
     | '/receipts/$receiptId'
     | '/reports/hygiene'
     | '/reports/monthly'
+    | '/shipments/$shipmentId'
     | '/vehicles/$vehicleId'
     | '/vendors/$vendorId'
     | '/api/auth/$'
@@ -1585,6 +1636,7 @@ export interface FileRouteTypes {
     | '/budgets'
     | '/bug-reports'
     | '/categories'
+    | '/components'
     | '/contracts'
     | '/dashboard'
     | '/discovery'
@@ -1608,6 +1660,7 @@ export interface FileRouteTypes {
     | '/repairs'
     | '/reports'
     | '/scan'
+    | '/shipments'
     | '/support'
     | '/time'
     | '/vehicles'
@@ -1637,6 +1690,7 @@ export interface FileRouteTypes {
     | '/admin/alerts'
     | '/admin/api'
     | '/admin/audit'
+    | '/admin/automation'
     | '/admin/billing'
     | '/admin/branding'
     | '/admin/entra'
@@ -1653,6 +1707,7 @@ export interface FileRouteTypes {
     | '/audits/$campaignId'
     | '/categories/$categoryId'
     | '/categories/templates'
+    | '/components/$componentId'
     | '/contracts/$contractId'
     | '/contracts/read'
     | '/inventory/$itemId'
@@ -1670,6 +1725,7 @@ export interface FileRouteTypes {
     | '/receipts/$receiptId'
     | '/reports/hygiene'
     | '/reports/monthly'
+    | '/shipments/$shipmentId'
     | '/vehicles/$vehicleId'
     | '/vendors/$vendorId'
     | '/api/auth/$'
@@ -1737,6 +1793,7 @@ export interface FileRouteTypes {
     | '/_app/budgets'
     | '/_app/bug-reports'
     | '/_app/categories'
+    | '/_app/components'
     | '/_app/contracts'
     | '/_app/dashboard'
     | '/_app/discovery'
@@ -1760,6 +1817,7 @@ export interface FileRouteTypes {
     | '/_app/repairs'
     | '/_app/reports'
     | '/_app/scan'
+    | '/_app/shipments'
     | '/_app/support'
     | '/_app/time'
     | '/_app/vehicles'
@@ -1790,6 +1848,7 @@ export interface FileRouteTypes {
     | '/_app/admin/alerts'
     | '/_app/admin/api'
     | '/_app/admin/audit'
+    | '/_app/admin/automation'
     | '/_app/admin/billing'
     | '/_app/admin/branding'
     | '/_app/admin/entra'
@@ -1806,6 +1865,7 @@ export interface FileRouteTypes {
     | '/_app/audits_/$campaignId'
     | '/_app/categories/$categoryId'
     | '/_app/categories_/templates'
+    | '/_app/components_/$componentId'
     | '/_app/contracts_/$contractId'
     | '/_app/contracts_/read'
     | '/_app/inventory/$itemId'
@@ -1823,6 +1883,7 @@ export interface FileRouteTypes {
     | '/_app/receipts/$receiptId'
     | '/_app/reports_/hygiene'
     | '/_app/reports_/monthly'
+    | '/_app/shipments_/$shipmentId'
     | '/_app/vehicles_/$vehicleId'
     | '/_app/vendors_/$vendorId'
     | '/api/auth/$'
@@ -2199,6 +2260,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCategoriesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/components': {
+      id: '/_app/components'
+      path: '/components'
+      fullPath: '/components'
+      preLoaderRoute: typeof AppComponentsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/contracts': {
       id: '/_app/contracts'
       path: '/contracts'
@@ -2358,6 +2426,13 @@ declare module '@tanstack/react-router' {
       path: '/scan'
       fullPath: '/scan'
       preLoaderRoute: typeof AppScanRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/shipments': {
+      id: '/_app/shipments'
+      path: '/shipments'
+      fullPath: '/shipments'
+      preLoaderRoute: typeof AppShipmentsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/support': {
@@ -2570,6 +2645,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminAuditRouteImport
       parentRoute: typeof AppAdminRouteRoute
     }
+    '/_app/admin/automation': {
+      id: '/_app/admin/automation'
+      path: '/automation'
+      fullPath: '/admin/automation'
+      preLoaderRoute: typeof AppAdminAutomationRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
     '/_app/admin/billing': {
       id: '/_app/admin/billing'
       path: '/billing'
@@ -2680,6 +2762,13 @@ declare module '@tanstack/react-router' {
       path: '/categories/templates'
       fullPath: '/categories/templates'
       preLoaderRoute: typeof AppCategoriesTemplatesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/components_/$componentId': {
+      id: '/_app/components_/$componentId'
+      path: '/components/$componentId'
+      fullPath: '/components/$componentId'
+      preLoaderRoute: typeof AppComponentsComponentIdRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/contracts_/$contractId': {
@@ -2799,6 +2888,13 @@ declare module '@tanstack/react-router' {
       path: '/reports/monthly'
       fullPath: '/reports/monthly'
       preLoaderRoute: typeof AppReportsMonthlyRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/shipments_/$shipmentId': {
+      id: '/_app/shipments_/$shipmentId'
+      path: '/shipments/$shipmentId'
+      fullPath: '/shipments/$shipmentId'
+      preLoaderRoute: typeof AppShipmentsShipmentIdRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/vehicles_/$vehicleId': {
@@ -2989,6 +3085,7 @@ interface AppAdminRouteRouteChildren {
   AppAdminAlertsRoute: typeof AppAdminAlertsRoute
   AppAdminApiRoute: typeof AppAdminApiRoute
   AppAdminAuditRoute: typeof AppAdminAuditRoute
+  AppAdminAutomationRoute: typeof AppAdminAutomationRoute
   AppAdminBillingRoute: typeof AppAdminBillingRoute
   AppAdminBrandingRoute: typeof AppAdminBrandingRoute
   AppAdminEntraRoute: typeof AppAdminEntraRoute
@@ -3007,6 +3104,7 @@ const AppAdminRouteRouteChildren: AppAdminRouteRouteChildren = {
   AppAdminAlertsRoute: AppAdminAlertsRoute,
   AppAdminApiRoute: AppAdminApiRoute,
   AppAdminAuditRoute: AppAdminAuditRoute,
+  AppAdminAutomationRoute: AppAdminAutomationRoute,
   AppAdminBillingRoute: AppAdminBillingRoute,
   AppAdminBrandingRoute: AppAdminBrandingRoute,
   AppAdminEntraRoute: AppAdminEntraRoute,
@@ -3121,6 +3219,7 @@ interface AppRouteChildren {
   AppBudgetsRoute: typeof AppBudgetsRoute
   AppBugReportsRoute: typeof AppBugReportsRoute
   AppCategoriesRoute: typeof AppCategoriesRouteWithChildren
+  AppComponentsRoute: typeof AppComponentsRoute
   AppContractsRoute: typeof AppContractsRoute
   AppDashboardRoute: typeof AppDashboardRoute
   AppDiscoveryRoute: typeof AppDiscoveryRoute
@@ -3144,12 +3243,14 @@ interface AppRouteChildren {
   AppRepairsRoute: typeof AppRepairsRoute
   AppReportsRoute: typeof AppReportsRoute
   AppScanRoute: typeof AppScanRoute
+  AppShipmentsRoute: typeof AppShipmentsRoute
   AppSupportRoute: typeof AppSupportRoute
   AppTimeRoute: typeof AppTimeRoute
   AppVehiclesRoute: typeof AppVehiclesRoute
   AppVendorsRoute: typeof AppVendorsRoute
   AppAuditsCampaignIdRoute: typeof AppAuditsCampaignIdRoute
   AppCategoriesTemplatesRoute: typeof AppCategoriesTemplatesRoute
+  AppComponentsComponentIdRoute: typeof AppComponentsComponentIdRoute
   AppContractsContractIdRoute: typeof AppContractsContractIdRoute
   AppContractsReadRoute: typeof AppContractsReadRoute
   AppInventoryForecastRoute: typeof AppInventoryForecastRoute
@@ -3162,6 +3263,7 @@ interface AppRouteChildren {
   AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
   AppReportsHygieneRoute: typeof AppReportsHygieneRoute
   AppReportsMonthlyRoute: typeof AppReportsMonthlyRoute
+  AppShipmentsShipmentIdRoute: typeof AppShipmentsShipmentIdRoute
   AppVehiclesVehicleIdRoute: typeof AppVehiclesVehicleIdRoute
   AppVendorsVendorIdRoute: typeof AppVendorsVendorIdRoute
   AppCategoriesTemplatesTemplateIdRoute: typeof AppCategoriesTemplatesTemplateIdRoute
@@ -3178,6 +3280,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppBudgetsRoute: AppBudgetsRoute,
   AppBugReportsRoute: AppBugReportsRoute,
   AppCategoriesRoute: AppCategoriesRouteWithChildren,
+  AppComponentsRoute: AppComponentsRoute,
   AppContractsRoute: AppContractsRoute,
   AppDashboardRoute: AppDashboardRoute,
   AppDiscoveryRoute: AppDiscoveryRoute,
@@ -3201,12 +3304,14 @@ const AppRouteChildren: AppRouteChildren = {
   AppRepairsRoute: AppRepairsRoute,
   AppReportsRoute: AppReportsRoute,
   AppScanRoute: AppScanRoute,
+  AppShipmentsRoute: AppShipmentsRoute,
   AppSupportRoute: AppSupportRoute,
   AppTimeRoute: AppTimeRoute,
   AppVehiclesRoute: AppVehiclesRoute,
   AppVendorsRoute: AppVendorsRoute,
   AppAuditsCampaignIdRoute: AppAuditsCampaignIdRoute,
   AppCategoriesTemplatesRoute: AppCategoriesTemplatesRoute,
+  AppComponentsComponentIdRoute: AppComponentsComponentIdRoute,
   AppContractsContractIdRoute: AppContractsContractIdRoute,
   AppContractsReadRoute: AppContractsReadRoute,
   AppInventoryForecastRoute: AppInventoryForecastRoute,
@@ -3219,6 +3324,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
   AppReportsHygieneRoute: AppReportsHygieneRoute,
   AppReportsMonthlyRoute: AppReportsMonthlyRoute,
+  AppShipmentsShipmentIdRoute: AppShipmentsShipmentIdRoute,
   AppVehiclesVehicleIdRoute: AppVehiclesVehicleIdRoute,
   AppVendorsVendorIdRoute: AppVendorsVendorIdRoute,
   AppCategoriesTemplatesTemplateIdRoute: AppCategoriesTemplatesTemplateIdRoute,

@@ -133,6 +133,15 @@ export function WideShell({ badge, children }: { badge?: string; children: React
           visible: can("assets.read"),
         },
         {
+          id: "components",
+          listRoute: "components",
+          title: "Components",
+          icon: "puzzle",
+          href: routes.components,
+          match: (p) => p.includes("/component"),
+          visible: can("assets.read"),
+        },
+        {
           id: "inventory",
           listRoute: "inventory",
           title: "Inventory",
@@ -190,6 +199,15 @@ export function WideShell({ badge, children }: { badge?: string; children: React
           href: routes.repairs,
           match: (p) => p.includes("/repair") || p.includes("/rma"),
           visible: has("maintenance") && can("assets.read"),
+        },
+        {
+          id: "shipments",
+          listRoute: "shipments",
+          title: "Shipments",
+          icon: "truck",
+          href: routes.shipments,
+          match: (p) => p.includes("/shipment"),
+          visible: can("assets.read"),
         },
         {
           id: "lifecycle",

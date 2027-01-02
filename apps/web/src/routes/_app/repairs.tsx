@@ -38,6 +38,7 @@ import {
   formatWhen,
   type SortState,
 } from "~/components/page-kit";
+import { PreventiveSchedulesPanel } from "~/components/preventive-schedules-panel";
 import { ModuleOff, formatDay } from "~/components/projects-kit";
 import { ReceiptStatusBadge } from "~/components/receipts";
 import { RMA_STATUS_TONES, StartRmaForm } from "~/components/rma-form";
@@ -62,7 +63,7 @@ function RepairsPage() {
   return <Overview />;
 }
 
-type ViewFilter = "" | "rmas" | "overdue_rmas" | "repairs" | "disposals" | "sold" | "missing_wipe";
+type ViewFilter = "" | "rmas" | "overdue_rmas" | "schedules" | "repairs" | "disposals" | "sold" | "missing_wipe";
 type RepairSortKey = "asset" | "title" | "vendor" | "openedAt";
 type DisposalSortKey = "asset" | "disposedDay" | "method" | "party" | "proceeds" | "wipeMethod";
 
@@ -86,8 +87,9 @@ function Overview() {
   const pickFilter = (next: ViewFilter) => setFilter((current) => (current === next ? "" : next));
 
   const showRmas = filter === "" || filter === "rmas" || filter === "overdue_rmas";
+  const showSchedules = filter === "" || filter === "schedules";
   const showRepairs = filter === "" || filter === "repairs";
-  const showDisposals = filter !== "repairs" && filter !== "rmas" && filter !== "overdue_rmas";
+  const showDisposals = filter !== "repairs" && filter !== "rmas" && filter !== "overdue_rmas" && filter !== "schedules";
 
   const rmas = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -228,6 +230,7 @@ function Overview() {
             { value: "", label: "All activity" },
             { value: "rmas", label: "RMAs" },
             { value: "overdue_rmas", label: "Overdue RMAs" },
+            { value: "schedules", label: "Preventive schedules" },
             { value: "repairs", label: "Open repairs" },
             { value: "disposals", label: "All disposals" },
             { value: "sold", label: "Assets sold" },
@@ -302,6 +305,8 @@ function Overview() {
           </TableFrame>
         </Section>
       ) : null}
+
+      {showSchedules ? <PreventiveSchedulesPanel /> : null}
 
       {showRepairs ? (
         <Section title="Open repairs and services">

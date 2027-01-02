@@ -281,6 +281,43 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
     counts.vehiclesUnlinked += 1;
   }
 
+  // Clean up asset relationships, installed component assignments, and asset-scoped PM schedules.
+  const outRelations = await ctx.db
+    .query("assetRelations")
+    .withIndex("by_source", (q) => q.eq("sourceAssetId", asset._id))
+    .take(ASSET_DELETE_ROW_CAP);
+  const inRelations = await ctx.db
+    .query("assetRelations")
+    .withIndex("by_target", (q) => q.eq("targetAssetId", asset._id))
+    .take(ASSET_DELETE_ROW_CAP);
+  for (const rel of [...outRelations, ...inRelations]) {
+    if (rel.tenantId === tenantId) await ctx.db.delete(rel._id);
+  }
+  const compAssigns = await ctx.db
+    .query("componentAssignments")
+    .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+    .take(ASSET_DELETE_ROW_CAP);
+  for (const assign of compAssigns) {
+    if (assign.tenantId !== tenantId) continue;
+    if (assign.removedAt === undefined) {
+      const comp = await ctx.db.get(assign.componentId);
+      if (comp && comp.tenantId === tenantId) {
+        await ctx.db.patch(comp._id, {
+          availableQty: Math.min(comp.totalQty, comp.availableQty + assign.quantity),
+          updatedAt: now,
+        });
+      }
+    }
+    await ctx.db.delete(assign._id);
+  }
+  const pmSchedules = await ctx.db
+    .query("maintenanceSchedules")
+    .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+    .take(ASSET_DELETE_ROW_CAP);
+  for (const sched of pmSchedules) {
+    if (sched.tenantId === tenantId) await ctx.db.delete(sched._id);
+  }
+
   const released = await releaseDiscovery(ctx, asset, mine(sourceRecords), now);
   counts.sourceRecordsUnlinked = mine(sourceRecords).length;
   counts.discoveryReturned = released.length;

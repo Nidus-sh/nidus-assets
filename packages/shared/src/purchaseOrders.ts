@@ -2,6 +2,7 @@ import { majorToMinor, type InvoiceExtraction } from "./invoiceExtraction";
 import { formatMinor } from "./reporting";
 
 export const PURCHASE_STATUS = {
+  pending_approval: "Pending approval",
   ordered: "Ordered",
   partial: "Partially received",
   received: "Received",
