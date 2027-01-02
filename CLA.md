@@ -49,8 +49,6 @@ You understand that the decision to include Your Contribution in any Nidus proje
 
 ## How to Sign
 
-When you open your first pull request, you may agree to this CLA by signing via the repository's CLA check (or by including the following statement in your pull request description):
-
-> I have read the Nidus Contributor License Agreement ([CLA.md](CLA.md)) and hereby sign it.
+When you open your first pull request, **CLA Assistant** will post a comment with a link to review and sign this agreement with your GitHub account. You only need to sign once across Nidus repositories covered by this agreement.
 
 For corporate CLAs or questions, contact [hello@nidus.sh](mailto:hello@nidus.sh).
