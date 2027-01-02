@@ -126,6 +126,10 @@ import {
   AUTOMATION_TRIGGERS,
   AUTOMATION_OPERATORS,
   AUTOMATION_ACTION_KINDS,
+  ENCRYPTION_STATES,
+  COMPLIANCE_STATES,
+  OS_EOL_STATUSES,
+  DEPRECIATION_METHODS,
   type VendorKind,
   type RmaKind,
   type RmaStatus,
@@ -147,6 +151,10 @@ import {
   type AutomationTrigger,
   type AutomationOperator,
   type AutomationActionKind,
+  type EncryptionState,
+  type ComplianceState,
+  type OsEolStatus,
+  type DepreciationMethod,
 } from "@itam/shared";
 import { EXPORT_FORMATS, EXPORT_KINDS, PERMISSIONS, REPORT_FREQUENCIES, ROLE_KEYS, type ExportKind, type Permission, type RoleKey } from "@itam/shared";
 import { v, type Infer, type Validator } from "convex/values";
@@ -248,6 +256,10 @@ export const shipmentCarrier = literals(SHIPMENT_CARRIERS);
 export const automationTrigger = literals(AUTOMATION_TRIGGERS);
 export const automationOperator = literals(AUTOMATION_OPERATORS);
 export const automationActionKind = literals(AUTOMATION_ACTION_KINDS);
+export const encryptionState = literals(ENCRYPTION_STATES);
+export const complianceState = literals(COMPLIANCE_STATES);
+export const osEolStatus = literals(OS_EOL_STATUSES);
+export const depreciationMethod = literals(DEPRECIATION_METHODS);
 
 export const automationCondition = v.object({
   field: v.string(),
@@ -359,6 +371,10 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof automationTrigger>, AutomationTrigger>>,
   Expect<Equal<Infer<typeof automationOperator>, AutomationOperator>>,
   Expect<Equal<Infer<typeof automationActionKind>, AutomationActionKind>>,
+  Expect<Equal<Infer<typeof encryptionState>, EncryptionState>>,
+  Expect<Equal<Infer<typeof complianceState>, ComplianceState>>,
+  Expect<Equal<Infer<typeof osEolStatus>, OsEolStatus>>,
+  Expect<Equal<Infer<typeof depreciationMethod>, DepreciationMethod>>,
 ];
 
 export const recordKind = v.union(

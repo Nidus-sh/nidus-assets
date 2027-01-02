@@ -484,6 +484,8 @@ const STEPS: Step[] = [
   { table: "shipments", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("shipments").withIndex("by_company_created", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "automationRuns", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("automationRuns").withIndex("by_company_created", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "automationRules", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("automationRules").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "assetTelemetry", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("assetTelemetry").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "assetInstalledSoftware", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("assetInstalledSoftware").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "dashboardLayouts", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("dashboardLayouts").withIndex("by_company_and_user", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "recoveryChecks", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("recoveryChecks").withIndex("by_company_and_checked", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "platformTenetOverrides", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("platformTenetOverrides").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },

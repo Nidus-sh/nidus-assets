@@ -27,6 +27,7 @@ describe("linkTarget", () => {
     expect(linkTarget("/audits/c-1")).toEqual({ kind: "route", href: routes.audit("c-1") });
     expect(linkTarget("/ai-governance")).toEqual({ kind: "route", href: routes.aiGovernance });
     expect(linkTarget("/reports/hygiene")).toEqual({ kind: "route", href: routes.fleetHygiene });
+    expect(linkTarget("/reports/posture")).toEqual({ kind: "route", href: routes.endpointPosture });
     expect(linkTarget("/locations/l4")).toEqual({ kind: "route", href: routes.location("l4") });
     expect(linkTarget("/vendors")).toEqual({ kind: "route", href: routes.vendors });
     expect(linkTarget("/vendors/v-12")).toEqual({ kind: "route", href: routes.vendor("v-12") });
@@ -146,6 +147,7 @@ describe("systemLinkPath", () => {
     expect(systemLinkPath("https://acme.nidus.sh/inventory/forecast")).toBe("/stock-forecast");
     expect(systemLinkPath("https://acme.nidus.sh/audits/c-1")).toBe("/audit/c-1");
     expect(systemLinkPath("https://acme.nidus.sh/reports/hygiene")).toBe("/fleet-hygiene");
+    expect(systemLinkPath("https://acme.nidus.sh/reports/posture")).toBe("/endpoint-posture");
     expect(systemLinkPath("https://acme.nidus.sh/ai-governance")).toBe("/ai-governance");
     expect(systemLinkPath("https://acme.nidus.sh/people/directory/d8")).toBe("/directory/d8");
     expect(systemLinkPath("https://acme.nidus.sh/import")).toBe("/imports");

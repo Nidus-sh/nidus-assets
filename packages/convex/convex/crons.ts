@@ -6,6 +6,7 @@ const crons = cronJobs();
 crons.daily("reconcile project and license totals", { hourUTC: 3, minuteUTC: 15 }, internal.rollups.sweep, {});
 crons.daily("Entra SaaS discovery", { hourUTC: 5, minuteUTC: 15 }, internal.saas.daily, {});
 crons.daily("warranty lookup refresh", { hourUTC: 4, minuteUTC: 15 }, internal.warranty.refreshAll, {});
+crons.daily("OS end-of-life catalog sync", { hourUTC: 6, minuteUTC: 15 }, internal.endpointPosture.syncOsLifecycle, {});
 
 crons.interval("discovery hourly sync", { hours: 1 }, internal.discovery.syncAll, {});
 crons.interval("ticketing new ticket sync", { hours: 1 }, internal.support.syncAll, {});

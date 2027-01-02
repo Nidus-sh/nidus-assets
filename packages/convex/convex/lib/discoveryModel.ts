@@ -4,6 +4,8 @@ import {
   normalizeIpAddress,
   normalizeMacAddress,
   normalizeSerial,
+  type ComplianceState,
+  type EncryptionState,
   type ExternalSource,
   type NetworkDeviceType,
   type NetworkDiscoveryMethod,
@@ -43,6 +45,14 @@ export type SourceDevice = {
   scannerName?: string;
   locationHint?: string;
   mdnsServices?: string[];
+  /** Optional endpoint security posture telemetry from MDM/RMM (Wave 3A). */
+  encryptionState?: EncryptionState;
+  complianceState?: ComplianceState;
+  lastCheckInAt?: number;
+  ramGb?: number;
+  storageTotalGb?: number;
+  storageFreeGb?: number;
+  batteryHealthPct?: number;
 };
 
 export type NormalizedDevice = {
@@ -65,6 +75,13 @@ export type NormalizedDevice = {
   scannerName?: string | null;
   locationHint?: string | null;
   mdnsServices?: string[];
+  encryptionState?: EncryptionState;
+  complianceState?: ComplianceState;
+  lastCheckInAt?: number;
+  ramGb?: number;
+  storageTotalGb?: number;
+  storageFreeGb?: number;
+  batteryHealthPct?: number;
 };
 
 export type DiscoveryBucket = "new" | "proposed" | "conflict" | "ignored" | "approved" | "absent";
@@ -111,6 +128,23 @@ export function normalizeDevice(device: SourceDevice): NormalizedDevice | null {
     mdnsServices: Array.isArray(device.mdnsServices)
       ? [...new Set(device.mdnsServices.map((s) => cleanText(s, 60)).filter((s): s is string => Boolean(s)))].slice(0, 12)
       : undefined,
+    ...(device.encryptionState ? { encryptionState: device.encryptionState } : {}),
+    ...(device.complianceState ? { complianceState: device.complianceState } : {}),
+    ...(typeof device.lastCheckInAt === "number" && Number.isFinite(device.lastCheckInAt)
+      ? { lastCheckInAt: device.lastCheckInAt }
+      : {}),
+    ...(typeof device.ramGb === "number" && Number.isFinite(device.ramGb) && device.ramGb >= 0
+      ? { ramGb: Math.round(device.ramGb * 100) / 100 }
+      : {}),
+    ...(typeof device.storageTotalGb === "number" && Number.isFinite(device.storageTotalGb) && device.storageTotalGb >= 0
+      ? { storageTotalGb: Math.round(device.storageTotalGb * 100) / 100 }
+      : {}),
+    ...(typeof device.storageFreeGb === "number" && Number.isFinite(device.storageFreeGb) && device.storageFreeGb >= 0
+      ? { storageFreeGb: Math.round(device.storageFreeGb * 100) / 100 }
+      : {}),
+    ...(typeof device.batteryHealthPct === "number" && Number.isFinite(device.batteryHealthPct) && device.batteryHealthPct >= 0
+      ? { batteryHealthPct: Math.min(100, Math.round(device.batteryHealthPct)) }
+      : {}),
   };
 }
 

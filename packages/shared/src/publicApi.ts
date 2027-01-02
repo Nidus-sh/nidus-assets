@@ -23,6 +23,12 @@ export const API_SCOPES = [
   "contracts.write",
   "loaners.read",
   "discovery.write",
+  "vendors.read",
+  "vendors.write",
+  "shipments.read",
+  "shipments.write",
+  "purchase_orders.read",
+  "purchase_orders.write",
 ] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 
@@ -42,6 +48,12 @@ export const API_SCOPE_LABELS: Record<ApiScope, string> = {
   "contracts.write": "Create contracts",
   "loaners.read": "Read loaners & active loans",
   "discovery.write": "Report discovered network devices",
+  "vendors.read": "Read vendors & spend",
+  "vendors.write": "Create & update vendors",
+  "shipments.read": "Read shipments & tracking",
+  "shipments.write": "Create & update shipments",
+  "purchase_orders.read": "Read purchase orders",
+  "purchase_orders.write": "Create purchase orders",
 };
 
 export const API_READ_SCOPES: readonly ApiScope[] = API_SCOPES.filter((scope) => scope.endsWith(".read"));
@@ -73,6 +85,17 @@ export const WEBHOOK_EVENTS = [
   "person.left",
   "receipt.signed",
   "automation.triggered",
+  "purchase_order.created",
+  "purchase_order.approved",
+  "purchase_order.received",
+  "shipment.created",
+  "shipment.updated",
+  "vendor.created",
+  "vendor.updated",
+  "audit.created",
+  "audit.completed",
+  "equipment_request.created",
+  "equipment_request.decided",
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
@@ -104,6 +127,18 @@ export const AUDIT_TO_WEBHOOK: Record<string, WebhookEvent> = {
   "directory.person_departed": "person.left",
   "directory.person_disabled": "person.left",
   "receipt.signed": "receipt.signed",
+  "purchase.ordered": "purchase_order.created",
+  "purchase.submitted_for_approval": "purchase_order.created",
+  "purchase.approved": "purchase_order.approved",
+  "purchase.received": "purchase_order.received",
+  "shipment.created": "shipment.created",
+  "shipment.updated": "shipment.updated",
+  "vendor.created": "vendor.created",
+  "vendor.updated": "vendor.updated",
+  "audit.campaign_created": "audit.created",
+  "audit.campaign_closed": "audit.completed",
+  "self_service.request_submitted": "equipment_request.created",
+  "self_service.request_decided": "equipment_request.decided",
 };
 
 /** Seconds to wait before retry `attempt` (1-based); null once we give up. */

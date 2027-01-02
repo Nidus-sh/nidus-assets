@@ -93,6 +93,7 @@ export default function ReportsScreen() {
       <FormScreen>
         {access && can("reports.read") && !("locationScope" in access && access.locationScope) ? (
           <Section>
+            <NavRow title="Endpoint posture & OS EOL" icon="verified" onPress={() => router.push(routes.endpointPosture)} />
             <NavRow title="Monthly executive summary" icon="sparkles" onPress={() => router.push(routes.monthlySummary())} />
             <NavRow title="Fleet hygiene & ghost assets" icon="verified" onPress={() => router.push(routes.fleetHygiene)} />
             <NavRow title="Budgets and sale proceeds" icon="money" onPress={() => router.push(routes.saleProceeds)} />

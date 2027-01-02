@@ -2,6 +2,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { writeAudit } from "./audit";
 import { loadTenets } from "./tenets";
+import { upsertTelemetryAs } from "../endpointPosture";
 import { assetSearchText } from "@itam/shared";
 import {
   DISCOVERY_DEVICE_CAP,
@@ -113,6 +114,39 @@ async function upsertDevice(
   const sourceRecord = await findSourceRecord(ctx, tenantId, source, device.externalId);
   if (source === "intune" && sourceRecord?.assetId) {
     await syncDiscoveredAssetName(ctx, tenantId, sourceRecord.assetId, device, seenAt);
+  }
+  if (
+    sourceRecord?.assetId &&
+    (device.operatingSystem ||
+      device.encryptionState ||
+      device.complianceState ||
+      device.ramGb !== undefined ||
+      device.storageTotalGb !== undefined ||
+      device.batteryHealthPct !== undefined ||
+      device.ipAddress)
+  ) {
+    const linkedAsset = await ctx.db.get(sourceRecord.assetId);
+    if (linkedAsset && linkedAsset.tenantId === tenantId && !linkedAsset.isArchived) {
+      await upsertTelemetryAs(
+        ctx,
+        tenantId,
+        undefined,
+        {
+          assetId: linkedAsset._id,
+          source,
+          encryptionState: device.encryptionState,
+          complianceState: device.complianceState,
+          lastCheckInAt: device.lastCheckInAt ?? seenAt,
+          osName: device.operatingSystem ?? undefined,
+          ramGb: device.ramGb,
+          storageTotalGb: device.storageTotalGb,
+          storageFreeGb: device.storageFreeGb,
+          batteryHealthPct: device.batteryHealthPct,
+          ipAddress: device.ipAddress ?? undefined,
+        },
+        { via: "discovery" },
+      );
+    }
   }
   const matches = device.serialNormalized
     ? await activeAssetsForSerial(ctx, tenantId, device.serialNormalized)

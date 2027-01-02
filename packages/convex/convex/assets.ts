@@ -7,7 +7,7 @@ import {
   LIST_CAP,
   assetSearchText,
   COST_CENTER_MAX,
-  bookValueMinor,
+  computeBookValueMinor,
   canonicalAssetTag,
   cleanExtraFields,
   matchesWarrantyFilter,
@@ -41,7 +41,7 @@ import { noteAssetsCreated } from "./lib/billing";
 import { loadTenets } from "./lib/tenets";
 import { writeAudit } from "./lib/audit";
 import { holderLabel } from "./lib/assignees";
-import { costCenterResolver, depreciationLookup } from "./lib/fiscal";
+import { costCenterResolver, depreciationPolicyLookup } from "./lib/fiscal";
 import { requireCompanyDoc } from "./lib/company";
 import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
 import { itamError } from "./lib/errors";
@@ -1881,19 +1881,27 @@ async function serialsChanged(
   return key(existing) !== key(next);
 }
 
-/** Straight-line book value today with the asset's depreciation life (#70). */
+/** Book value today with the asset's depreciation life, method, and salvage floor (#70 + Wave 3D). */
 async function depreciation(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
-  const lifeOf = await depreciationLookup(ctx, asset.tenantId);
-  const months = lifeOf(asset);
+  const policyOf = await depreciationPolicyLookup(ctx, asset.tenantId);
+  const policy = policyOf(asset);
   // Leased, rented and vendor-managed gear is not the company's to depreciate.
   const book =
     isOwnedAsset(asset.ownership) &&
     asset.purchaseCostMinor !== undefined &&
     asset.purchaseDate !== undefined &&
     asset.purchaseCurrency
-      ? bookValueMinor(asset.purchaseCostMinor, asset.purchaseDate, Date.now(), months)
+      ? computeBookValueMinor(asset.purchaseCostMinor, asset.purchaseDate, Date.now(), policy.months, {
+          method: policy.method,
+          salvagePct: policy.salvagePct,
+        })
       : null;
-  return { depreciationMonths: months, bookValueMinor: book };
+  return {
+    depreciationMonths: policy.months,
+    depreciationMethod: policy.method,
+    salvageValuePct: policy.salvagePct,
+    bookValueMinor: book,
+  };
 }
 
 function optionalCostCenter(raw: string | undefined) {

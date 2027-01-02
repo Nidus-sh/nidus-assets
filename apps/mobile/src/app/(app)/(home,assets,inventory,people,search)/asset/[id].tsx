@@ -1,6 +1,27 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { ASSET_OWNERSHIP_LABELS, CONTRACT_KIND_LABELS, DISPOSAL_METHOD_LABELS, MAINTENANCE_KIND_LABELS, RMA_KIND_LABELS, RMA_STATUS_LABELS, TICKET_CLASSIFICATION_LABELS, TICKET_CLASSIFICATIONS, WARRANTY_SOURCE_LABELS, WIPE_METHOD_LABELS, type ContractKind, type DisposalMethod, type MaintenanceKind, type RmaKind, type RmaStatus, type WipeMethod } from "@itam/shared";
+import {
+  ASSET_OWNERSHIP_LABELS,
+  COMPLIANCE_STATE_LABELS,
+  CONTRACT_KIND_LABELS,
+  DEPRECIATION_METHOD_LABELS,
+  DISPOSAL_METHOD_LABELS,
+  ENCRYPTION_STATE_LABELS,
+  MAINTENANCE_KIND_LABELS,
+  OS_EOL_STATUS_LABELS,
+  RMA_KIND_LABELS,
+  RMA_STATUS_LABELS,
+  TICKET_CLASSIFICATION_LABELS,
+  TICKET_CLASSIFICATIONS,
+  WARRANTY_SOURCE_LABELS,
+  WIPE_METHOD_LABELS,
+  type ContractKind,
+  type DisposalMethod,
+  type MaintenanceKind,
+  type RmaKind,
+  type RmaStatus,
+  type WipeMethod,
+} from "@itam/shared";
 import { Button, Column, RNHostView, Row, Text } from "@expo/ui";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
@@ -53,6 +74,8 @@ export default function AssetDetailScreen() {
   const relations = useLive(api.assetRelations.forAsset, { assetId });
   const installedComponents = useLive(api.assetComponents.forAsset, { assetId });
   const pmSchedules = useLive(api.preventiveMaintenance.forAsset, has("maintenance") ? { assetId } : "skip");
+  const tco = useLive(api.fiscal.assetTco, { assetId });
+  const posture = useLive(api.endpointPosture.forAsset, { assetId });
   const unlinkRelation = useMutation(api.assetRelations.unlink);
   const removeInstalledComponent = useMutation(api.assetComponents.remove);
   const completePmSchedule = useMutation(api.preventiveMaintenance.completeNow);
@@ -539,7 +562,10 @@ export default function AssetDetailScreen() {
             {ownership !== "owned" ? (
               <InfoRow label="Book value" value="Not depreciated" />
             ) : a.bookValueMinor != null && a.purchaseCurrency ? (
-              <InfoRow label="Book value" value={formatMoney(a.bookValueMinor, a.purchaseCurrency)} />
+              <InfoRow
+                label="Book value"
+                value={`${formatMoney(a.bookValueMinor, a.purchaseCurrency)} (${DEPRECIATION_METHOD_LABELS[a.depreciationMethod ?? "straight_line"]})`}
+              />
             ) : null}
             {a.costCenter || a.chargedCostCenter ? (
               <InfoRow label="Cost center" value={a.costCenter ?? `${a.chargedCostCenter} (holder's)`} />
@@ -597,6 +623,66 @@ export default function AssetDetailScreen() {
           <Section title="Custom fields">
             {a.extraFields.map((field) => (
               <InfoRow key={field.label} label={field.label} value={field.value} />
+            ))}
+          </Section>
+        ) : null}
+
+        {tco.data && tco.data.currencies.length > 0 ? (
+          <Section title="Total cost of ownership">
+            {tco.data.currencies.map((bucket) => (
+              <Column key={bucket.currency}>
+                {tco.data!.currencies.length > 1 ? <InfoRow label="Currency" value={bucket.currency} /> : null}
+                <InfoRow label="Purchase" value={formatMoney(bucket.purchaseCostMinor, bucket.currency)} />
+                <InfoRow label="Repairs" value={formatMoney(bucket.repairMinor, bucket.currency)} />
+                <InfoRow label="Allocated contracts" value={formatMoney(bucket.contractAllocatedMinor, bucket.currency)} />
+                <InfoRow label="Assigned licenses" value={formatMoney(bucket.licenseMinor, bucket.currency)} />
+                {bucket.buyoutProceedsMinor > 0 ? (
+                  <InfoRow label="Sale / buyout proceeds" value={`-${formatMoney(bucket.buyoutProceedsMinor, bucket.currency)}`} />
+                ) : null}
+                <InfoRow label="Net TCO" value={formatMoney(bucket.netTcoMinor, bucket.currency)} />
+              </Column>
+            ))}
+          </Section>
+        ) : null}
+
+        {posture.data && (posture.data.telemetry || posture.data.effectiveOs || posture.data.installedSoftware.length > 0) ? (
+          <Section title="Endpoint security & software">
+            <InfoRow
+              label="Encryption"
+              value={ENCRYPTION_STATE_LABELS[posture.data.telemetry?.encryptionState ?? "unknown"]}
+            />
+            <InfoRow
+              label="Compliance"
+              value={COMPLIANCE_STATE_LABELS[posture.data.telemetry?.complianceState ?? "unknown"]}
+            />
+            {posture.data.effectiveOs ? <InfoRow label="Operating system" value={posture.data.effectiveOs} /> : null}
+            <InfoRow
+              label="OS lifecycle"
+              value={[
+                OS_EOL_STATUS_LABELS[posture.data.osLifecycle.status],
+                posture.data.osLifecycle.eolDay ? `EOL ${posture.data.osLifecycle.eolDay}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            />
+            {posture.data.telemetry?.ramGb !== undefined ? (
+              <InfoRow label="RAM" value={`${posture.data.telemetry.ramGb} GB`} />
+            ) : null}
+            {posture.data.telemetry?.batteryHealthPct !== undefined ? (
+              <InfoRow label="Battery health" value={`${posture.data.telemetry.batteryHealthPct}%`} />
+            ) : null}
+            {posture.data.installedSoftware.length > 0 ? (
+              <InfoRow
+                label="Installed software"
+                value={`${posture.data.installedSoftware.length} title${posture.data.installedSoftware.length === 1 ? "" : "s"}`}
+              />
+            ) : null}
+            {posture.data.installedSoftware.slice(0, 10).map((sw) => (
+              <InfoRow
+                key={sw._id}
+                label={sw.name}
+                value={sw.matchedLicenseName ? sw.matchedLicenseName : "Unlicensed"}
+              />
             ))}
           </Section>
         ) : null}

@@ -26,6 +26,7 @@ export const APP_PATH_DOCS: readonly [string, string][] = [
   ["/inventory", "inventory"],
   ["/audits", "counts"],
   ["/ai-governance", "discovery"],
+  ["/reports/posture", "reports"],
   ["/reports/hygiene", "reports"],
   ["/scan", "scanning-labels"],
   ["/locations", "locations-categories"],
